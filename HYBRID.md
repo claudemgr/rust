@@ -376,7 +376,7 @@ Core application assets — UI templates, static web assets, fonts, icons, theme
 | Item | Rule |
 |---|---|
 | License | MIT (see PART 1 § License & Attribution) |
-| GPL/AGPL/LGPL | Denied by default; requires an explicit `IDEA.md` exception |
+| GPL/AGPL/LGPL code dependencies | Denied by default; use requires the license-specific review and documented exception in PART 11. This does not automatically prohibit separate manuals, datasets, or assets distributed under their own terms |
 | Premium features / paywalls / activation gates | Forbidden — the shipped binary is fully functional, first-run, zero-config |
 
 ## Full Web Application Architecture
@@ -582,7 +582,7 @@ fi
 
 **Migration procedure (NEVER overwrite without confirmation):**
 1. **Detect** — run the check above; if all three sections exist exactly once, no migration needed
-2. **Backup** — copy it into the project's temp directory, never the repository root (`mkdir -p "${TMPDIR:-/tmp}/{project_org}" && BAK=$(mktemp -d "${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX")`, then `cp IDEA.md "$BAK/IDEA.md.preMigration.bak"`); tell the user the backup path
+2. **Backup** — copy it into the project's temp directory, never the repository root (`mkdir -p "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs" && BAK=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX")`, then `cp IDEA.md "$BAK/IDEA.md.preMigration.bak"`); tell the user the backup path
 3. **Read the whole file** before proposing anything — do NOT skim
 4. **Map old content to the new sections** — pitch/overview → `## Project description`; variables/config keys → `## Project variables`; features/data models/endpoints/business rules → `## Business logic`
 5. **Inject required variables** if missing — `project_name` from `basename "$PWD"` (confirm with user); `project_org` from `basename "$(dirname "$PWD")"` (confirm with user); `internal_name` initial value MUST equal `project_name` (stable after this)
@@ -1105,7 +1105,7 @@ Loader files point at `AI.md` as the actual specification; they do not duplicate
 
 ### Project License
 
-MIT is required for `{project_name}` unless `IDEA.md` explicitly records a different choice. GPL/AGPL/LGPL are denied by default (see PART 0).
+MIT is the default license for project-authored code unless `IDEA.md` records a different choice. GPL/AGPL/LGPL code dependencies are denied by default under PART 11. Separately licensed independent content may be bundled only when its license permits the exact distribution and its notices and conditions are preserved; it is not relicensed as MIT.
 
 ### LICENSE.md Structure
 
@@ -1121,7 +1121,7 @@ Full MIT license text with `{year}` and `{project_org}` placeholders, followed b
 | ISC | Yes |
 | MPL | Yes |
 | Public Domain / Unlicense | Optional |
-| GPL / AGPL / LGPL | Avoid entirely (PART 0) |
+| GPL / AGPL / LGPL code dependency | Denied by default under PART 11; review separately licensed independent content under its own terms |
 
 Identify dependency licenses with `cargo tree` and `cargo-deny` (`cargo deny check licenses`, `cargo deny list`; `cargo-deny` is pre-installed in `casjaysdev/rust:latest` — run in-container, never installed inline). Use a compact attribution format (dependency name, license, one-line notice) when there are 10+ attributed dependencies; use full license text per dependency when there are fewer than 10. BSD-3-Clause dependencies with a non-endorsement clause must reproduce that clause verbatim.
 
@@ -1135,8 +1135,8 @@ Update `LICENSE.md` attribution whenever a dependency is added, removed, or chan
 
 | Required | Rule |
 |----------|------|
-| **Source** | The exact origin: URL or publisher, version, and retrieval date |
-| **Terms** | The license or terms of use. They MUST allow redistribution inside a project released under the project's license, checked against the project license and its dependencies' licenses |
+| **Source and item-level license** | Record origin, author or publisher, version, license identifier and text/reference, retrieval date, and modifications for each independently licensed item (including each page in a multi-source corpus) |
+| **Terms** | Verify the license permits this exact copying, modification, packaging, and redistribution. Independent content may keep its own license when distributed separately; attribution alone does not grant permission |
 | **Attribution** | The notice the terms require (author, license, link, changes made) |
 | **Record** | In the project's third-party notices (`LICENSE.md`, "Third-Party Licenses") and on the attribution surface (`/server/about`, or the README when the project has no web page) |
 | **Per-record provenance** | When records come from several sources, every record or file carries a `source` key that names its entry in the third-party notices |
@@ -1159,11 +1159,11 @@ OCI image annotation `org.opencontainers.image.licenses=MIT` set via `docker bui
 
 ### Common Mistakes
 
-Forgetting to update attribution after adding a dependency; using a GPL-licensed dependency without an explicit `IDEA.md` exception; omitting a required non-endorsement clause from a BSD-3-Clause attribution.
+Forgetting to update third-party license records; treating attribution as permission; integrating copyleft code without the documented exception; omitting a required non-endorsement clause from a BSD-3-Clause attribution.
 
 ## License Compatibility Matrix
 
-MIT projects may depend on: MIT, Apache-2.0, BSD, ISC, Public Domain. MIT projects may NOT depend on: GPL, AGPL, LGPL (without an explicit, documented `IDEA.md` exception).
+For linked or copied code dependencies, use the allowlist and denylist in PART 11; GPL-family integrations require license-specific review and the documented exception path. Independent manuals, datasets, and assets may accompany MIT project code under their own licenses when the exact redistribution is permitted and every condition is met. Never assume attribution alone is sufficient or that a bundled item is relicensed as MIT.
 
 ---
 
@@ -1288,7 +1288,7 @@ Distribution artifact names follow the schema:
 | `aarch64-apple-darwin` | `{project_name}-darwin-arm64` |
 | `x86_64-unknown-freebsd` | `{project_name}-freebsd-amd64` |
 
-**Other rules:** local (in-tree) primary binary name is `{project_name}` with no platform/arch suffix during development. Helper binaries use `{project_name}-{tool}` in-tree and `{project_name}-{tool}-{platform}-{arch}{.ext}` for distribution. Release checksums are published as combined `sha256.txt` / `sha512.txt` manifests covering every uploaded binary, not one file per artifact (see PART 6 → "Release Integrity").
+**Other rules:** local (in-tree) primary binary name is `{project_name}` with no platform/arch suffix during development. Helper binaries use `{project_name}-{tool}` in-tree and `{project_name}-{tool}-{platform}-{arch}{.ext}` for distribution. Release checksums are published as combined `sha256.txt` / `sha512.txt` manifests covering every other published asset, not one file per artifact; neither manifest includes itself or the other manifest (see PART 6 → "Release Integrity").
 
 **Single-binary rule:** the default user experience is "download one file, run it" — whether that run resolves to a desktop app or a running server (PART 4). The primary binary MUST be self-sufficient (PART 0 → "Self-Contained Assets"). Helper binaries are not a substitute for putting features into the primary binary; if a feature can live behind a CLI subcommand of the primary binary or the dedicated client, it MUST.
 
@@ -1606,8 +1606,7 @@ PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)/[^/]+
 │   ├── config/             # Config volumes per service
 │   ├── data/               # Data volumes per service
 │   └── db/                 # Database volumes per type
-├── binaries/               # Built binaries (gitignored) - ALL binaries here
-├── releases/               # Release binaries (gitignored)
+# Local binaries and releases: $PROJECT_TMP_DIR/rust/{bin,release}/ (outside checkout)
 ├── README.md               # Production first, dev last
 ├── LICENSE.md              # MIT + embedded licenses
 ├── AI.md                   # Project specification
@@ -1622,8 +1621,8 @@ PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)/[^/]+
 ```
 
 **Gitignored directories:**
-- `binaries/` - All build output (local + all platforms)
-- `releases/` - Release output
+- Local build output: `$PROJECT_TMP_DIR/rust/bin/` (outside the checkout)
+- Local release output: `$PROJECT_TMP_DIR/rust/release/` (outside checkout)
 - `volumes/` - Runtime volume data (if created locally)
 
 **Note:** `docker/rootfs/` (build-time container overlay) is COMMITTED, never gitignored. `assets/` (build-time source tree embedded into the binary) is COMMITTED and is **never** shipped or installed alongside the binary on a user's machine — it only exists at compile time.
@@ -1826,7 +1825,7 @@ docs/
 | **Git** | `.git/`, `.gitignore`, `.gitattributes` | Not needed, adds size |
 | **CI/CD** | `.github/`, `.gitea/`, `.forgejo/`, `.gitlab-ci.yml`, `Jenkinsfile` | CI files not needed in container |
 | **Runtime** | `volumes/` | Runtime volumes, not build-time |
-| **Build output** | `binaries/`, `releases/`, `target/` | Container builds from source |
+| **Build output** | `$PROJECT_TMP_DIR/rust/bin,release,target` | Container builds from source; no output in checkout |
 | **Tests** | `tests/`, `benches/`, `examples/` | Not needed in production image |
 | **Docs** | `docs/`, `*.md`, then re-include `!README.md` | Documentation is not needed in the container, but the root README stays: builds and embedded tests may read it |
 | **IDE** | `.idea/`, `.vscode/`, `*.swp` | Editor files |
@@ -1872,7 +1871,7 @@ docs/
 | Path | Means | NOT |
 |------|-------|-----|
 | `docker/` | `{project_root}/docker/` | `{cwd}/docker/` |
-| `binaries/` | `{project_root}/binaries/` | `{cwd}/binaries/` |
+| `$PROJECT_TMP_DIR/rust/bin/` | Outside project checkout | Outside working directory |
 | `src/` | `{project_root}/src/` | `{cwd}/src/` |
 
 **Rules:**
@@ -2801,7 +2800,7 @@ restore [file]                        - Restore from backup file (no file: the n
 update [cmd]                          - Manage updates
   check                               - Check for available updates
   yes                                 - Download and install update
-  branch <name>                       - Switch update branch (stable|beta|devel)
+  branch <name>                       - Switch server update branch (server mode only; stable|beta|devel)
 
 mode <mode>                           - Set application mode
   production                          - Normal operation (default)
@@ -2860,7 +2859,7 @@ check                                 - Check for available updates
 yes                                   - Download and install update
                                         Downloads latest release, replaces binary, restarts
 
-branch <name>                         - Switch update branch
+branch <name>                         - Switch server update branch (server mode only)
   stable                              - Stable releases (default)
   beta                                - Beta/preview releases
   devel                               - Devel builds (development)
@@ -2868,7 +2867,7 @@ branch <name>                         - Switch update branch
 Examples:
   {project_name} --update check
   {project_name} --update yes
-  {project_name} --update branch beta
+  {project_name} --update branch beta  # server mode only; clients follow their connected server
 
 Current:
   Version:  {project_version}
@@ -3869,51 +3868,30 @@ Self-Healing Successful?                        │
     │        Resume Normal Operation
     │
     └─► NO: Continue in Maintenance Mode
-            Retry every 30 seconds (the configured `maintenance.self_healing.retry_interval`, 30 seconds by default, until max_attempts is reached; 0 = forever)
+            Retry every 30 seconds (the configured `server.maintenance.self_healing.retry_interval`, 30 seconds by default, until max_attempts is reached; 0 = forever)
             Log fix instructions to server log
 ```
 
 ### Operator Guidance in Maintenance Mode
 
-**The server logs and the health endpoint (`/api/{api_version}/server/healthz`, whose `maintenance` object carries the self-healing guidance; there is no separate `/api/{api_version}/status`) remain accessible and provide guidance for fixing issues.**
+**The server logs and health endpoint (`/api/{api_version}/server/healthz`) remain available and provide operator guidance. The admin maintenance page requires the normal admin session while `users.db` is available. If `users.db` itself prevents session verification, the page is a narrowly scoped unauthenticated, read-only exception showing only the public health `maintenance` object fields (`reason`, `message`, `since`, self-healing state and attempts) plus general fix guidance; it exposes no configuration values, host paths, secrets, logs, detailed diagnostics or mutations. Recovery uses local CLI maintenance commands or self-healing.**
 
 #### Maintenance Status
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
-│  ⚠️  MAINTENANCE MODE                                        │
+│  MAINTENANCE MODE                                            │
 │                                                             │
-│  The application is running in read-only maintenance mode   │
-│  due to a critical error. Self-healing is in progress.      │
+│  The service is in read-only maintenance mode.              │
+│  Reason: database_connection                                │
+│  Message: Database connection is unavailable.               │
+│  Since: 2026-01-01T12:00:00Z                                │
+│  Recovery: retrying (attempt 15)                            │
 │                                                             │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  Error: Database Open Failed                                │
-│  ─────────────────────────────────────────                  │
-│  Path: {data_dir}/db/server.db                              │
-│  Error: unable to open database file                        │
-│  Last successful access: 5 minutes ago                      │
-│                                                             │
-│  Self-Healing Status: Retrying... (attempt 15)              │
-│                                                             │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  📋 Suggested Actions:                                      │
-│                                                             │
-│  1. Check database status                                   │
-│     └─ {project_name} db status                             │
-│                                                             │
-│  2. Verify network connectivity (libsql/Turso only)         │
-│     └─ ping your-db.turso.io                                │
-│                                                             │
-│  3. Check database credentials                              │
-│     └─ Verify TURSO_AUTH_TOKEN in server.yml or environment │
-│                                                             │
-│  4. Check database logs                                     │
-│     └─ {project_name} db logs                               │
-│                                                             │
-│  [Test Connection]  [View Full Diagnostics]                 │
-│                                                             │
+│  Follow the operator guidance below or use the local CLI.   │
+│  No configuration values, host paths, secrets, logs,        │
+│  diagnostics beyond the health maintenance object, or       │
+│  mutating controls are shown on this page.                  │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -4162,7 +4140,7 @@ This applies to:
 - Case-insensitive: `YES`, `yes`, `Yes` all → `true`
 - Internally convert all to `true` or `false`
 - Empty string or unset → use default value
-- Invalid value → depends on the input class. CONFIGURATION input (config files, environment variables, flags that configure the server) never errors: `ParseBoolOrDefault` warns once and uses the default, so startup never stops (PART 5 "Invalid → default"). REQUEST input (API query parameters, form fields, JSON body fields) is an error: `ParseBool` returns it and the handler answers a validation error (`400`), never a silent default
+- Invalid value → depends on the input class. CONFIGURATION input (config files, environment variables, flags that configure the server) never errors: `ParseBoolOrDefault` warns once and uses the default, so startup never stops (PART 5 "Invalid → default"). REQUEST input (API query parameters, form fields, JSON body fields) is an error: `ParseBool` returns it and the handler answers a validation error (`400`), never a silent default, except `POST /server/preferences` and `POST /server/preferences/sync`: their web forms drop invalid boolean fields and return `303` by the explicit preferences contract; their JSON API counterparts remain strict and return `400`
 
 **Rust Implementation (`src/config/bool.rs`):**
 
@@ -4303,7 +4281,7 @@ impl CreateResourceRequest {
 | Variable | Description |
 |----------|--------------|
 | `NO_COLOR` | Disable ANSI color output when set and non-empty (see "NO_COLOR Support" below) |
-| `TERM` | Terminal type; `TERM=dumb` disables ALL ANSI escapes and forces CLI mode (see "Output Rules" below) |
+| `TERM` | Terminal type; `TERM=dumb` disables ALL ANSI escapes and forces CLI mode (see "Output Rules" below); only explicit CLI `--color=yes` re-enables color sequences (config `output.color: yes` does not override `TERM=dumb`) |
 | `DOMAIN` | FQDN override (highest priority for hostname resolution) |
 | `PORT` | Listen port, read at EVERY startup (same format as `--port`): precedence is the `--port` flag, then `PORT`, then the early config peek of `server.port`, then the context default. In a container this is the one listener override |
 | `LISTEN` | Listen address, read at EVERY startup: precedence is the `--address` flag, then `LISTEN`, then the early config peek of `server.address`, then `[::]` |
@@ -4473,7 +4451,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | `server.security.installation_secret`, `.installation_secret_previous`, `.installation_secret_previous_expires`, `.encryption_key_previous`, `.encryption_key_previous_expires` | imported into the database `app_secrets` row of the same name when that row is missing (the legacy `..._previous_expires` keys become the canonical `{name}_previous_until` rows), then removed from the file (PART 11 → "Rotation contract") |
 | Settings that no longer exist | removed: `web.llms.enabled`, `server.privacy.content.*`, `server.mcp`, `server.rate_limit.enabled`, `server.rate_limit.requests`, `server.rate_limit.window`, `server.scheduler.enabled`, `server.maintenance_mode`, `server.i18n.auto_detect`, `.rtl_languages`, `.show_selector`, `.translations_dir`, `server.geoip.dir`, `.databases`, `.country_mode`, `server.database.sqlite`, `server.metrics.endpoint`, `server.notifications.email_enabled`, `.webhook_enabled`, `server.secret_key`, `web.permissions_policy`, `web.honor_dnt`, `web.robots.ai_bots` |
 
-**Scheduler tasks.** A task under `server.scheduler.tasks` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default `1h`, the run limit that the lock lease is derived from) (backup retention is NOT a task key: it lives only in `server.backup.retention`, PART 20). Any other per-task key is removed by the migration, and a built-in task that still has its default values is not written at all.
+**Scheduler tasks.** A task under `server.scheduler.tasks` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default `1h`; the lock lease is twice the configured timeout with a 10-minute minimum) (backup retention is NOT a task key: it lives only in `server.backup.retention`, PART 20). Any other per-task key is removed by the migration, and a built-in task that still has its default values is not written at all.
 
 **Layout.** Sections and keys are written in the order this specification lists them, so a rewrite never reshuffles a file and diffs stay small.
 
@@ -4534,7 +4512,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | `require` | TLS, certificate NOT verified. This is what any TLS request in a connection string means, unless verification is asked for below | `tls: true`, `tls_skip_verify: true` (the default whenever `tls` is on) |
 | `verify-full` | TLS, certificate chain and host name verified. Chosen explicitly: `tls_skip_verify: false`, or by setting `tls_ca` (a private CA only makes sense when it is checked) | `tls: true`, `tls_skip_verify: false` |
 
-`tls_cert` and `tls_key` add a client certificate. The three file keys take a path inside `{config_dir}/ssl/` (a relative name is resolved there) and are private paths (PART 8). A scheme or URL option that turns TLS on (`rediss://`, `valkeys://`, `libsql://`, `https://`, `tls=true`) selects `require`. `http://` to a libsql host is rejected unless the host is loopback (`127.0.0.0/8`, `::1`) or a private address (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or IPv6 unique-local `fc00::/7`); a host name counts only when EVERY address it resolves to is in those ranges.
+An explicit disable (`sslmode: disable` or `tls: false`) together with its CA file (`ssl_ca` or `tls_ca`) is a configuration error and stops startup; a CA has no effect when verification is disabled. `tls_cert` and `tls_key` add a client certificate. The three file keys take a path inside `{config_dir}/ssl/` (a relative name is resolved there) and are private paths (PART 8). A scheme or URL option that turns TLS on (`rediss://`, `valkeys://`, `libsql://`, `https://`, `tls=true`) selects `require`. `http://` to a libsql host is rejected unless the host is loopback (`127.0.0.0/8`, `::1`) or a private address (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or IPv6 unique-local `fc00::/7`); a host name counts only when EVERY address it resolves to is in those ranges.
 
 | Driver | URL option that sets the mode |
 |--------|-------------------------------|
@@ -5719,7 +5697,7 @@ The project produces two possible binaries, both single static Rust binaries bui
 ### Binary Output Directory Structure
 
 ```
-binaries/
+$PROJECT_TMP_DIR/rust/bin/
 ├── {project_name}                      # Local HYBRID binary (GUI/TUI/CLI + server)
 ├── {project_name}-cli                  # Local client binary (if src/client/ exists)
 ├── {project_name}-linux-amd64          # HYBRID distributions
@@ -5739,7 +5717,7 @@ binaries/
 
 | Context | Path |
 |---------|------|
-| Temp build | `$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")` |
+| Temp build | `$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")` |
 
 **If built with musl → strip binary before release. Final name has NO `-musl` suffix.**
 
@@ -5754,15 +5732,15 @@ binaries/
 
 ## Makefile
 
-**Six targets (`build`, `test`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` is a housekeeping target that removes `binaries/` and `releases/` and builds nothing; `help` lists the targets, builds nothing and is the default goal. There is no `all` target and none is required. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none.
+**Six targets (`build`, `test`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` is a housekeeping target that removes only `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/` and builds nothing; `help` lists the targets, builds nothing and is the default goal. There is no `all` target and none is required. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none.
 
 | Target | Purpose | Output Location | When to Use |
 |--------|---------|-----------------|-------------|
-| `build` | Debug binaries, all 7 platforms (symbols kept, no optimization) | `binaries/` | Active coding, debugging, cross-platform verification |
+| `build` | Debug binaries, all 7 platforms (symbols kept, no optimization) | `$PROJECT_TMP_DIR/rust/bin/` | Active coding, debugging, cross-platform verification |
 | `test` | Lints, vulnerability scan, unit tests with coverage, then the binary checks (start, `--help`, `--version`, CLI) | Coverage report | Before every commit |
-| `release` | Production binaries, all 7 platforms (stripped, optimized), source archive and checksums; never tags or publishes | `releases/` | Checking the production artifacts locally |
+| `release` | Production binaries, all 7 platforms (stripped, optimized), source archive and checksums; never tags or publishes | `$PROJECT_TMP_DIR/rust/release/` | Checking the production artifacts locally |
 | `docker` | Build the host-platform container image locally (no push: CI/CD publishes) | `$REGISTRY` tags | Container deployment |
-| `clean` | Remove `binaries/` and `releases/` | none | Fresh start |
+| `clean` | Remove `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/` | none | Fresh start |
 | `help` | List the targets (the default goal) | Terminal | Finding the right target |
 
 ### Makefile Implementation
@@ -5810,14 +5788,16 @@ OFFICIAL_SITE := $(shell [ -f site.txt ] && cat site.txt || echo "${OFFICIAL_SIT
 # runtime via build_date() and only used as a docker build-arg for OCI labels.
 
 # Directories
-BINDIR := binaries
-RELDIR := releases
+BINDIR = $(PROJECT_TMP_DIR)/rust/bin
+RELDIR = $(PROJECT_TMP_DIR)/rust/release
 
 # Rust cache directories (persistent across builds)
-CARGO_CACHE   ?= $(HOME)/.cargo
-RUSTUP_CACHE  ?= $(HOME)/.rustup
-SCCACHE_CACHE ?= $(HOME)/.cache/sccache
-CARGO_TARGET  ?= $(HOME)/.cache/cargo-target/$(PROJECT_NAME)
+TMP_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.local/tmp)
+PROJECT_TMP_DIR ?= $(TMP_ROOT)/$(PROJECT_ORG)/$(INTERNAL_NAME)
+CARGO_CACHE   ?= $(PROJECT_TMP_DIR)/rust/cargo
+RUSTUP_CACHE  ?= $(PROJECT_TMP_DIR)/rust/rustup
+SCCACHE_CACHE ?= $(PROJECT_TMP_DIR)/rust/sccache
+CARGO_TARGET  ?= $(PROJECT_TMP_DIR)/rust/target
 
 # Build targets — space-separated so the shell for-loops split correctly (all 7 platforms)
 # freebsd/arm64 omitted — aarch64-unknown-freebsd is Rust Tier 3 (no prebuilt std, not in the build image)
@@ -5842,11 +5822,17 @@ RUST_DOCKER_RUN := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthch
 	--name $(PROJECT_NAME)-$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8) \
 	--memory=$(DOCKER_MEM) --cpus=$(DOCKER_CPUS) --cpu-shares=$(DOCKER_CPU_SHARES) \
 	-v $(PWD):/app \
+	-v $(PROJECT_TMP_DIR):$(PROJECT_TMP_DIR) \
 	-v $(CARGO_CACHE):/usr/local/share/cargo \
 	-v $(RUSTUP_CACHE):/usr/local/share/rustup \
 	-v $(SCCACHE_CACHE):/root/.cache/sccache \
 	-v $(CARGO_TARGET):/app/target \
 	-w /app \
+	-e PROJECT_TMP_DIR=$(PROJECT_TMP_DIR) \
+	-e CARGO_HOME=/usr/local/share/cargo \
+	-e CARGO_TARGET_DIR=/app/target \
+	-e RUSTUP_HOME=/usr/local/share/rustup \
+	-e SCCACHE_DIR=/root/.cache/sccache \
 	-e VERSION="$(VERSION)" \
 	-e COMMIT_ID="$(COMMIT_ID)" \
 	-e BUILD_EPOCH="$(BUILD_EPOCH)" \
@@ -5991,8 +5977,8 @@ test:
 	@if ls tests/*.sh >/dev/null 2>&1; then $(SHELL_DOCKER) sh -c 'shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh'; fi
 	@echo "Running tests with coverage..."
 	@$(RUST_DOCKER) sh -c " \
-		mkdir -p \"\$${TMPDIR:-/tmp}/$(PROJECT_ORG)\" && \
-		COVDIR=\$$(mktemp -d \"\$${TMPDIR:-/tmp}/$(PROJECT_ORG)/$(INTERNAL_NAME)-XXXXXX\") && \
+		mkdir -p \"\$${TMPDIR:-$(HOME)/.local/tmp}/$(PROJECT_ORG)/$(INTERNAL_NAME)/runs\" && \
+		COVDIR=\$$(mktemp -d \"\$${TMPDIR:-$(HOME)/.local/tmp}/$(PROJECT_ORG)/$(INTERNAL_NAME)/runs/$(INTERNAL_NAME)-XXXXXX\") && \
 		cargo fmt --check 2>&1 | tee \$$COVDIR/fmt.out && \
 		cargo clippy -- -D warnings 2>&1 | tee \$$COVDIR/clippy.out && \
 		cargo audit 2>&1 | tee \$$COVDIR/audit.out && \
@@ -6009,7 +5995,7 @@ test:
 #     (## Project variables -> coverage_minimum: 60) when appropriate.
 #     Never override downward.
 #   - CLI tools and libraries: same 60% floor.
-# Coverage runs in CI on every push and in `make test` locally.
+# Coverage runs in CI on eligible code-changing pushes (documentation-only pushes start no workflow) and in `make test` locally.
 # Never skip tests. No #[cfg(test)]-gated shortcuts that skip real coverage.
 # =============================================================================
 
@@ -6039,19 +6025,19 @@ help:
 1. **Runs `clean` first** (removes previous build artifacts)
 2. Creates cache directories if needed
 3. Fetches crates (cached)
-4. Builds the DEBUG binaries: the local platform (`binaries/{project_name}`, plus `-cli` and `-agent` when they exist) and every platform (`binaries/{project_name}-{os}-{arch}`, 7 platforms)
+4. Builds the DEBUG binaries under `$PROJECT_TMP_DIR/rust/bin/`: the local platform (`{project_name}`, plus `-cli` and `-agent` when they exist) and every platform (`{project_name}-{os}-{arch}`, 7 platforms)
 5. Debug build: the `dev` cargo profile (debug info, no optimization), so a debugger or a backtrace shows real source lines; version info is still embedded via `build.rs` and env vars
 6. All builds via Docker (`casjaysdev/rust:latest`), in ONE container for the whole target (dependencies, the local binary and every platform in a single `sh -c` run, never a container per platform)
 7. Debug binaries are for development, debugging and the binary checks of `make test`; they are never published
 
 **`make release`**
 
-1. Empties `releases/` first and does not run `clean`
-2. Builds the PRODUCTION binaries for every platform into `releases/{project_name}-{os}-{arch}` (7 platforms; the CLI and agent binaries too when they exist)
+1. Empties `$PROJECT_TMP_DIR/rust/release/` first and does not run `clean`
+2. Builds the PRODUCTION binaries for every platform into `$PROJECT_TMP_DIR/rust/release/{project_name}-{os}-{arch}` (7 platforms; the CLI and agent binaries too when they exist)
 3. Production build: the `release` cargo profile from `Cargo.toml` (optimized, stripped, LTO), static musl binaries for Linux, version info embedded via `build.rs` and env vars
-4. Writes `releases/version.txt` with the current version (unprefixed)
-5. Creates the source archive (excludes `.git`, `.github`, `.gitea`, `binaries/`, `releases/`) and `sha256.txt` / `sha512.txt` for every file
-6. **Builds only: it never tags, pushes or creates a release.** CI/CD tags, builds and publishes (`v{version}` for a stable release), so `releases/` is for checking the production artifacts locally
+4. Writes `$PROJECT_TMP_DIR/rust/release/version.txt` with the current version (unprefixed)
+5. Creates the source archive (excludes `.git`, `.github`, `.gitea`, `binaries/`, `releases/`) and generates `sha256.txt` / `sha512.txt` for every other staged release asset; neither manifest includes itself or the other manifest
+6. **Builds only: it never tags, pushes or creates a release.** CI/CD tags, builds and publishes (`v{version}` for a stable release), so `$PROJECT_TMP_DIR/rust/release/` is for checking the production artifacts locally
 7. All builds via Docker (`casjaysdev/rust:latest`), in ONE container
 
 **`make docker`**
@@ -6079,27 +6065,27 @@ help:
 
 | Command | Purpose | Output | When to Use |
 |---------|---------|--------|-------------|
-| `make build` | **Debug binaries** | `binaries/` (all 7 platforms) | Active coding, debugging, cross-platform verification |
+| `make build` | **Debug binaries** | `$PROJECT_TMP_DIR/rust/bin/` (all 7 platforms) | Active coding, debugging, cross-platform verification |
 | `make test` | **Phase 1 + Phase 2 basic tier** | Coverage report | Before commits; after code changes |
-| `make release` | **Production binaries** | `releases/` (all 7 platforms, source archive, checksums) | Checking the production artifacts locally |
+| `make release` | **Production binaries** | `$PROJECT_TMP_DIR/rust/release/` (all 7 platforms, source archive, checksums) | Checking the production artifacts locally |
 | `make docker` | **Container image** | Local image store | Container deployment |
-| `make clean` | **Housekeeping** | removes `binaries/` and `releases/` | Fresh start |
+| `make clean` | **Housekeeping** | removes `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/` | Fresh start |
 | `make help` | **Target list** | Terminal | Finding the right target |
 
 **Local Development Workflow:**
 
 | Stage | Command | Purpose |
 |-------|---------|---------|
-| **1. Coding** | `make build` | Debug binaries to `binaries/` |
+| **1. Coding** | `make build` | Debug binaries to `$PROJECT_TMP_DIR/rust/bin/` |
 | **2. Quick Test** | Run binary in Docker | Debug with curl, file, bash tools |
 | **3. Phase 1 + Phase 2 basic tier** | `make test` | Lints, vulnerability scan, unit tests, then `./tests/run_tests.sh` (start, `--help`, `--version`, CLI) |
 | **4. Full OS testing** | `./tests/incus.sh` | Real init systems (PREFERRED) |
-| **5. Production check** | `make release` | Production binaries to `releases/` |
+| **5. Production check** | `make release` | Production binaries to `$PROJECT_TMP_DIR/rust/release/` |
 
 **Debugging in Docker (Local Development):**
 
 ```bash
-BUILD_DIR="$PWD/binaries"
+BUILD_DIR="$PROJECT_TMP_DIR/rust/bin"
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v "$BUILD_DIR:/app" \
@@ -6134,27 +6120,27 @@ make release
 
 | Rule | Description |
 |------|-------------|
-| **binaries/** | Build output only — temporary, gitignored |
-| **releases/** | Release artifacts only — packaged for distribution |
+| **rust/bin/** | Local build output, outside the source checkout |
+| **rust/release/** | Release artifacts only — packaged for distribution |
 | **version.txt** | Every release includes `version.txt` with current version |
 
 ### NEVER Copy or Symlink Binaries
 
-**Binaries are NEVER copied or symlinked. They stay in `binaries/` until explicitly moved for release.**
+**Local binaries stay under `$PROJECT_TMP_DIR/rust/bin/`; release builds write fresh outputs under `$PROJECT_TMP_DIR/rust/release/`.**
 
 | Action | Example | Why Prohibited |
 |--------|---------|----------------|
-| **Symlink to PATH** | `ln -s binaries/app /usr/local/bin/app` | Creates maintenance nightmare |
-| **Copy to system dirs** | `cp binaries/app /usr/local/bin/` | Stale binaries, version confusion |
-| **Symlink for testing** | `ln -s ../binaries/app test/app` | Use full path instead |
-| **Copy between dirs** | `cp binaries/app releases/app` | Use the CI/CD release process (or the `make release` build below) |
-| **Install locally** | Any form of "installing" the binary on the development machine | Run from `binaries/` directly |
+| **Symlink to PATH** | `ln -s "$PROJECT_TMP_DIR/rust/bin/app" /usr/local/bin/app` | Creates maintenance nightmare |
+| **Copy to system dirs** | `cp "$PROJECT_TMP_DIR/rust/bin/app" /usr/local/bin/` | Stale binaries, version confusion |
+| **Symlink for testing** | `ln -s "$PROJECT_TMP_DIR/rust/bin/app" test/app` | Use the test container directly |
+| **Copy between dirs** | `cp "$PROJECT_TMP_DIR/rust/bin/app" "$PROJECT_TMP_DIR/rust/release/app"` | Use the CI/CD release process (or the `make release` build below) |
+| **Run locally in a container** | Any local binary verification | Mount `$PROJECT_TMP_DIR/rust/bin/` into the test container and run it there |
 
 | Task | WRONG | CORRECT |
 |------|-------|---------|
-| **Run binary** | `ln -s binaries/app ~/bin/app && app` | `./binaries/app` or `binaries/app` |
-| **Test binary** | `cp binaries/app /tmp/ && /tmp/app` | `./binaries/app --test` |
-| **Release** | `cp binaries/* releases/` by hand | CI/CD handles release artifacts; `make release` builds production binaries fresh into `releases/` for a local check |
+| **Run binary** | `ln -s "$PROJECT_TMP_DIR/rust/bin/app" ~/bin/app && app` | Run it inside Docker/Incus with `$PROJECT_TMP_DIR/rust/bin/app` mounted read-only |
+| **Test binary** | `cp "$PROJECT_TMP_DIR/rust/bin/app" "$RUN_DIR/app" && "$RUN_DIR/app"` | Run it inside its test container from `$PROJECT_TMP_DIR/rust/bin/app` |
+| **Release** | `cp $PROJECT_TMP_DIR/rust/bin/* $PROJECT_TMP_DIR/rust/release/` by hand | CI/CD handles release artifacts; `make release` builds production binaries fresh into `$PROJECT_TMP_DIR/rust/release/` for a local check |
 | **Deploy** | Copy binary to server | Use container or package manager |
 
 | Problem | Description |
@@ -6232,8 +6218,8 @@ make release
 | Git tag | `v1.2.3`, `v0.2.0`, or `1.2.3` (numeric versions) |
 | Release name | `v{version}` (always with v: `v1.2.3`, `v0.2.0`) |
 | version.txt | `{version}` (without `v`: `1.2.3`, `0.2.0`) |
-| sha256.txt | SHA-256 checksums of every uploaded binary (`{hash}  {filename}` lines) |
-| sha512.txt | SHA-512 checksums of every uploaded binary (`{hash}  {filename}` lines) |
+| sha256.txt | SHA-256 checksums of every uploaded release asset except the two checksum manifests (`{hash}  {filename}` lines) |
+| sha512.txt | SHA-512 checksums of every uploaded release asset except the two checksum manifests (`{hash}  {filename}` lines) |
 | GitHub release | Yes, marked as latest |
 
 **Examples:** Git tag `v1.2.3` → Release `v1.2.3`, version.txt `1.2.3`. Git tag `0.2.0` → Release `v0.2.0`, version.txt `0.2.0`.
@@ -6246,21 +6232,21 @@ make release
 | Version format | `{YYYYMMDDHHMMSS}-beta` — TEXT, NO `v` prefix |
 | Release name | `{YYYYMMDDHHMMSS}-beta` (e.g., `20251205143022-beta`) |
 | version.txt | `{YYYYMMDDHHMMSS}-beta` |
-| sha256.txt | SHA-256 checksums of every uploaded binary (`{hash}  {filename}` lines) |
-| sha512.txt | SHA-512 checksums of every uploaded binary (`{hash}  {filename}` lines) |
+| sha256.txt | SHA-256 checksums of every uploaded release asset except the two checksum manifests (`{hash}  {filename}` lines) |
+| sha512.txt | SHA-512 checksums of every uploaded release asset except the two checksum manifests (`{hash}  {filename}` lines) |
 | GitHub release | Yes, marked as pre-release |
 
 ### Devel Build
 
 | Property | Value |
 |----------|-------|
-| Trigger | Daily schedule (3am UTC) + push to main |
+| Trigger | Daily schedule (3am UTC) + eligible code-changing push to main (documentation-only pushes filtered) |
 | Git tag | `devel` (single rolling tag, NOT a timestamp) |
 | Version format | Short commit id (`git rev-parse --short=7 HEAD`) — NO `v` prefix |
 | Release name | `Devel Build {VERSION}` |
 | version.txt | Same as version format (e.g., `a1b2c3d`) |
-| sha256.txt | SHA-256 checksums of every uploaded binary (`{hash}  {filename}` lines) |
-| sha512.txt | SHA-512 checksums of every uploaded binary (`{hash}  {filename}` lines) |
+| sha256.txt | SHA-256 checksums of every uploaded release asset except the two checksum manifests (`{hash}  {filename}` lines) |
+| sha512.txt | SHA-512 checksums of every uploaded release asset except the two checksum manifests (`{hash}  {filename}` lines) |
 | GitHub release | Yes, **replaces previous devel** |
 | Max releases | **1** (always overwrites previous devel) |
 
@@ -6331,7 +6317,7 @@ format_version_tag() {
 | File | Purpose | When Updated |
 |------|---------|--------------|
 | `release.txt` | Local-build version (Makefile only) | Manual |
-| `releases/version.txt` | Included in release archive | During release build |
+| `$PROJECT_TMP_DIR/rust/release/version.txt` | Included in release archive | During release build |
 
 ### Version Priority
 
@@ -6999,8 +6985,8 @@ networks:
 
 **Run:**
 ```bash
-mkdir -p "${TMPDIR:-/tmp}/{project_org}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 cp docker/docker-compose.yml "$TEMP_DIR/"
 cd "$TEMP_DIR" && docker compose up -d
@@ -7058,8 +7044,8 @@ networks:
 
 **Run:**
 ```bash
-mkdir -p "${TMPDIR:-/tmp}/{project_org}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 cp docker/docker-compose.dev.yml "$TEMP_DIR/docker-compose.yml"
 cd "$TEMP_DIR" && docker compose up -d
@@ -7136,8 +7122,8 @@ networks:
 
 **AI/Automated Testing Workflow (REQUIRED — prefer `tests/` scripts; this is the fallback):**
 ```bash
-mkdir -p "${TMPDIR:-/tmp}/{project_org}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 cp docker/docker-compose.test.yml "$TEMP_DIR/docker-compose.yml"
 cd "$TEMP_DIR" && docker compose up --abort-on-container-exit
@@ -7212,7 +7198,7 @@ $TEMP_DIR/
     └── data/
 ```
 
-**Why this works:** The `./volumes/` path in `docker run`/`docker-compose.yml` is relative to where the container command runs from, not where it lives in the repo. Dockerfile's `COPY docker/rootfs/ /` uses build context (`.` project root).
+**Why this works:** A relative host path in `docker run` is resolved from the CLI's current working directory. In Docker Compose, relative paths are resolved from the parent directory of the first Compose file (`-f`), or from the selected project directory; therefore, copy the Compose file into `$TEMP_DIR` and keep its `./volumes/` tree beside it there. Dockerfile's `COPY docker/rootfs/ /` uses the build context (`.` project root).
 
 ### Volume Paths (Local Side)
 
@@ -7258,8 +7244,8 @@ $TEMP_DIR/
 
 ```bash
 PROJECT_ROOT="$(git rev-parse --show-toplevel)"
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 
 cp "$PROJECT_ROOT/docker/docker-compose.test.yml" "$TEMP_DIR/docker-compose.yml"
@@ -7272,9 +7258,9 @@ rm -rf "$TEMP_DIR"
 
 **Example paths:**
 ```text
-/tmp/netutils/pastebin-aB3xY9/      # Example: pastebin project
-/tmp/apimgr/jokes-k9mN2p/           # Example: jokes project
-/tmp/casapps/linktree-Qw5rT1/       # Example: different org
+${TMPDIR:-$HOME/.local/tmp}/netutils/pastebin/
+${TMPDIR:-$HOME/.local/tmp}/apimgr/jokes/
+${TMPDIR:-$HOME/.local/tmp}/casapps/linktree/
 ```
 
 **Why temp dir:** project directory stays clean; data isolated from source code; multiple instances possible; safe cleanup.
@@ -7362,7 +7348,7 @@ See PART 27 for the full Tor hidden-service specification.
 |-------------|----------|
 | Release | Platform container registry (ghcr.io, registry.gitlab.com, etc.) |
 | Local development (`:dev`, `:test`) | Local Docker daemon only |
-| Rolling devel image (`:devel`) | Platform container registry; published only from `main` and the daily schedule by the `build-devel` job |
+| Rolling devel image (`:devel`) | Platform container registry; published by the `build-devel` job on eligible code-changing pushes to `main` and on the daily schedule; documentation-only pushes are skipped |
 
 **Tag Rules:**
 1. **Release builds** MUST push to `{PLATFORM_CONTAINER_REGISTRY}/{project_org}/{internal_name}`
@@ -7547,12 +7533,12 @@ All Docker builds use persistent Rust crate caching to avoid re-downloading depe
 
 | Cache | Local Path (`?=` default) | Container Path |
 |-------|--------------------------|------------------|
-| Cargo (`CARGO_CACHE`) | `~/.cargo` | `/usr/local/share/cargo` |
-| Rustup (`RUSTUP_CACHE`) | `~/.rustup` | `/usr/local/share/rustup` |
-| sccache (`SCCACHE_CACHE`) | `~/.cache/sccache` | `/root/.cache/sccache` |
-| Cargo target (`CARGO_TARGET`) | `~/.cache/cargo-target/{project_name}` | `/app/target` |
+| Cargo (`CARGO_CACHE`) | `$PROJECT_TMP_DIR/rust/cargo` | `/usr/local/share/cargo` |
+| Rustup (`RUSTUP_CACHE`) | `$PROJECT_TMP_DIR/rust/rustup` | `/usr/local/share/rustup` |
+| sccache (`SCCACHE_CACHE`) | `$PROJECT_TMP_DIR/rust/sccache` | `/root/.cache/sccache` |
+| Cargo target (`CARGO_TARGET`) | `$PROJECT_TMP_DIR/rust/target` | `/app/target` |
 
-**Benefits:** first build downloads crates once; subsequent builds use cached crates; shared across all projects on the same machine; significantly faster builds after first run.
+**Benefits:** the first build downloads crates once; later builds and tests in this project reuse its single cache; other projects have separate cache roots.
 
 ---
 
@@ -7689,8 +7675,8 @@ The client binary applies the same pre-scan to its own command flags (PART 32). 
 | **Errors go to stderr** | `Error: ...`, `ERROR: ...`, `FAILED: ...`, `SKIP: ...` and `Warning: ...` are written to stderr, never stdout. A shell script writes them with `>&2` |
 | **Clean machine output** | With `--output json` (or any non-text format) stdout holds ONLY the document; errors stay on stderr, so `command \| jq` never reads a diagnostic |
 | **A non-zero exit has a reason** | Every non-zero exit is preceded by one line on stderr saying what failed (`Error: {what failed}` for the CLI, `{program}: {what failed}` for the server binary, `ERROR: {what failed}` for a script). User-facing binaries localize it (i18n); a script prints English |
-| **Help and usage** | `--help` and `--version` asked for explicitly: stdout, exit `0`. A usage error (bad flag, missing argument, unknown subcommand; where bare arguments are a search term, the first word is a subcommand only when it names one, otherwise all arguments are the term) prints the one-line problem and a usage hint to stderr and exits `2` |
-| **Color only on a terminal** | ANSI color and emoji are written to a stream only when that stream is a terminal and `NO_COLOR` is unset (see "NO_COLOR Support"); an explicit `output.emoji` governs emojis here too (`true` writes them even with `NO_COLOR`, `false` never) and `TERM=dumb` always wins; a pipe or a file always receives plain text |
+| **Help and usage** | `--help` and `--version` asked for explicitly: stdout, exit `0`. A usage error (bad flag, missing argument, or unknown child command after a recognized parent command) prints the one-line problem and a usage hint to stderr and exits `2`. In a CLI that supports bare search terms, a recognized command takes precedence; an unmatched first word is search input, and `-- <term>` explicitly searches for a term that matches a command name |
+| **Color and emoji output** | Automatic color and emoji output requires stdout to be a TTY. Explicit `--color=yes` or `output.color: yes` may emit color to redirected stdout; only the CLI flag overrides `TERM=dumb`. Explicit `output.emoji: true` may emit emojis to redirected stdout, but never overrides `TERM=dumb`. `NO_COLOR` disables automatic color/emojis; explicit color settings override it, as does explicit `output.emoji` for emojis. `--color=no` and `output.emoji: false` force them off |
 | **Logging is separate** | Log files, console log lines and their levels follow the logging PART; this section governs what a command prints as its own output. A fatal startup failure is printed to stderr before the process exits AND logged |
 | **`--status`** | Healthy: the result on stdout, exit `0`. Unhealthy: the reason on stderr, exit `1` |
 
@@ -7702,7 +7688,7 @@ One table for every binary and script of every project. Codes `65`-`78` are the 
 |------|------|---------|----------|
 | `0` | success | The command did what was asked, including `--help`, `--version`, "no update available", a healthy `--status`, and a graceful shutdown on `SIGTERM`, `SIGINT` or `SIGRTMIN+3` | |
 | `1` | general error | Any runtime failure not covered below: a failed check or test, an unhealthy `--status`, a recovered panic | |
-| `2` | usage | Bad flag, missing argument, unknown subcommand (the code Go's `flag`, Rust's `clap` and Python's `argparse` use on their own) | `--port abc`, unknown `--maintenance` verb |
+| `2` | usage | Bad flag, missing argument, or unknown child command after a recognized parent command (the code Go's `flag`, Rust's `clap` and Python's `argparse` use on their own) | `--port abc`, unknown `--maintenance` verb |
 | `65` | `EX_DATAERR` | Input data is malformed or fails validation | invalid JSON or YAML import, `VALIDATION_FAILED` |
 | `66` | `EX_NOINPUT` | A requested input or resource does not exist or cannot be read | CLI `get` of a missing id, a missing input file |
 | `69` | `EX_UNAVAILABLE` | A service or capability the command needs is unavailable | server unreachable, a port that cannot be bound, a required tool or hypervisor that is missing |
@@ -7725,9 +7711,9 @@ One table for every binary and script of every project. Codes `65`-`78` are the 
 
 **All binaries (server, client) MUST respect the [NO_COLOR](https://no-color.org/) standard.**
 
-When the `NO_COLOR` environment variable is set and not empty (value doesn't matter), disable ANSI color codes and emojis in terminal output (an explicit `output.emoji` setting wins for emojis).
+When `NO_COLOR` is set and non-empty, automatic ANSI color and emoji output is disabled regardless of TTY. Explicit CLI `--color=yes` or `output.color: yes` overrides `NO_COLOR` for color, and explicit `output.emoji` overrides it for emojis; `TERM=dumb` still disables emojis and blocks configured color, while explicit CLI `--color=yes` is the sole TERM=dumb override.
 
-| Condition | Colors | Emojis |
+| Condition on an interactive stdout with automatic settings | Colors | Emojis |
 |-----------|--------|--------|
 | `NO_COLOR` unset | Enabled | Enabled |
 | `NO_COLOR=""` (empty) | Enabled | Enabled |
@@ -7739,10 +7725,11 @@ When the `NO_COLOR` environment variable is set and not empty (value doesn't mat
 | Priority | Source | Example |
 |----------|--------|---------|
 | 1 | CLI flag | `--color=yes`, `--color=no` (`--color=yes` also overrides `TERM=dumb`, for color sequences only; every other `TERM=dumb` restriction stays) |
-| 2 | Project environment variable (CLI binaries) | `{PROJECT_NAME}_OUTPUT_COLOR=no` (applied by the loader as the value of `output.color`, so `ColorEnabled` keeps its signature) |
-| 3 | Config file | `output.color: no` (the string enum `auto`, `yes` or `no`, default `auto`, the same values as `--color`; `ColorEnabled` receives `yes` as true, `no` as false and `auto` as nil) |
-| 4 | `NO_COLOR` env var | `NO_COLOR=1` (a standard, not a project variable: it ranks after the explicit project settings) |
-| 5 | Auto-detect | TTY check, `TERM` variable |
+| 2 | `TERM=dumb` guard | Disables configured color and all emojis; only the CLI `--color=yes` override is allowed |
+| 3 | Project environment variable (CLI binaries) | `{PROJECT_NAME}_OUTPUT_COLOR=no` (applied by the loader as the value of `output.color`, so `ColorEnabled` keeps its signature) |
+| 4 | Config file | `output.color: no` (the string enum `auto`, `yes` or `no`, default `auto`, the same values as `--color`; `ColorEnabled` receives `yes` as true, `no` as false and `auto` as nil) |
+| 5 | `NO_COLOR` env var | `NO_COLOR=1` (a standard, not a project variable: it ranks after explicit color settings) |
+| 6 | Auto-detect | stdout TTY check and terminal type |
 
 **Implementation (ALL binaries):**
 
@@ -7754,19 +7741,24 @@ fn color_enabled(force_color: Option<bool>) -> bool {
         return forced;
     }
 
-    // 2. Config file (if applicable)
+    // 2. TERM=dumb blocks configured color; only the explicit CLI flag above can override it
+    if std::env::var("TERM").as_deref() == Ok("dumb") {
+        return false;
+    }
+
+    // 3. Config file (if applicable)
     if let Some(cfg) = get_config() {
         if cfg.output.color_set {
             return cfg.output.color;
         }
     }
 
-    // 3. NO_COLOR env var (non-empty = disable)
+    // 4. NO_COLOR env var (non-empty = disable)
     if std::env::var("NO_COLOR").map(|v| !v.is_empty()).unwrap_or(false) {
         return false;
     }
 
-    // 4. Auto-detect: TTY + TERM support
+    // 5. Auto-detect: TTY + TERM support
     if !atty::is(atty::Stream::Stdout) {
         return false;
     }
@@ -7796,8 +7788,8 @@ fn emoji_enabled() -> bool {
         return false;
     }
 
-    // 4. Default: enabled
-    true
+    // 4. Automatic emoji output requires an interactive stdout
+    atty::is(atty::Stream::Stdout)
 }
 ```
 
@@ -7889,7 +7881,7 @@ NO_COLOR=1 {project_name} --status | grep -E '✅|❌|⚠️|🚀'
 --lang {code}
 --maintenance {backup,restore,update,mode,setup,pgp,security,secret,token,data,compliance,scheduler,email,tor,--help} [optional-file-or-setting-or-action]
 # Check/perform updates
---update [check|yes|branch {stable|beta|devel}|--help]
+--update [check|yes|branch {stable|beta|devel}|--help]  # branch selection is server-mode only; clients follow the connected server
 # Shell integration
 --shell {completions,init,--help} [SHELL]
 ```
@@ -7933,7 +7925,7 @@ Server Configuration:
 Service Management:
 --service CMD                          - Service management (run --service --help for details)
 --maintenance CMD                      - Maintenance operations (run --maintenance --help for details)
---update [CMD]                         - Check/perform updates (run --update --help for details)
+--update [CMD]                         - Check/perform updates; branch changes the server channel, while clients follow the connected server
 
 Run '{project_name} <flag> --help' (for example `--service --help`) for detailed help on any command flag.
 ```
@@ -8277,7 +8269,7 @@ PHASE 4: Handle update commands (NO startup)
 5. Handle --update subcommands → execute and EXIT:
    ├─ --update check        → check for updates, exit
    ├─ --update yes          → download/install update, exit
-   └─ --update branch <name> → switch branch, exit
+   └─ --update branch <name> → set server channel (server mode only), exit
 
 PHASE 5: Server startup (actual server start)
 ─────────────────────────────────────────────
@@ -8295,7 +8287,7 @@ PHASE 5: Server startup (actual server start)
    ├─ {backup_dir}  (see PART 5 get_backup_dir - /mnt/Backups/... if writable, else {data_dir}/backup/ in system mode)
    └─ Never resolve ~/$HOME again after step 8h — the service account's HOME is {data_dir}
 
-7b. IF ROOT AND {data_dir}/update/ holds a staged update: verify and apply it NOW, before any other root-phase work, then re-execute the new binary (see "Update Privileges")
+7b. IF ROOT: unless this process carries the matching internal update-attempt marker, first finalize or roll back `{current_binary}.update-pending.json`; then, if `{data_dir}/update/` holds a staged update, verify and apply it NOW before any other root-phase work, then re-execute the new binary (see "Update Privileges" and "Rollback After an Unhealthy Update")
 
 8. IF RUNNING AS ROOT - setup system resources BEFORE dropping privileges:
    a. Check/create system user:
@@ -9454,7 +9446,7 @@ CREATE INDEX IF NOT EXISTS idx_learned_origins_observed ON learned_origins(obser
 -- ----------------------------------------------------------------------------
 -- SQLite names; in a remote database the same tables are srv_scheduler_tasks and srv_scheduler_history (PART 10 "Table names")
 CREATE TABLE IF NOT EXISTS scheduler_tasks (
-    -- Task name: "backup_daily", "backup_hourly", "geoip_update", "cleanup"
+    -- Scheduler row id: global tasks use the task name; local tasks use `<task_name>@<node_id>` (for example `backup_daily@node-1`)
     id          TEXT PRIMARY KEY,
     -- Human-readable: "Daily Backup", "Hourly Incremental"
     name        TEXT NOT NULL,
@@ -10884,7 +10876,7 @@ let user_agent = format!("{}-cli/{}", PROJECT_NAME, version);
 |------|--------|
 | 1. Discover | CLI's `/api/autodiscover` response includes `cli_versions: { "linux-amd64": {"version": "1.2.3", "sha256": "..."}, ... }` and `cli_min_version` (the value of `server.update.cli_min_version`; omitted or empty means no minimum is enforced). CLI checks on every start (it's short-lived; no separate poll loop needed) and additionally on `{project_name}-cli --update check`. |
 | 2. Decide | If `current_version < cli_versions[os-arch].version`: prompt the user (interactive) OR auto-update silently (when `update.auto: true` AND the run is non-interactive; `update.auto` is the consent and nothing earlier is required). If `current_version < cli_min_version`: refuse to make further requests until updated; print "this CLI is too old; the server requires {min_version} — run '{project_name}-cli --update yes' to upgrade." |
-| 3. Download | Fetch `/api/{api_version}/cli/binaries/{filename}` (`{filename}` is `{project_name}-cli-{os}-{arch}[.exe]`) over HTTPS. Save to a tmp path (`/tmp/{project_org}/{internal_name}-XXXXXX/cli.update.tmp` per the spec's tmp-dir rules). |
+| 3. Download | Fetch `/api/{api_version}/cli/binaries/{filename}` (`{filename}` is `{project_name}-cli-{os}-{arch}[.exe]`) over HTTPS. Save to a tmp path (`${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{run-id}/cli.update.tmp` per the spec's tmp-dir rules). |
 | 4. Verify SHA-256 | Same `verify_checksum()` from PART 21 — match against the `sha256` from autodiscover. Mismatch → delete temp, abort with stderr error. |
 | 5. Atomic swap | Same platform-specific `replace_binary()` from PART 21. The CLI is user-installed (typically `/usr/local/bin/` or `~/bin/`) — if the user lacks write permission to the install path, CLI prints "you do not have permission to update {binary_path}; ask your admin or move the binary to a writable path" and exits cleanly. |
 | 6. Re-exec | After successful replace, CLI re-execs the new binary with the original argv to continue the in-progress command. (Server restarts via service manager; CLI just re-execs since it's foreground.) |
@@ -13771,13 +13763,13 @@ fn detect_input(args: &[String]) -> (String, String) {
 #### Local Development (Makefile + Docker)
 
 ```bash
-# Debug binaries (symbols kept) to binaries/
+# Debug binaries (symbols kept) to $PROJECT_TMP_DIR/rust/bin/
 make build
-# Output: binaries/{project_name}, binaries/{project_name}-cli (debug)
+# Output: $PROJECT_TMP_DIR/rust/bin/{project_name}, $PROJECT_TMP_DIR/rust/bin/{project_name}-cli (debug)
 
-# Production binaries (stripped) to releases/
+# Production binaries (stripped) to $PROJECT_TMP_DIR/rust/release/
 make release
-# Output: releases/{project_name}-{os}-{arch}, checksums and the source archive
+# Output: $PROJECT_TMP_DIR/rust/release/{project_name}-{os}-{arch}, checksums and the source archive
 ```
 
 #### CI/CD (Direct cargo build - NOT Makefile)
@@ -14180,7 +14172,7 @@ Server: https://{project_name}.example.com
 Server Version: {project_version} (compatible)
 ```
 
-**Version compatibility check:** CLI reads the `version` field of the server's `/api/autodiscover` response and warns if versions differ significantly.
+**Version compatibility check:** CLI reads the `version` field of the server's `/api/autodiscover` response and warns when the CLI and server major versions differ. Minor and patch differences do not trigger a warning.
 
 ### Determining If Project Needs CLI
 
@@ -15028,7 +15020,7 @@ SQLite allows ONE writer at a time. Without the rules below, concurrent requests
 |------|--------|
 | Journal and sync | `journal_mode=WAL` and `synchronous=NORMAL`, set on open. The result of the `journal_mode` pragma is checked: anything other than `wal` (a network file system, a read-only volume) logs an ERROR naming the path and refuses to start |
 | Busy wait | `busy_timeout=10000` (10 s) on EVERY connection, set through `SqliteConnectOptions::busy_timeout`, so every pooled connection gets it |
-| Two handles | `write pool`: `max_connections(1)` and `min_connections(1)`, and every transaction starts with `BEGIN IMMEDIATE` (the write lock is taken up front and a busy wait is honored). `read pool`: `max_connections(pool.max_open)` with `query_only=1`. Only the store layer sees the handles; it exposes `write(f)` and `read()`, so a handler cannot pick the wrong one |
+| Two handles | `write pool`: `max_connections(1)` and `min_connections(1)`, and every transaction starts with `BEGIN IMMEDIATE` (the write lock is taken up front and a busy wait is honored). `read pool`: `max_connections(pool.max_open)` with `query_only=1`. Only the store layer sees the handles; it exposes `write(f)` and `read(f)` where the read callback receives a typed `ReadQuerier` with query methods but no raw pool or connection, so consumers cannot pick the wrong handle |
 | Writes only through `write` | Every INSERT, UPDATE, DELETE, DDL and every transaction that may write goes through `write`. A read-then-write flow runs entirely inside ONE `write` transaction; it never reads on `read pool` and then writes |
 | Short transactions | A write transaction holds no network call, email send, file I/O, sleep or user callback. Target under 100 ms; `write` has a 10 s context deadline. The two operations the specification requires to be ONE atomic transaction, owner privacy deletion and PGP key rotation re-encryption (PART 11), are explicit exceptions to this target and to the batch limit below: each runs as one transaction under a dedicated 5-minute deadline, bounded by the owner's own rows or the stored reports, and keeps its crash-recovery marker inside the same transaction |
 | Rows are closed first | Rows from a query are fully read and closed before a write in the same flow: collect the ids, close, then write. A cursor held open across a write is a defect |
@@ -16528,7 +16520,7 @@ The steps below run on the `confirm` call; the first call only returns the revie
 2. Allocates a `tracking_id` — `sec_` prefix + 16 random hex chars. Stored in the `security_reports` table (see "Security Report Storage & Operator Workflow").
 3. **Encryption at rest:** the report body is encrypted with the project's PGP key if one exists; otherwise AES-256-GCM with `server.security.encryption_key` (the spec's canonical at-rest AES key — see PART 11 → "Cryptographic Keys"). Plaintext is NEVER persisted to disk.
 4. **Maintainer notification:** PGP-encrypted email to the configured operator contact (see `server.security.contact_email`); falls back to AES-encrypted attachment + warning if no PGP key is configured. Without working SMTP the notification is skipped: the report is still stored and the form still succeeds, and the maintainer takes the same encrypted message with `--maintenance security export TRACKING_ID --output FILE`.
-5. **Researcher acknowledgment:** email to the researcher's submitted address, containing only the `tracking_id` and the URL `/server/security/report/{tracking_id}` (with a status token only the researcher can use, valid once per day) — never any report content. If the researcher submitted a pubkey, the email is PGP-encrypted to it. If not, it is sent unencrypted: it carries no vulnerability details, and the status page it links to shows only the triage state. A pubkey is never required, and the project key is never used for this email (the researcher cannot decrypt it). Without working SMTP the acknowledgment is skipped and the `tracking_id` appears only in the form response.
+5. **Researcher acknowledgment:** email to the researcher's submitted address, containing only the `tracking_id` and the URL `/server/security/report/{tracking_id}` (with a status token only the researcher can use, valid once per day) — never any report content. If the researcher submitted a pubkey, the email is PGP-encrypted to it. If not, it is sent unencrypted: it carries no vulnerability details, and the status page it links to shows the triage state, maintainer comments marked visible to the researcher, and the expected disclosure date; it never exposes report content. A pubkey is never required, and the project key is never used for this email (the researcher cannot decrypt it). Without working SMTP the acknowledgment is skipped and the `tracking_id` appears only in the form response.
 6. **Response to the form POST:** canonical success body — `{"ok": true, "data": {"tracking_id": "sec_..."}}` — with a clear message rendered server-side: "We received your report. Your tracking ID is {tracking_id}." The sentence "A confirmation email is on its way" is added only when step 5 handed the acknowledgment to the mail transport; when step 5 was skipped or failed the message says nothing about email, so the response never promises a message that was not sent. The `tracking_id` in the response is the submitter's one guaranteed record.
 7. **Logging:** one entry to `security.log` as `security.report_received` — `tracking_id`, `notified` (`true` or `false`), severity, sanitized affected-component, NO researcher PII, NO vulnerability content. Maintainers see full content only through the encrypted message, by email or, without SMTP, from `security export` (no web tracker — there is no admin web UI).
 
@@ -16631,19 +16623,21 @@ CREATE TABLE IF NOT EXISTS security_thanks (
 
 **One project-level GPG keypair. Used to encrypt incoming security reports at rest, sign a rotated public key with the previous key (see Rotate below), and seed the `Encryption:` line in security.txt. It does NOT sign outbound notifications: an email carries no PGP signature, and a webhook is authenticated by its own HMAC ("Outbound webhook signing").**
 
+**Sensitive-action controls:** every export/import/delete attempt requires the authorization above, fresh authentication (admin password for an admin session, token re-prompt when authorized by `server.token`; root is not prompted), action-specific typed confirmation and a reason. Audit both accepted and rejected attempts with action, actor identifier, source IP (or `local` for CLI), reason and outcome; never record key material. Actor identity is the admin id for a web admin, the server-token principal (never the token value) for `server.token`, or the OS uid for root. Limit attempts to five per hour per actor; private-key export has the stricter limit of one per hour per actor. Both limits persist across restarts.
+
 **There is no web UI and no admin API route for keypair management. All actions run through the existing `--maintenance` dispatcher (PART 5): `{project_name} --maintenance pgp <action>`, authorized like other sensitive operations (`server.token` OR root). This reuses an existing PART 8 flag — no new flag is added.**
 
 | Action | CLI | Behavior |
 |--------|-----|----------|
-| **Generate** | `--maintenance pgp generate` | Generates an Ed25519 (signing) + Curve25519 (encryption) keypair. Identity is `{app_name} Security <{security_contact}>`. Expires 2 years from generation. Private key is encrypted with a key derived from `installation_secret` and stored in `{config_dir}/security/pgp.priv.asc.enc`. Public key stored at `{config_dir}/security/pgp.pub.asc` (also served at `/.well-known/pgp-key.asc`). |
+| **Generate** | `--maintenance pgp generate` | Generates an Ed25519 (signing) + Curve25519 (encryption) keypair. Identity is `{app_name} Security <{security_contact}>`. Expires 2 years from generation. Private key is encrypted with a 32-byte key derived from `installation_secret` using Argon2id v1.3 (RFC 9106 profile: 64 MiB, 3 passes, 4 lanes, 16-byte random salt) and AES-256-GCM; the file stores a versioned KDF profile, salt, nonce and ciphertext so parameters can be upgraded. The salt is fresh per encryption and is not secret. Private key stored in `{config_dir}/security/pgp.priv.asc.enc`. Public key stored at `{config_dir}/security/pgp.pub.asc` (also served at `/.well-known/pgp-key.asc`). |
 | **Rotate** | `--maintenance pgp rotate` | Runs under the same lock the submission step uses, in this order: (1) generates the new keypair, signs the new pubkey with the old key and writes both new files as STAGED files (`pgp.pub.asc.new`, `pgp.priv.asc.enc.new`) beside the active ones, so every file write happens before any transaction; (2) in ONE database `Write` transaction with no file I/O inside it, re-encrypts every stored `body_enc` whose `body_alg` is `pgp` to the new key (decrypt with the old private key, encrypt to the new public key) and, in the same transaction, stores the new key's `fingerprint`, `created_at`, `expires_at` and `last_rotated_at`: that stored fingerprint is the commit marker, and it exists even when no report is PGP-encrypted; if any row fails, the transaction rolls back, the staged files are deleted and the old key stays active, so no retained report is ever left readable only by a discarded key; (3) after the commit, renames the staged files over the active ones (the old private key moves to the `.old` file below first), sets `last_rotated_at` and publishes the new key to configured keyservers. The commit is the single point of no return. Crash recovery runs at every start, before submissions are accepted: when staged files exist, the fingerprint of the staged public key is compared with the stored `fingerprint`. Equal: the commit happened, so step 3 is finished. Different: the transaction never committed, so the staged files are deleted. A mixed state cannot exist, because the rows and the marker change in the one transaction. After a successful rotation every stored body is readable with the current key for its whole retention period. The old private key is kept encrypted at `{config_dir}/security/pgp.priv.old.asc.enc` for 30 days, only for items already in transit (notifications sent to the old key, researchers who fetched the old public key); the daily `security_cleanup` task then deletes it. A second rotation inside those 30 days replaces the `.old` file with the key being retired (the earlier retired key is deleted at once) and the 30 days start again. |
 | **Publish to keyservers** | `--maintenance pgp publish` | POST the public key to each entry in `web.security.keyservers`. Each entry is a keyserver host name and the host decides the submission form. `keys.openpgp.org` (VKS): `POST https://keys.openpgp.org/vks/v1/upload` with the JSON body `{"keytext": "<ASCII-armored public key>"}`; success is `200` with a JSON body holding `key_fpr` and `status`. Any other host, for example `keyserver.ubuntu.com` (HKP): `POST https://{host}/pks/add` with `Content-Type: application/x-www-form-urlencoded` and the field `keytext=<URL-encoded armored key>`; success is `200`. Triggered automatically on generate/rotate; manually via `--maintenance pgp publish`. A network error, `5xx` or `429` is logged and retried with exponential backoff: 1 minute, doubling each time up to 6 hours, at most 8 attempts per keyserver and key, durable across restarts (the attempt count and the next time are kept in `keyservers.state`, and the scheduler task `keyserver_retry` submits again whenever a stored time has passed). Any other `4xx` is final: logged once and never retried. A keyserver that `keyservers.state` already lists for this fingerprint is skipped. |
 | **Export public key** | `--maintenance pgp export public [path]` | Use the public URL `/.well-known/pgp-key.asc`, copy `{config_dir}/security/pgp.pub.asc` directly, or write it to `[path]` (stdout if omitted) via the CLI. |
 | **Export private key** | `--maintenance pgp export private <path>` | **Full export, ASCII-armored, decrypted after server-token confirmation.** Triggers a sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.private_key_exported`, write the key to `<path>` with mode 0600. **The export is rate-limited to 1 per hour per operator and the audit entry includes the operator's OS user name, the operator IP (the literal `local` for a CLI run, which has no remote address) and the reason text the operator must type.** |
-| **Import private key** | `--maintenance pgp import <file>` | Import an existing `pgp.priv.asc` from a local file (e.g., restoring from backup, migrating from another instance). Same sensitive-operation gate. Validates the key's identity matches the project's expected identity (warns on mismatch — operator can override). |
-| **Delete** | `--maintenance pgp delete` | Sensitive-operation flow with typed confirmation (the operator types the exact phrase `DELETE PGP KEY`). Deletes both keys, removes `Encryption:` line from security.txt. Stored and in-flight PGP-encrypted report bodies become un-decryptable (retention still purges them on schedule) — operator warned and must type confirmation. |
+| **Import private key** | `--maintenance pgp import <file>` | Import an existing `pgp.priv.asc` from a local file (e.g., restoring from backup, migrating from another instance). Requires authorization, typed `IMPORT PGP KEY`, reason text and an audit event; when authorized by `server.token`, re-prompt for it (root is not prompted). Validates the key's identity matches the project's expected identity (warns on mismatch — operator can override) and encrypts it with the current versioned KDF profile. |
+| **Delete** | `--maintenance pgp delete` | Requires authorization, typed exact phrase `DELETE PGP KEY`, reason text and an audit event; when authorized by `server.token`, re-prompt for it (root is not prompted). Deletes both keys, removes `Encryption:` line from security.txt. Stored and in-flight PGP-encrypted report bodies become undecryptable (retention still purges them on schedule); warn before confirmation. |
 
-**Keypair properties stored in DB (the key files are on disk; in cluster mode the primary also keeps the encrypted private key and the public key in `app_secrets`, see Cluster Mode):**
+**Keypair metadata is stored in the database.** In Single Instance mode the private and public key material lives in `{config_dir}/security/`; in Cluster Mode the primary also stores the encrypted private key and public key bytes in `app_secrets` as the synchronization source, and every node writes its local key files from that synchronized material.
 
 | Field | Description |
 |-------|-------------|
@@ -18007,6 +18001,10 @@ server:
       # failed authentication (invalid, revoked or expired token), per IP; at the limit the IP is locked out until the window passes
       requests: 5
       window: 900
+    file_upload:
+      # per hour per IP (per authenticated principal and client IP)
+      requests: 10
+      window: 3600
     # per minute per IP (per token when authenticated) (absolute ceiling across all endpoint types)
     global_burst: 240
 ```
@@ -18016,6 +18014,7 @@ server:
 | Read (GET, HEAD) | 120 req/min | 60s | Per IP (anonymous) or per token (authenticated), sliding window |
 | Write (POST, PUT, PATCH, DELETE) | 10 req/min | 60s | Per IP (anonymous) or per token (authenticated), sliding window |
 | Health / status | 120 req/min | 60s | `/server/healthz` (and the optional `/healthz` root alias) |
+| File upload | 10 req/hour | 3600s | Per authenticated principal and client IP; upload routes still require normal authentication |
 | Global burst | 240 req/min | 60s | Absolute ceiling across all endpoint types for ONE client identity: per IP (anonymous) or per token (authenticated), never server-wide |
 | Strict (token issue, reveal, rotate, primary revoke, restore) | 10 / 15 min | 900s | Per IP (anonymous restore) or per owner (authenticated issue, reveal, rotate and revoke). Every attempt, valid or not, consumes it |
 | Failed authentication | 5 failures / 15 min | 900s | Per IP, sliding window. At the limit every request from that IP, even one with a valid token, gets `429` until the sliding-window count falls below the limit; a success never resets the count |
@@ -18657,8 +18656,8 @@ server:
     # CONSENT BANNER
     # ============================================================
     consent:
-      # Show banner on ALL frontend pages until user acknowledges
-      # Fixed: the banner always appears while the cookie_consent cookie is absent; false is an invalid value and is reset to true
+      # Show on public frontend pages until user acknowledges; /server/preferences has its own consent controls
+      # The banner renders while cookie_consent is absent except on /server/preferences; false is invalid and resets to true
       show_until_acknowledged: true
 
       # Non-essential cookies and tracking are OPT-IN: nothing non-essential runs until the visitor accepts
@@ -18862,8 +18861,6 @@ pub struct ConsentConfig {
     pub message_if_sold: String,
     pub policy: PolicyLink,
     pub buttons: ConsentButtons,
-    // top or bottom
-    pub position: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -19076,7 +19073,6 @@ pub fn get_consent_config(cfg: &AppConfig) -> ConsentConfig {
         policy_url: consent.policy.url.clone(),
         decline_text: consent.buttons.decline.clone(),
         accept_text: consent.buttons.accept.clone(),
-        position: consent.position.clone(),
         show_preferences: consent.show_preferences,
         preferences_text: consent.preferences_text.clone(),
     }
@@ -19135,7 +19131,7 @@ server:
     # Type: none (disabled), memory (default), valkey, redis
     type: memory
 
-    # Connection: Use EITHER url OR host/port/password; setting both is a configuration error that stops startup
+    # Connection: Use url when it is set; ignore host/port/password and log a warning naming the ignored keys (never their values)
     # Format: redis://{user}:{password}@host:port/db or valkey://...
     url: ""
 
@@ -20142,7 +20138,7 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 
 ### Sources (Priority Order)
 
-**Release target:** `make release` builds the production binaries, the source archive and the checksums into `releases/` for the version the rule resolves and never tags or publishes; CI/CD tags and publishes (stable `v{version}`, beta and devel)
+**Release target:** `make release` builds the production binaries, the source archive and the checksums into `$PROJECT_TMP_DIR/rust/release/` for the version the rule resolves and never tags or publishes; CI/CD tags and publishes (stable `v{version}`, beta and devel)
 
 **CI/CD** (workflows never read `release.txt` or the `VERSION` env var):
 
@@ -22547,7 +22543,7 @@ pub fn is_dev_tld(host: &str, project_name: &str) -> bool {
 
 | Terminal Size | Banner Style | Example |
 |---------------|--------------|---------|
-| **NO_COLOR / TERM=dumb** | The plain layout: no emojis, no ASCII art (an explicit `--color=yes` or `output.color: yes` restores ANSI color sequences only; the layout stays plain) | `AppName v1.0.0` |
+| **NO_COLOR / TERM=dumb** | With default emoji settings, use plain text: no emojis or ASCII art. Explicit `output.emoji: true` keeps the emoji layout under `NO_COLOR`; `TERM=dumb` always suppresses emojis. Explicit color may add ANSI sequences without changing layout | `AppName v1.0.0` |
 | **≥80 cols** | Full ASCII art + icons + URLs | Full branded banner |
 | **60-79 cols** | Icons + text only, no ASCII art | `🚀 AppName v1.0.0` |
 | **40-59 cols** | Minimal text, abbreviated | `AppName 1.0.0 :8080` |
@@ -23787,7 +23783,7 @@ footer p {
 | **States** | empty, loading, error, success flash, disabled, JavaScript off |
 | **Pass criteria** | No horizontal scroll; nothing clipped or overlapping; every target >= 44x44 px (below `md`; an `sm` control at `md` and up is at least 24x24 px); no empty or unlabeled control; no heading repeated; screenshot looks intentional at every viewport |
 
-Automated layout tests (headless browser at the viewports above) assert: `scrollWidth <= innerWidth`; no element's bounding box extends past the viewport (descendants clipped by an intentional horizontal scroll container such as `.table-wrapper` or a scrolling `.code-block` are excluded; the container itself and the document width are still checked); every `<select>` has options; every form control has a label; the open nav drawer covers the full viewport height and lists every nav link. The same run, on every registered page and error page, in dark and light, asserts: no overlap between text-bearing or interactive boxes outside the intended overlays; no zero gap between adjacent cards, sections or a button row and the next block; every custom control part (`.toggle-track`, tile, segmented option) has a non-zero rendered size and lies inside its container; no visible text matches the raw-key shape or a placeholder ("No raw keys or placeholders"); computed contrast of every text node against its effective background is at least 4.5:1 (3:1 for large text and UI parts), checked with the vendored axe-core script; every interactive element has a hit area of at least 44 x 44 px below `md` (24 x 24 px for an `sm` control at `md` and up); every component size (`sm`, `md`, `lg`, `xl`) of the gallery renders at its declared height; the browser console reports no error or warning; and the layout shift score stays below 0.1. These checks run in the same pure-Go chromedp harness as the browser E2E tests (PART 28, no Node toolchain): the test code lives in `tests/e2e/` behind the `e2e` build tag, the accessibility checks use a pinned `axe.min.js` vendored under `tests/e2e/vendor/` and injected with `chromedp.Evaluate`, and they run from `./tests/e2e.sh`, never from `make test`.
+Automated layout tests (headless browser at the viewports above) assert: `scrollWidth <= innerWidth`; no element's bounding box extends past the viewport (descendants clipped by an intentional horizontal scroll container such as `.table-wrapper` or a scrolling `.code-block` are excluded; the container itself and the document width are still checked); every `<select>` has options; every form control has a label; the open nav drawer covers the full viewport height and lists every nav link. The same run, on every registered page and error page, in dark and light, asserts: no overlap between text-bearing or interactive boxes outside the intended overlays; no zero gap between adjacent cards, sections or a button row and the next block; every custom control part (`.toggle-track`, tile, segmented option) has a non-zero rendered size and lies inside its container; no visible text matches the raw-key shape or a placeholder ("No raw keys or placeholders"); computed contrast of every text node against its effective background is at least 4.5:1 (3:1 for large text and UI parts), checked with the vendored axe-core script; every interactive element has a hit area of at least 44 x 44 px below `md` (24 x 24 px for an `sm` control at `md` and up); every component size (`sm`, `md`, `lg`, `xl`) of the gallery renders at its declared height; the browser console reports no error or warning; and the layout shift score stays below 0.1. These checks run in the same pure-Go chromedp harness as the browser E2E tests (PART 29, no Node toolchain): the test code lives in `tests/e2e/` behind the `e2e` build tag, the accessibility checks use a pinned `axe.min.js` vendored under `tests/e2e/vendor/` and injected with `chromedp.Evaluate`, and they run from `./tests/e2e.sh`, never from `make test`.
 
 ---
 
@@ -24227,8 +24223,7 @@ document.addEventListener('click', function(e) {
   background: var(--color-bg-card);
 }
 
-.section-card h2,
-.section-card h3 {
+.section-card-title {
   margin-top: 0;
   margin-bottom: 0.75rem;
   padding-bottom: 0.5rem;
@@ -24242,8 +24237,7 @@ document.addEventListener('click', function(e) {
     padding: 1rem;
   }
 
-  .section-card h2,
-  .section-card h3 {
+  .section-card-title {
     font-size: 1.25rem;
   }
 }
@@ -25738,7 +25732,7 @@ textarea:user-invalid {
 
 **No-JS-first (PART 15 rule):** build the server-rendered form → POST → redirect path FIRST and verify it works with JavaScript disabled; JS may only enhance what already works. The PWA layer itself is an enhancement — the site must be fully usable if the service worker never installs.
 
-**Progressive Web App = Native-like web app (installable, offline, GPS)**
+**Progressive Web App = Native-like web app (installable, offline, GPS; push notifications only when IDEA.md requires closed-app notifications)**
 
 **Goal: Indistinguishable from native app** - same UX, capabilities, and performance.
 
@@ -25749,6 +25743,7 @@ textarea:user-invalid {
 | **Service Worker** | Cache and offline (background sync only when IDEA.md needs it) | Core of PWA |
 | **Installable** | Meets PWA install criteria | Add to home screen |
 | **HTTPS** | Required for service workers | Non-negotiable |
+| **Push Notifications** | Web Push API via Service Worker | Conditional, not part of the PWA baseline: it exists only when IDEA.md requires closed-app notifications ("Web Push" contract), and then needs user opt-in |
 | **Geolocation** | GPS access via Geolocation API | OPTIONAL: only when IDEA.md defines a feature that needs it; user permission required |
 | **User Sessions** | HttpOnly session cookie (server-side) | Persists across restarts |
 | **Background Sync** | Queue actions when offline, sync when online | OPTIONAL: only when IDEA.md defines a feature that must work offline |
@@ -26265,7 +26260,7 @@ self.addEventListener('notificationclick', event => {
 });
 ```
 
-**Admin Panel Settings (`/server/{admin_path}/notifications` — only when the server admin panel is enabled, PART 28):**
+**Admin Panel Settings (`/server/{admin_path}/notifications` — only when the server admin panel is enabled (PART 28) and IDEA.md requires closed-app notifications):**
 - Enable/disable push notifications
 - VAPID key generation
 - Test push functionality
@@ -27736,7 +27731,7 @@ Admin-panel-only — the full admin layout specification (header with search and
 | **Same theme classes** | Both layouts use `theme-dark`, `theme-light` on `<html>` |
 | **Same CSS variables** | Theme colors defined once in `common.css`, used everywhere |
 | **Surfaces** | A card, panel or popover surface is `--color-bg-card` or `--color-bg-secondary`; `--color-border`, `--color-bg-hover` and `--color-bg-active` are never a card surface. A conformance test computes the contrast of every text token against every surface it can appear on: text at least 4.5:1, UI components (borders, track outlines, icons) at least 3:1 |
-| **Same color schemes** | The dark and light token sets in `common.css` apply to both public and admin; there is no `dark.css` or `light.css` file |
+| **Same color schemes** | The dark and light token sets in `common.css` apply to both public and admin; the web application UI uses `common.css`; separate MkDocs documentation themes may use `docs/stylesheets/dark.css` and `docs/stylesheets/light.css` |
 | **No layout-specific themes** | Do NOT create `admin-dark.css` or `public-light.css` |
 | **No-cookie default** | A visitor with no theme cookie gets `web.ui.theme` (shipped default `dark`); `theme-auto` is rendered only when the cookie or `web.ui.theme` says `auto` |
 | **No class conflicts** | Theme class names are global and consistent |
@@ -28099,7 +28094,7 @@ partials/
 Brand sits left, nav links are horizontally centered (not pushed right against
 the actions), and the actions cluster (profile/preferences, then theme toggle)
 sits right. Do NOT split header/nav into two separate rows on desktop — that
-pushes links flush right against the header edge with no centering. The items on the right (profile/preferences and theme toggle) are not zones of their own: they all sit inside the one `.site-header-actions` element (with a session the theme toggle is inside the profile menu), so the DOM has exactly three top-level header zones. The hamburger label (`.nav-toggle`) is not a fourth zone: it belongs to the navigation zone as the below-breakpoint form of `.nav-links`, shown only when the links are hidden and never together with them, and in the markup it follows `<nav class="nav-links">` directly as that zone's second element.
+pushes links flush right against the header edge with no centering. The items on the right (profile/preferences and theme toggle) are not zones of their own: they all sit inside the one `.site-header-actions` element (with a session the theme toggle is inside the profile menu), so the DOM has exactly three top-level header zones. The hamburger label (`.nav-toggle`) is a DOM sibling immediately after `<nav class="nav-links">`, before `.site-header-actions`; it is semantically part of the navigation zone and serves as the below-breakpoint control when links are hidden, never shown together with them. The header therefore has four direct child elements but three semantic zones.
 
 **Default Navigation (nav.html):**
 
@@ -28663,7 +28658,7 @@ Full CSS rules (custom properties, theming, layout): see "CSS Rules" earlier in 
 
 ### Unified Color Palette
 
-**Colors are defined ONCE in Rust, as the source of truth for the palette roles: `common.css` mirrors them (checked by a unit test) and the Swagger and GraphiQL themes are generated from them.** CLI, TUI, and GUI derive their theming from the same semantic roles but resolve them differently (see below) rather than consuming the hex values directly.
+**The Rust `ThemePalette` definition is authoritative for shared semantic color roles. `common.css` maps those roles to the same values (checked by a unit test), while page-only roles remain CSS-defined; Swagger and GraphiQL themes are generated from the Rust palette.** CLI, TUI, and GUI derive their theming from the same semantic roles but resolve them differently (see below) rather than consuming the hex values directly.
 
 ```rust
 // src/common/theme/colors.rs
@@ -28741,7 +28736,7 @@ nearest ANSI color:
 | `info` | `BrightBlue` | `Blue` |
 
 - Respect `NO_COLOR` — `colors: color_enabled(None)` (PART 8) already covers
-  the full precedence order (CLI flag > config > `NO_COLOR` > TTY/`TERM`
+  the full precedence order (CLI flag > `TERM=dumb` guard > config > `NO_COLOR` > TTY/`TERM`
   auto-detect); CLI/TUI output MUST gate on that same result, never a
   separate ad hoc check, and strip all ANSI color when it is `false`
 - `ratatui::style::Color` (TUI) and the CLI output module select the ANSI
@@ -29778,7 +29773,7 @@ server:
 | Attacker steals the session cookie via XSS | ✗ No (CSRF can't help — session theft is its own problem). Defense is `HttpOnly` cookie + CSP. |
 | Attacker submits a request with a stolen Bearer token | ✗ No (Bearer auth bypasses CSRF by design). Defense is token rotation, scoping, and rate limiting. |
 | Public BACKEND endpoint (`/api/**`, no auth) POST'd to from anywhere | n/a (backend is outside CSRF scope, nothing to abuse). A public FRONTEND form (contact, guest preferences) is NOT exempt: it carries the token and a missing or invalid one is `403` |
-| Browser-issued report to `/api/{api_version}/server/reports/{type}` | n/a (PART 13 reports are deliberately public; rate-limited per-IP) |
+| Browser-issued report to `/api/{api_version}/server/reports/{name}` | n/a (PART 13 reports are deliberately public; rate-limited per-IP) |
 
 ## Footer Customization
 
@@ -29911,15 +29906,15 @@ When `branding.content.footer` is set, the server logs at startup and on every r
 | `{project_org}` | Organization name |
 | `{project_version}` | Application version |
 | `{build_datetime}` | Build date/time (`%B %d, %Y at %H:%M:%S %Z`) |
-| `{onion_address}` | Tor `.onion` address (only when Tor is enabled, running, and an address is published; empty otherwise) |
+| `{onion_address}` | Public Tor `.onion` address (present only when Tor is enabled and running, an address is published, and `server.tor.expose` is `true`; empty otherwise) |
 | `{i2p_address}` | I2P `.b32.i2p` address (only when I2P is enabled, running, and an address is published; empty otherwise) |
 
 ### Default Application Footer (Always Shown)
 
 ```html
 <footer class="site-footer">
-  <!-- Onion address (only shown if Tor is enabled, running, and an onion address is published) -->
-  {% if tor_enabled && tor_running && !onion_address.is_empty() %}
+  <!-- Public onion address: tor_expose mirrors server.tor.expose and must be true -->
+  {% if tor_enabled && tor_running && tor_expose && !onion_address.is_empty() %}
   <p class="footer-onion">
     <a href="/server/help#tor-access" aria-label="Tor Support">🧅</a>
     <code class="onion-address">{onion_address}</code>
@@ -30431,11 +30426,11 @@ pub fn tracking_script(headers: &HeaderMap, cfg: &Config) -> askama::MarkupDispl
 
 ## Page Shell, Hubs and Uniformity
 
-**Every page under `/server/*` — and every sub-page of `/server/preferences/` and `/server/help/` — belongs to one family: the same chrome, the same page shell, the same components. A page that looks or behaves differently from its siblings is a defect, not a design choice.**
+**Every public page under `/server/*` — and every sub-page of `/server/preferences/` and `/server/help/` — belongs to one family: the same public chrome, the same page shell, the same components. The separate admin tree is governed by the next rule. A public page that looks or behaves differently from its siblings is a defect, not a design choice.**
 
 **The admin tree `/server/{admin_path}/**` is the one exception to the shared chrome.** "Admin Panel Isolation" is about routes, authentication and sessions, and the admin panel keeps its own layout (`admin.tmpl`, with the admin header and footer, "Admin Layout"): the public header, its navigation and the public footer are not rendered there. The admin panel instead has its own chrome: the Admin Panel Header and the admin sidebar (PART 28), which collapses behind a hamburger on small screens. "Header and Navigation Conformance" governs only the public header and does not apply to the admin header or sidebar. The admin chrome keeps the accessibility rules of the public one: "Skip to main content" and "Skip to navigation" are the first focusable elements, the header, the sidebar (`<nav>` with an `aria-label`), `<main id="main-content">` and the footer are landmarks, theme colors come from the shared CSS custom properties, and it needs no JavaScript to navigate. Inside `<main>` the page shell, the shared components and classes and the accessibility rules apply unchanged: `.page-header` with one `<h1 class="page-title">`, `.section-card`, skip links as the first focusable elements, no inline style or script, and a page usable without JavaScript.
 
-### Page Shell (one markup for every `/server/*` page)
+### Page Shell (one markup for every public `/server/*` page)
 
 ```html
 <main id="main-content">
@@ -31173,7 +31168,7 @@ CREATE INDEX IF NOT EXISTS idx_captcha_challenges_expires ON captcha_challenges(
 | Features | How to use key features |
 | More help | The `More help` card links every registered help page (`/server/help/mcp` and the project's own pages), see "Preferences and Help Hubs" |
 | API Documentation | Links to Swagger (`/server/docs/swagger`) and GraphQL (`/server/docs/graphql`); the MCP help page is linked once, by the "More help" card (the registry rule), never repeated here — UIs fetch from the versioned `/api/{api_version}/server/swagger` and `/api/{api_version}/server/graphql` routes |
-| Tor Access | How to access via Tor (only shown if Tor enabled) |
+| Tor Access | Public Tor access instructions and address; shown only when Tor is enabled, running, an address is published, and `server.tor.expose` is `true` |
 | I2P Access | How to access via I2P (only shown if I2P enabled and running) |
 | FAQ | Frequently asked questions |
 | Troubleshooting | Common issues and solutions |
@@ -31267,9 +31262,9 @@ curl -H "Accept: application/xml" https://jokes.example.com/api/v1/joke</code></
 </div>
 ```
 
-**Tor Access section (only shown if Tor is enabled, running, and an onion address is published):**
+**Tor Access section (public; only shown when Tor is enabled and running, an address is published, and `server.tor.expose` is `true`):**
 ```html
-{% if tor_enabled && tor_running && !onion_address.is_empty() %}
+{% if tor_enabled && tor_running && tor_expose && !onion_address.is_empty() %}
 <section id="tor-access" class="tor-access">
   <h3>Tor Access</h3>
   <p>This application is available as a Tor hidden service for enhanced privacy.</p>
@@ -32493,7 +32488,7 @@ Task state is stored in `server.db`, in the `scheduler_tasks` table (PART 10); t
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `id` | Text | Unique task identifier, the task name (for example `backup_daily`); the primary key |
+| `id` | Text | Scheduler row key: task name for global tasks; `<task_name>@<node_id>` for local tasks (for example `backup_daily@node-1`); the primary key |
 | `name` | Text | Human-readable name |
 | `schedule` | Text | Cron/interval expression |
 | `last_run` | Integer | Unix seconds when the task last ran |
@@ -32506,7 +32501,7 @@ Task state is stored in `server.db`, in the `scheduler_tasks` table (PART 10); t
 | `locked_by` | Text | Lock holder: the node id, or `cli:{pid}` for a CLI run; NULL when free |
 | `locked_at` | Integer | Unix seconds when the lock was taken |
 
-**Lock protocol.** Acquire is ONE atomic statement, `UPDATE scheduler_tasks SET locked_by = ?, locked_at = ? WHERE id = ? AND (locked_by IS NULL OR locked_at < ? - lease)`, and the run proceeds only when exactly one row changed. Release clears both columns in the same transaction that writes `last_status`. A lock older than the lease (twice the task's timeout, at least 10 minutes; the timeout is `server.scheduler.tasks.{id}.timeout`, default `1h`) is stale and is taken over, and the stale run's row is set `interrupted`. `run <id>` from the CLI takes the same lock, so it never overlaps a live run.
+**Lock protocol.** Acquire is ONE atomic statement, `UPDATE scheduler_tasks SET locked_by = ?, locked_at = ? WHERE id = ? AND (locked_by IS NULL OR locked_at < ? - lease)`, and the run proceeds only when exactly one row changed. Release clears both columns in the same transaction that writes `last_status`. The lease is `max(2 × server.scheduler.tasks.{task_name}.timeout, 10m)` (default 2h for the default 1h task timeout); a lock older than that lease is stale and is taken over, and the stale run's row is set `interrupted`. `run <id>` from the CLI takes the same lock, so it never overlaps a live run.
 
 **`interrupted` is a persisted `last_status` value.** It is written when the server stops (timeout) or crashes while a task was `running`; at the next start every row still `running` whose lock is this node's own, free or stale (a `cli:{pid}` holder whose process no longer exists on this host, or a lease past its limit) is set to `interrupted` first, and a row locked by another live node is left alone with its lease, and an interrupted task runs again at the start. An interruption is not a failure: it does not change `fail_count` or `last_error`.
 
@@ -34833,6 +34828,8 @@ Restoring...
 
 ## --update Command
 
+**Scope:** `branch` is server-mode only: it changes the server's published update channel. Client mode follows the channel published by its connected server.
+
 ```bash
 --update [command]
 ```
@@ -34845,7 +34842,7 @@ Restoring...
 |---------|-------------|
 | `yes` (default) | Check and perform in-place update with restart |
 | `check` | Check for updates without installing (no privileges required) |
-| `branch {stable\|beta\|devel}` | Set update branch |
+| `branch {stable\|beta\|devel}` | Set the server update branch; server mode only (clients follow the connected server) |
 
 ### Exit Codes
 
@@ -34865,7 +34862,7 @@ Restoring...
 | `beta` | Pre-release | `*-beta` | `202512051430-beta` |
 | `devel` | Pre-release | `devel` (single rolling tag, deleted and recreated nightly) | `devel` |
 
-**Channel names:** `devel` is the canonical name of the rolling channel. `daily`, `rolling`, `dev`, and `development` are accepted anywhere a channel is read (`--update branch`, `update.branch`, `cli.yml`) and normalized to `devel` before it is stored or compared, so a stored value is always `stable`, `beta`, or `devel`. `stable` follows the stable `v*` release tags (`v1.0.1`); versions are compared without the `v` prefix (`1.0.1`); `beta` follows the `*-beta` tags.
+**Channel names:** `devel` is the canonical name of the rolling channel. `daily`, `rolling`, `dev`, and `development` are accepted only for the server updater's `--update branch` command and `server.update.branch`; they are normalized to `devel` before the value is persisted, so stored configuration is always `stable`, `beta`, or `devel`. `cli.yml` has no channel setting: the client CLI follows the channel published by the server it contacts in `/api/autodiscover` and cannot override it. `stable` follows the stable `v*` release tags (`v1.0.1`); versions are compared without the `v` prefix (`1.0.1`); `beta` follows the `*-beta` tags.
 
 ### Examples
 
@@ -34878,7 +34875,7 @@ Restoring...
 {project_name} --update yes
 {project_name} --maintenance update
 
-# Switch channels
+# Switch the server channel (server mode only; clients follow their connected server)
 {project_name} --update branch beta
 {project_name} --update branch devel
 {project_name} --update branch stable
@@ -34901,7 +34898,7 @@ server:
     defer_days: 0
 ```
 
-**`--update branch {name}` writes `update.branch` to the config file — the config is the single source of truth; there is no separate CLI-side state.**
+**Server-only command:** `--update branch {name}` writes the canonical channel to `server.update.branch` in the server config. It does not set a client CLI channel; the CLI always follows the release channel published by its connected server.
 
 ### Channel Semantics
 
@@ -34968,10 +34965,21 @@ server:
 
 1. The `update_check` task, running as the service user, performs steps 1 to 3 of the Update Flow into `{data_dir}/update/` (`{project_name}.new`; its SHA256 file is informational only) and records `update.staged` (version only).
 2. The server shuts down gracefully (PART 8 → shutdown) and exits with code `75` (`EX_TEMPFAIL`), a failure exit, so the supervisor restarts it.
-3. The restart runs as root. Startup step 7b computes the SHA-256 of the staged `{project_name}.new` and compares it with the digest the root phase itself re-fetches for that version from the official release URL over HTTPS (TLS verified, short timeout, never from `{data_dir}/update/`: the service account can write every file there, so a staged digest proves nothing). A fetch failure or a mismatch is a failure (item 4, fail closed). It then checks that the staged version is newer than the running one, runs `replaceBinary()` (step 4), deletes `{data_dir}/update/` and re-executes the new binary (step 5), which continues at step 6 as the new version.
+3. The restart runs as root. Startup step 7b computes the SHA-256 of the staged `{project_name}.new` and compares it with the digest the root phase itself re-fetches for that version from the official release URL over HTTPS (TLS verified, short timeout, never from `{data_dir}/update/`: the service account can write every file there, so a staged digest proves nothing). A fetch failure or a mismatch is a failure (item 4, fail closed). It then checks that the staged version is newer than the running one, runs `replaceBinary()` (step 4), deletes only the staged `{project_name}.new` and digest, writes the internal update-attempt marker, retains the readiness marker area, pending record, and `.previous`, then re-executes the new binary (step 5), which continues at step 6 as the new version.
 4. Any failure (bad checksum, rename error): the staged files are deleted, the old binary keeps running, `update.failed` is recorded and the Server Admins get the `update_failed` notification. The same version is not staged again until the next release.
 
 **Restart support:** systemd (`Restart=on-failure`), launchd (`KeepAlive`), runit, s6 and rc.d (`daemon -r` restarts the server whenever it exits) restart the service after exit `75`. OpenRC and SysV do not supervise it: the staged update waits for the next start (boot or `--service restart`) and the Server Admins get the `update_staged` notification (restart to apply).
+
+### Rollback After an Unhealthy Update
+
+**A verified replacement remains pending until the new server reaches readiness once.** The candidate must bind its configured listeners and pass the local readiness check within 60 seconds; its startup watchdog exits nonzero if that deadline expires. Rollback occurs on the next elevated startup if the candidate exited before writing its ready marker. A failure after the first successful readiness is an ordinary runtime failure and does not trigger automatic version rollback.
+
+- Resolve `{current_binary}` as the absolute installed executable path after resolving symlinks. Before replacement, the elevated updater preserves the current binary as a root/Administrator-owned sibling `{current_binary}.previous` on the same filesystem and atomically writes the root-owned, mode-`0600` `{current_binary}.update-pending.json` record beside it with the previous version, attempted version, and install path. It removes any prior `.previous` only after the prior update was finalized and clears any stale `{new_version}.ready` marker.
+- The staged `{project_name}.new` and its informational digest remain in `{data_dir}/update/`; startup step 7b still independently verifies the release checksum before replacement. After the atomic swap, delete the staged binary and digest but retain the pending record and `.previous`.
+- Re-exec the candidate with the internal `{PROJECT_NAME}_UPDATE_ATTEMPT={new_version}` environment marker, set only by the elevated updater for that child. The candidate skips pending-update recovery only for that matching attempt, starts a 60-second watchdog, and after its listeners are bound and local readiness check succeeds writes `{data_dir}/update/{new_version}.ready`. If not ready by the deadline it exits nonzero; the service manager or next manual elevated start then enters recovery. The ready marker is an availability signal only, never authorization or checksum evidence. Do not emit `update_installed` before readiness.
+- On the next elevated startup, startup step 7b checks `{current_binary}.update-pending.json` before applying another staged version. A matching `{new_version}.ready` marker finalizes the update: record `update.installed` with previous/new versions, remove the marker, pending record and `.previous`, then continue startup. If the marker is absent or does not match, stop the service, restore `.previous`, remove the failed candidate and pending state, record `update.rollback_started` and `update.rolled_back` with `previous_version`, `attempted_version`, `failure_stage`, and `reason`, and send Server Admins the existing `update_failed` notification with both versions and the failure stage/reason. Never include filesystem paths or secrets in the notification.
+- A new update is not staged or applied while a prior update is pending. Both candidate and previous binaries remain on the same filesystem to preserve atomic rename semantics. A failed or mismatched restore leaves the pending record and backup intact, fails startup closed, and alerts Server Admins for manual recovery.
+- Unix restores with an atomic same-directory rename. Windows first stops the service/process so the running image is unlocked, renames the failed candidate aside, then renames `.previous` into place; `.previous` is never scheduled for reboot deletion while the update is pending. Apply the original owner and mode to the restored binary.
 
 ### Platform-Specific Binary Replacement
 
@@ -34988,18 +34996,28 @@ mod updater {
     // On Unix, we can replace a running binary - the old binary stays in memory
     // until the process exits, then the new one takes over on next start
     pub fn replace_binary(current_path: &str, new_binary_path: &str) -> anyhow::Result<()> {
-        // Get current binary permissions
         let metadata = fs::metadata(current_path)
             .map_err(|e| anyhow!("failed to stat current binary: {}", e))?;
+        let previous_path = format!("{}.previous", current_path);
 
-        // Atomic rename: new binary replaces current
-        // This works because Unix allows renaming over a running executable
-        fs::rename(new_binary_path, current_path)
-            .map_err(|e| anyhow!("failed to replace binary: {}", e))?;
+        // The caller finalized any previous update before starting this replacement.
+        if std::path::Path::new(&previous_path).exists() {
+            fs::remove_file(&previous_path)?;
+        }
+        fs::rename(current_path, &previous_path)
+            .map_err(|e| anyhow!("failed to preserve current binary: {}", e))?;
 
-        // Restore permissions
-        fs::set_permissions(current_path, metadata.permissions())
-            .map_err(|e| anyhow!("failed to restore permissions: {}", e))?;
+        // Unix allows renaming over a running executable; retain its old inode for rollback.
+        if let Err(error) = fs::rename(new_binary_path, current_path) {
+            let _ = fs::rename(&previous_path, current_path);
+            return Err(anyhow!("failed to replace binary: {}", error));
+        }
+
+        if let Err(error) = fs::set_permissions(current_path, metadata.permissions()) {
+            let _ = fs::remove_file(current_path);
+            let _ = fs::rename(&previous_path, current_path);
+            return Err(anyhow!("failed to restore permissions: {}", error));
+        }
 
         Ok(())
     }
@@ -35030,17 +35048,16 @@ mod updater {
     use anyhow::anyhow;
 
     // replace_binary replaces the running binary (Windows)
-    // Windows cannot overwrite or delete a running executable, but it CAN rename it, so we:
-    // 1. Rename current binary to .old
-    // 2. Move new binary to current path
-    // 3. Schedule .old for deletion on reboot (or delete after restart)
+    // Windows cannot overwrite a running executable. Rename it to .previous and keep it until readiness is confirmed.
     pub fn replace_binary(current_path: &str, new_binary_path: &str) -> anyhow::Result<()> {
-        let old_path = format!("{}.old", current_path);
+        let old_path = format!("{}.previous", current_path);
 
-        // Remove any existing .old file from previous update
-        let _ = fs::remove_file(&old_path);
+        // The caller finalized any previous update before starting this replacement.
+        if std::path::Path::new(&old_path).exists() {
+            fs::remove_file(&old_path)?;
+        }
 
-        // Rename running binary to .old (this works on Windows)
+        // Rename running binary to .previous and retain it until readiness is confirmed.
         fs::rename(current_path, &old_path)
             .map_err(|e| anyhow!("failed to rename current binary: {}", e))?;
 
@@ -35050,10 +35067,6 @@ mod updater {
             let _ = fs::rename(&old_path, current_path);
             return Err(anyhow!("failed to move new binary: {}", e));
         }
-
-        // Schedule old binary for deletion on reboot (Windows-specific)
-        // MoveFileEx with MOVEFILE_DELAY_UNTIL_REBOOT
-        // (platform-specific winapi call omitted for brevity)
 
         Ok(())
     }
@@ -35184,7 +35197,21 @@ pub async fn do_update(release: &Release) -> Result<()> {
         .ok_or_else(|| anyhow!("no binary found for current platform"))?;
 
     // Download to temp file
-    let tmp_path = std::env::temp_dir().join(format!("{project_name}-update-{}", uuid::Uuid::new_v4()));
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| anyhow!("home directory is unavailable for temp files"))?;
+    let base = std::env::var_os("TMPDIR")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".local").join("tmp"));
+    let run_root = base.join("{project_org}").join("{internal_name}").join("runs");
+    std::fs::create_dir_all(&run_root).context("failed to create project temp run directory")?;
+    let temp_dir = tempfile::Builder::new()
+        .prefix("{internal_name}-")
+        .tempdir_in(&run_root)
+        .context("failed to create project temp run directory")?;
+    let tmp_path = temp_dir.path().join(format!("{project_name}-update"));
 
     let client = reqwest::Client::new();
     let resp = client.get(download_url).send().await?;
@@ -35903,13 +35930,13 @@ When a test or debug step requires `reboot`, `systemctl`, `iptables`, `mount`, p
 
 | REQUIRED | Example |
 |----------|---------|
-| Temp directory | `/tmp/{project_org}/{internal_name}-XXXXXX/` |
-| Volume mounts | `/tmp/{project_org}/{internal_name}-XXXXXX/volumes/` |
+| Temp directory | `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{run-id}/` |
+| Volume mounts | `$PROJECT_TMP_DIR/runs/{run-id}/volumes/` |
 | Test databases | In temp directory, never project |
 
 **The project directory is for SOURCE CODE ONLY. All runtime/test data goes to the OS temp directory.**
 
-**Build artifacts are not runtime or test data.** `make` writes them to `binaries/` and `releases/` in the project root (the Makefile's `BINDIR` and `RELDIR`, both gitignored), and the test scripts read the binaries from there; each script takes the directory from `BINDIR` (default `binaries`) and builds its host-platform binary into it directly (the scripts never call `make`), so a project that overrides it stays consistent. Everything a test or a running binary WRITES (configs, databases, logs, volumes) stays in the temp directory. The toolchain container mounts the project at `/app` as SOURCE (written only for the build output under `binaries/` and `releases/` and for the generated Swagger source); the prohibition on project-directory mounts covers runtime and test DATA, never that source mount. `make test` regenerates the Swagger source (`src/swagger/operations_generated.go` and `src/swagger/swagger.json`) before testing: those generated files are committed source and the one stated exception to "no project files during tests".
+**The checkout contains source, not generated artifacts.** Local Make targets write build binaries and release outputs to the single stable language output paths under `$PROJECT_TMP_DIR` (`go/bin` and `go/release`, or `rust/bin` and `rust/release`). Test coverage, logs, runtime data, and disposable output use a run directory under `$PROJECT_TMP_DIR/runs/`. Bind-mount these paths into build containers; do not write generated output into the checkout. CI may create artifacts in its ephemeral job workspace only when the provider's artifact uploader requires workspace-relative paths. `make test` may regenerate declared generated source files only when the template explicitly identifies them as committed source.
 
 ## AI Docker Compose Rules
 
@@ -35939,8 +35966,8 @@ When a test or debug step requires `reboot`, `systemctl`, `iptables`, `mount`, p
 **AI testing workflow (fallback, when no `tests/` script exists):**
 ```bash
 # 1. Create temp directory (REQUIRED)
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 
 # 2. Copy ONLY docker-compose.test.yml to temp dir
@@ -35963,8 +35990,8 @@ rm -rf "$TEMP_DIR"
 | `./volumes/` | ❌ NEVER in the source repo | Pollutes project directory |
 | `./docker/rootfs/` | ❌ NEVER for runtime | Build-time overlay only |
 | `$TEMP_DIR/volumes/` | ✅ ALWAYS | Proper temp directory isolation |
-| `/tmp/{org}/{project}-XXXXXX/volumes/` | ✅ ALWAYS | Full path equivalent |
-| `binaries/`, `releases/` | ✅ Build output only | The one exception: gitignored artifacts written by `make build` and the test scripts, and nothing else in the project tree |
+| `$PROJECT_TMP_DIR/runs/{run-id}/volumes/` | ✅ ALWAYS | Runtime volume data under the stable project root |
+| `binaries/`, `releases/`, `target/` | ❌ Do not create | Local outputs belong under `$PROJECT_TMP_DIR/rust/`; CI may use its ephemeral workspace for uploaded artifacts |
 
 ### Summary
 
@@ -36008,117 +36035,92 @@ Config files are NEVER in the repository. They are generated at RUNTIME:
 
 ## Temporary Directory Structure
 
-**CRITICAL: NEVER use `/tmp` root directory directly. ALWAYS use `/tmp/{project_org}/{internal_name}-XXXXXX` structure.**
+Every project uses ONE stable temporary root. Do not create a new project root for each build, test, or E2E run:
 
-**FORBIDDEN:**
-- ❌ `/tmp/myfile` - Root tmp directory
-- ❌ `/tmp/{project_name}` - Missing org prefix
-- ❌ `mktemp -d` - No org/project structure
-- ❌ `/tmp/test-data` - Generic paths
+```text
+${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/
+├── go/{mod,build,bin,release}/ # Go module/build caches and local outputs
+├── rust/{cargo,rustup,sccache,target,bin,release}/ # Rust caches and local outputs
+├── android/{gradle,build}/ # Gradle user cache and Android build outputs
+└── runs/{run-id}/        # disposable runtime, test, coverage, and build outputs
+```
 
-**REQUIRED:**
-- ✓ `/tmp/{project_org}/{internal_name}-XXXXXX/` - Full structure
-- ✓ `/tmp/cloudops/echoip-aB3xY9/` - Org + project + random
-- ✓ `mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX"` - Proper command
+Only create the language-specific cache paths the project uses. `{internal_name}` is stable; never add a random suffix to the project root. The single root is `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}`. `$TMPDIR` wins when set; otherwise use `$HOME/.local/tmp` on every platform. Never fall back to `/tmp` directly.
 
-**See "Inferring Variables from Path" section for how to detect `ORG` and `PROJECT`.**
-
-### Creating Temp Directories
-
-**Always use `{project_org}/{internal_name}-` structure for identifiable temp dirs:**
-
-| Language | How to Create Prefixed Temp Dir |
-|----------|--------------------------------|
-| Shell | `mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}" && mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX"` |
-| Rust | `fs::create_dir_all(std::env::temp_dir().join(project_org))?; tempfile::Builder::new().prefix(&format!("{}-", project_name)).tempdir_in(std::env::temp_dir().join(project_org))?` |
-| Python | `os.makedirs(f"{tempfile.gettempdir()}/{project_org}", exist_ok=True); tempfile.mkdtemp(prefix=f"{project_name}-", dir=f"{tempfile.gettempdir()}/{project_org}")` |
-
-**Result:** `/tmp/cloudops/echoip-aB3xY9` or `/tmp/netutils/pastebin-k9mN2p` (identifiable by org and project)
-
-### Directory Structure
-
-| Purpose | Path Pattern | Example |
-|---------|--------------|---------|
-| Dev/Test runtime | `{tempdir}/{project_org}/{internal_name}-XXXXXX/` | `/tmp/{project_org}/{internal_name}-aB3xY9/` |
-| Config volume | `{tempdir}/{project_org}/{internal_name}-XXXXXX/volumes/config/` | `/tmp/{project_org}/{internal_name}-aB3xY9/volumes/config/` |
-| Data volume | `{tempdir}/{project_org}/{internal_name}-XXXXXX/volumes/data/` | `/tmp/{project_org}/{internal_name}-aB3xY9/volumes/data/` |
-
-### OS Temp Directories
-
-| OS | Default Temp Dir | Env Var |
-|----|------------------|---------|
-| Linux | `/tmp` | `$TMPDIR` |
-| macOS | `/var/folders/.../T/` | `$TMPDIR` |
-| Windows | `C:\Users\{user}\AppData\Local\Temp` | `%TEMP%` |
-| FreeBSD | `/tmp` | `$TMPDIR` |
-
-### Rules
-
-| Rule | Description |
-|------|-------------|
-| **NEVER** | Use project directory for test/runtime data |
-| **NEVER** | Hardcode `/tmp` - use `std::env::temp_dir()` or `mktemp` |
-| **NEVER** | Use bare `mktemp -d` without org prefix |
-| **ALWAYS** | Let `mktemp` fill the six trailing `X` of `{internal_name}-XXXXXX` itself; the 8-character `/dev/urandom` suffix is for container, instance and VM names (`--name`), never for directories |
-| **ALWAYS** | Use `{project_org}/{internal_name}-` structure for all temp dirs |
-| **ALWAYS** | Detect org from git remote or directory path |
-
-### Cleanup
-
-Remove ONLY the directory this run created, by the exact path saved when it was made. The org directory is shared by every project and every session of the organization: listing it is fine, deleting it or any other entry in it never is. `make clean` removes `BINDIR` and `RELDIR` only and never touches the temp directory. Directories left by other runs expire with the OS temp cleaner.
+### Shared project root and per-run isolation
 
 ```bash
-# List what exists for this org (read-only)
-ls -la "${TMPDIR:-/tmp}/${PROJECT_ORG}/"
-
-# Remove the directory THIS run created (the path saved from mktemp)
-rm -rf "$TEST_DIR"
+TMP_ROOT="${TMPDIR:-$HOME/.local/tmp}"
+PROJECT_TMP_DIR="$TMP_ROOT/$PROJECT_ORG/$INTERNAL_NAME"
+mkdir -p "$PROJECT_TMP_DIR/runs"
+RUN_DIR=$(mktemp -d "$PROJECT_TMP_DIR/runs/$INTERNAL_NAME-XXXXXX")
+trap 'rm -rf "$RUN_DIR"' EXIT INT TERM
 ```
 
-### Correct vs Incorrect
+`mktemp` is allowed only for a disposable child under this one root when concurrent runs need isolation. Save its exact path and clean only that run directory. Never make run-specific copies of a language cache (`cargo-cache-fresh`, `test-cargo-cache`, `build-cargo-cache`, or similar); every build and test uses the same cache path for that project and language.
 
-| WRONG | RIGHT | Why |
-|-------|-------|-----|
-| `/tmp/` | `/tmp/{project_org}/{internal_name}-XXXXXX/` | NEVER use root tmp |
-| `/tmp/myfile` | `/tmp/cloudops/echoip-aB3xY9/myfile` | Always use org/project structure |
-| `/tmp/echoip` | `/tmp/cloudops/echoip-kL9mN2/` | Missing org, missing random suffix |
-| `/tmp/test-data/` | `/tmp/devtools/quotesvc-Qw5rT1/test-data/` | Generic path not allowed |
-| `mktemp -d` | `mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX"` | Must include org/project |
-| `std::env::temp_dir()` alone | `tempfile::Builder::new().prefix(&format!("{}-", project_name)).tempdir_in(std::env::temp_dir().join(project_org))?` | Must nest under org |
-| Hardcoded org name | Detect from git remote or path | Auto-detect, never hardcode |
+### Runtime code uses the same stable root
 
-**Rule: ALL temp directories MUST be under `{temp_root}/{project_org}/{internal_name}-XXXXXX/` - no exceptions. `{temp_root}` is the OS temp root: `$TMPDIR` when set, else `/tmp` on Linux and BSD, the per-user temp directory on macOS and `%TEMP%` on Windows; the org/project prefix applies under it on every platform, and `/tmp` in the examples stands for it.**
-
-### Summary: Temp Directory Rules
-
-**The ONLY acceptable temp directory pattern:**
+**Go:**
+```go
+func projectTempRoot(projectOrg, internalName string) (string, error) {
+    base := os.Getenv("TMPDIR")
+    if base == "" {
+        home, err := os.UserHomeDir()
+        if err != nil {
+            return "", fmt.Errorf("resolve home directory for temp root: %w", err)
+        }
+        base = filepath.Join(home, ".local", "tmp")
+    }
+    root := filepath.Join(base, projectOrg, internalName)
+    if err := os.MkdirAll(root, 0o700); err != nil {
+        return "", fmt.Errorf("create project temp root: %w", err)
+    }
+    return root, nil
+}
 ```
-/tmp/{project_org}/{internal_name}-XXXXXX/
+
+**Rust:**
+```rust
+fn project_temp_root(project_org: &str, internal_name: &str) -> std::io::Result<std::path::PathBuf> {
+    if let Some(root) = std::env::var_os("PROJECT_TMP_DIR").filter(|value| !value.is_empty()) {
+        let root = std::path::PathBuf::from(root);
+        std::fs::create_dir_all(&root)?;
+        return Ok(root);
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "home directory is unavailable"))?;
+    let base = std::env::var_os("TMPDIR")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".local").join("tmp"));
+    let root = base.join(project_org).join(internal_name);
+    std::fs::create_dir_all(&root)?;
+    Ok(root)
+}
 ```
 
-**Breaking it down:**
-- `/tmp/` or `$TMPDIR` - the OS temp root (`$TMPDIR`, else `/tmp`; the per-user temp directory on macOS; `%TEMP%` on Windows); the prefix below applies under it on every platform
-- `{project_org}/` - Organization directory (cloudops, acmesoft, etc.)
-- `{internal_name}-XXXXXX` - Project directory with random suffix
+Create run directories only under `project_temp_root(...).join("runs")`; never call `os.TempDir()` or `std::env::temp_dir()` alone for project-owned data.
 
-**Examples of CORRECT paths:**
-- `/tmp/cloudops/echoip-aB3xY9/` ✓
-- `/tmp/netutils/pastebin-k9mN2p/` ✓
-- `/tmp/apimgr/jokes-Qw5rT1/` ✓
+### Language cache locations
 
-**Examples of WRONG paths:**
-- `/tmp/echoip/` ❌ (missing org)
-- `/tmp/myfile` ❌ (no structure at all)
-- `/tmp/test-data/` ❌ (generic path)
-- `/tmp/cloudops/` ❌ (no project directory)
+| Language | Canonical project cache paths | Tool settings |
+|----------|-------------------------------|---------------|
+| Go | `$PROJECT_TMP_DIR/go/{mod,build,bin,release}` | Set `GOMODCACHE` and `GOCACHE` to `go/mod` and `go/build`; local binaries and release outputs go in `go/bin` and `go/release`. |
+| Rust | `$PROJECT_TMP_DIR/rust/{cargo,rustup,sccache,target,bin,release}` | Set `CARGO_HOME`, `RUSTUP_HOME`, `SCCACHE_DIR`, and `CARGO_TARGET_DIR` to their matching paths; local binaries and release outputs go in `rust/bin` and `rust/release`. |
+| Android/Kotlin/Java | `$PROJECT_TMP_DIR/android/gradle` and `$PROJECT_TMP_DIR/android/build` | Set `GRADLE_USER_HOME`; configure every module's Gradle build directory under `android/build`. |
 
-**Why this structure:**
-- Prevents conflicts between projects
-- Makes cleanup exact: each run removes the one directory it created
-- Identifies which project created temp files
-- Prevents pollution of root `/tmp` directory
-- Multiple projects can run simultaneously
+Do not put caches or generated outputs in the source checkout, a container workspace, `$HOME/go`, `$HOME/.cache`, `$HOME/.cargo`, `$HOME/.gradle`, or a provider-specific alternate cache path. In containers, bind-mount the canonical host cache directories and set the corresponding tool variables inside the container. CI may use its native cache service only to persist these same canonical paths; it must not create a second cache tree.
 
+### Output and cleanup rules
+
+Persistent local build outputs go in the language-specific `bin`, `release`, or `target` paths listed above. Run-specific test data, coverage files, logs, E2E data, compose files, and runtime volumes go under `$PROJECT_TMP_DIR/runs/{run-id}/`. The repository contains source and intentional project files only. Do not create `binaries/`, `releases/`, `target/`, `.gradle/`, `.cache/`, `coverage.out`, or test logs in the checkout.
+
+Clean the current run directory with its saved exact path when the run ends. At least weekly, inspect `$PROJECT_TMP_DIR/runs/` and remove only run directories older than 7 days after confirming no process or container is using them. At least monthly, inspect the sizes of the project's language caches and outputs. Keep one cache per language; never create `fresh`, test-specific, or build-specific cache copies. Go's build cache is managed by the Go tool; `go clean -cache` clears it, while `go clean -modcache` removes the entire module cache and should be used only when reclaiming space justifies downloading dependencies again. `cargo clean` removes the project's Cargo build artifacts; Cargo manages its global registry cache automatically on supported versions. Gradle manages unused cache entries automatically, and `./gradlew clean` removes project build outputs. Stop active builds before cleanup and follow each tool version's documented cache behavior. Never delete the project root or caches as part of ordinary run cleanup.
+
+Use mode `0700` for the project root and run directories when they may hold credentials, test secrets, or private runtime data. Keep credentials out of build caches and logs.
 ## Container Usage
 
 **⚠️ NEVER RUN BINARIES DIRECTLY ON THE LOCAL MACHINE. ALWAYS USE CONTAINERS. ⚠️**
@@ -36135,7 +36137,7 @@ rm -rf "$TEST_DIR"
 | **NEVER run binaries locally** | All binaries run inside containers, never directly. This includes EVERY invocation: `--help`, `--version`, `--status` and any other flag. There is no harmless command |
 | **NEVER** | Run `cargo build --release` directly on local machine |
 | **NEVER** | Run `cargo test` directly on local machine |
-| **NEVER** | Run `binaries/{project_name}` on local machine |
+| **NEVER** | Run `$PROJECT_TMP_DIR/rust/bin/{project_name}` on local machine |
 | **NEVER** | Run `$BUILD_DIR/{project_name}` on local machine |
 | **ALWAYS** | Build inside container, run inside container |
 
@@ -36159,7 +36161,7 @@ rm -rf "$TEST_DIR"
 | **Shared run prefix** | Ad-hoc runs reuse the Makefile prefix flags: `--rm --no-healthcheck`, `--memory`, `--cpus`, `--cpu-shares` and the cache mounts. `--no-healthcheck` stops the toolchain image's service `HEALTHCHECK` from polling a one-shot container. Examples in this specification may show a shortened `docker run` (without `--name` or the shared prefix) to keep one subject visible; the rule governs every command a project ships (Makefile, scripts, docs, CI), where the full flags are written out |
 | **One container per phase** | Steps that belong together run in ONE `docker run ... sh -c "a && b && c"`, never a container per step (`cargo fetch`, then `cargo fmt --check`, then `cargo clippy`, then one crate's tests). Checks a Makefile target does not cover are batched into one container as well. The Makefile targets follow the same rule: `build`, `test` and `release` each run in ONE container, the cross-compile loop over every platform included |
 | **Gate once per change set** | `make test` runs ONCE, after the edits for a change are finished. A failure is fixed, then the full gate runs again; no container per hypothesis, per file or per formatting fix |
-| **Capture once** | Every long-running command an AI session runs (`make test`, `make build`, an image build, a `tests/*.sh` script, a sync) is captured to a log from its FIRST run, never rerun just to see its output. The log is a project-scoped temp file under `${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX/` (never in the project tree), written with `cmd 2>&1 | tee "$LOG" | tail -n 40` so the terminal shows only a short tail; the exit status is the command's own (`set -o pipefail`). After a failure the log is read with `grep` or `tail`, and the command is rerun only after a change that could alter the result. The log is removed when the task is done |
+| **Capture once** | Every long-running command an AI session runs (`make test`, `make build`, an image build, a `tests/*.sh` script, a sync) is captured to a log from its FIRST run, never rerun just to see its output. The log is a project-scoped temp file under `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX/` (never in the project tree), written with `cmd 2>&1 | tee "$LOG" | tail -n 40` so the terminal shows only a short tail; the exit status is the command's own (`set -o pipefail`). After a failure the log is read with `grep` or `tail`, and the command is rerun only after a change that could alter the result. The log is removed when the task is done |
 | **One at a time** | At most ONE toolchain container (a `make` target, a `tests/*.sh` script or an ad-hoc run) per repository at any moment; a second one never starts while the first is running. Sub-agents and forks never start containers: the main session runs the gate |
 | **Bounded** | Every container run has a time ceiling: the Makefile prefix wraps `docker run` in `timeout -k 30 $(DOCKER_TIMEOUT)` (default `3600`), and a script or an ad-hoc run does the same. A hung `go vet`, test or build is stopped by the ceiling instead of holding a container, CPU and memory for hours; a run that hits it is diagnosed, never retried with the same value. The signal is forwarded to the container's PID 1, and anything that survives is removed by exact name (Docker Container Rules) |
 | **Teardown even on failure** | A script that starts a container, sidecar, network or volume removes it in a `trap cleanup EXIT INT TERM` handler registered BEFORE the first one starts (see "Test Scripts (tests/ directory)") - a failed or interrupted run leaves nothing behind |
@@ -36212,7 +36214,7 @@ rm -rf "$TEST_DIR"
 | **Same rules** | Every backend follows "Incus Discipline" in its own terms: VM names `{project_name}-XXXXXXXX-{init}`, `trap cleanup EXIT INT TERM` before the first create (removing by exact name), caps (`VIRT_CPUS=2`, `VIRT_MEM_MB=4096`, `VIRT_DISK_GB=10`), a low CPU priority where the backend has one ("CPU priority of a VM" below), a ceiling on every wait and every hypervisor call (`VM_BOOT_WAIT`, default `180`; `VIRT_OP_TIMEOUT`, default `600`), one VM at a time, and an end-of-task check that lists nothing |
 | **Secure Boot** | Platform specific: each hypervisor has its own default and its own switch (table below). `VIRT_SECUREBOOT=default` (the default) leaves the hypervisor's setting untouched; `VIRT_SECUREBOOT=off` turns Secure Boot off for an image whose bootloader is not signed and fails to boot. Nothing is ever turned on or off silently, and `off` is never the default |
 | **Images** | Incus pulls `images:debian/trixie` and `images:alpine/{latest_stable}` itself. libvirt and VirtualBox have no image server: the caller points `VIRT_IMAGE_SYSTEMD` and `VIRT_IMAGE_OPENRC` at a cloud-init capable qcow2 (libvirt) or an OVA (VirtualBox). A missing or unreadable image exits `69` and names the variable |
-| **Guest access** | Incus uses its agent. libvirt and VirtualBox use SSH with a throwaway key pair generated under `{tempdir}/{project_org}/{internal_name}-XXXXXX/` and removed by the trap; the public key is injected through cloud-init, and host key checking is off because the VM is disposable |
+| **Guest access** | Incus uses its agent. libvirt and VirtualBox use SSH with a throwaway key pair generated under `$PROJECT_TMP_DIR/runs/{run-id}/` and removed by the trap; the public key is injected through cloud-init, and host key checking is off because the VM is disposable |
 
 **Backend operations (the six functions every backend implements):**
 
@@ -36745,17 +36747,17 @@ The Incus preference applies to the full-app check, `tests/incus.sh`, which a de
 
 ```bash
 # 1. Prebuild — if a Makefile exists (preferred for developers and AI sessions; the tests/*.sh scripts never call make and build their own host-platform binary)
-# release build for all platforms → binaries/
+# release build for all platforms → $PROJECT_TMP_DIR/rust/release/
 make build
 
 # 1. Build — if no Makefile (manual equivalent)
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-SCCACHE_CACHE="${SCCACHE_CACHE:-$HOME/.cache/sccache}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
 mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+BUILD_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v $PWD:/app \
@@ -36766,7 +36768,7 @@ docker run --rm \
   -w /app \
   casjaysdev/rust:latest cargo build --release
 mkdir -p binaries
-cp "$CARGO_TARGET/release/${PROJECT_NAME}" binaries/${PROJECT_NAME}
+cp "$CARGO_TARGET/release/${PROJECT_NAME}" "$PROJECT_TMP_DIR/rust/bin/${PROJECT_NAME}"
 
 # 2. Full-app check run by the developer (prefer Incus, fallback to Docker; tests/run_tests.sh itself is Docker-only)
 if command -v incus &>/dev/null; then
@@ -36776,7 +36778,7 @@ if command -v incus &>/dev/null; then
   INSTANCE="{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
   trap 'incus delete --force "$INSTANCE" 2>/dev/null || true' EXIT INT TERM
   incus launch images:debian/trixie "$INSTANCE" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
-  incus file push binaries/{project_name} ${INSTANCE}/usr/local/bin/
+  incus file push $PROJECT_TMP_DIR/rust/bin/{project_name} ${INSTANCE}/usr/local/bin/
   timeout 60 incus exec ${INSTANCE} -- chmod +x /usr/local/bin/{project_name}
   timeout 60 incus exec ${INSTANCE} -- {project_name} --help
   timeout 120 incus exec ${INSTANCE} -- {project_name} --service --install
@@ -36851,19 +36853,19 @@ set -eo pipefail
 PROJECT_NAME=$(basename "$PWD")
 PROJECT_ORG=$(basename "$(dirname "$PWD")")
 INTERNAL_NAME="${INTERNAL_NAME:-$PROJECT_NAME}"
-# make build writes to the Makefile's BINDIR (default binaries); the musl build is then staged in BUILD_DIR below
-MAKE_BINDIR="${BINDIR:-binaries}"
+# make build writes to the Makefile BINDIR (default $PROJECT_TMP_DIR/rust/bin); the musl build is then staged in BUILD_DIR below
+MAKE_BINDIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/bin}"
 
 # Create temp directory for build
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+BUILD_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 trap "rm -rf $BUILD_DIR" EXIT INT TERM
 
 # Build the host-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-SCCACHE_CACHE="${SCCACHE_CACHE:-$HOME/.cache/sccache}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
 mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 RUST_DOCKER="docker run --rm \
   --name \"${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)\" \
@@ -37037,8 +37039,8 @@ esac
 # Detect project info
 PROJECT_NAME=$(basename "$PWD")
 PROJECT_ORG=$(basename "$(dirname "$PWD")")
-# make build writes to the Makefile's BINDIR (default binaries); the musl build is then staged in BUILD_DIR below
-MAKE_BINDIR="${BINDIR:-binaries}"
+# make build writes to the Makefile BINDIR (default $PROJECT_TMP_DIR/rust/bin); the musl build is then staged in BUILD_DIR below
+MAKE_BINDIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/bin}"
 INTERNAL_NAME="${INTERNAL_NAME:-$PROJECT_NAME}"
 INTERNAL_ORG="${INTERNAL_ORG:-$PROJECT_ORG}"
 CONTAINER_PREFIX="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
@@ -37062,8 +37064,8 @@ INCUS_INSTALL_TIMEOUT="${INCUS_INSTALL_TIMEOUT:-900}"
 INCUS_RUN_TIMEOUT="${INCUS_RUN_TIMEOUT:-3600}"
 
 # Create temp directory for build
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+BUILD_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 cleanup() {
     local c
     for c in "${CONTAINERS[@]}"; do incus delete "$c" --force 2>/dev/null || true; done
@@ -37071,10 +37073,10 @@ cleanup() {
 trap 'rm -rf "$BUILD_DIR"; cleanup' EXIT INT TERM
 
 # Build the host-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-SCCACHE_CACHE="${SCCACHE_CACHE:-$HOME/.cache/sccache}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
 mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 RUST_DOCKER="docker run --rm \
   --name \"${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)\" \
@@ -37541,11 +37543,11 @@ detect_backend
 
 # Detect project info
 PROJECT_NAME=$(basename "$PWD")
-# The build output directory is the Makefile's BINDIR (default binaries)
-BIN_DIR="${BINDIR:-binaries}"
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
+# The build output directory is the Makefile BINDIR (default $PROJECT_TMP_DIR/rust/bin)
+BIN_DIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/bin}"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
 mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$CARGO_TARGET" "$BIN_DIR"
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v "$PWD:/app" -v "$CARGO_CACHE:/usr/local/share/cargo" -v "$RUSTUP_CACHE:/usr/local/share/rustup" -v "$CARGO_TARGET:/app/target" \
@@ -37678,7 +37680,7 @@ fi
 | **Location** | `tests/run_tests.sh`, `tests/docker.sh`, `tests/incus.sh`, `tests/e2e.sh`, and `tests/virt.sh` when the project needs a clean OS |
 | **Permissions** | Executable (`chmod +x tests/*.sh`) |
 | **Build method** | Use `make build` for a prebuild if a Makefile exists (the `tests/*.sh` scripts never call it and build their host binary directly); otherwise Docker (`casjaysdev/rust:latest`) with host cache dirs |
-| **Rust cache** | `CARGO_CACHE` (`~/.cargo`) → `/usr/local/share/cargo`; `RUSTUP_CACHE` (`~/.rustup`) → `/usr/local/share/rustup`; `SCCACHE_CACHE` (`~/.cache/sccache`) → `/root/.cache/sccache`; `CARGO_TARGET` (`~/.cache/cargo-target/{project_name}`) → `/app/target` |
+| **Rust cache** | `CARGO_CACHE` (`$PROJECT_TMP_DIR/rust/cargo`) → `/usr/local/share/cargo`; `RUSTUP_CACHE` (`$PROJECT_TMP_DIR/rust/rustup`) → `/usr/local/share/rustup`; `SCCACHE_CACHE` (`$PROJECT_TMP_DIR/rust/sccache`) → `/root/.cache/sccache`; `CARGO_TARGET` (`$PROJECT_TMP_DIR/rust/target`) → `/app/target` |
 | **Build location** | ALWAYS use temp directory |
 | **Build all components** | Build server, client (if `src/client/` exists) |
 | **Test container tools** | Docker alpine MUST install: `apk add --no-cache curl bash file jq tor i2pd tzdata ca-certificates` |
@@ -37808,10 +37810,10 @@ make release
 make clean
 
 # If no Makefile exists yet — set up correct cache vars and run directly
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-SCCACHE_CACHE="${SCCACHE_CACHE:-$HOME/.cache/sccache}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
 mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 
 # Common docker run for Rust commands (what the Makefile does internally)
@@ -37848,10 +37850,10 @@ $RUST_DOCKER casjaysdev/rust:latest cargo clippy -- -D warnings
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v $PROJECT_PATH:/app \
-  -v ${CARGO_CACHE:-$HOME/.cargo}:/usr/local/share/cargo \
-  -v ${RUSTUP_CACHE:-$HOME/.rustup}:/usr/local/share/rustup \
-  -v ${SCCACHE_CACHE:-$HOME/.cache/sccache}:/root/.cache/sccache \
-  -v ${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}:/app/target \
+  -v ${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}:/usr/local/share/cargo \
+  -v ${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}:/usr/local/share/rustup \
+  -v ${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}:/root/.cache/sccache \
+  -v ${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}:/app/target \
   -w /app \
   casjaysdev/rust:latest sh
 ```
@@ -37947,20 +37949,20 @@ In addition to the committed suite, AI-driven exploratory testing with a real br
 
 ## Build and Test
 
-**Build outputs to `target/release/` (copied to `binaries/`), test by running in container. Host cache dirs (`CARGO_CACHE`/`RUSTUP_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET`) keep builds fast.**
+**Build outputs to `$PROJECT_TMP_DIR/rust/target/release/` and `$PROJECT_TMP_DIR/rust/bin/`, test by running in container. Host cache dirs (`CARGO_CACHE`/`RUSTUP_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET`) keep builds fast.**
 
 ```bash
 # If a Makefile exists (preferred for all project work)
-# release build → binaries/
+# release build → $PROJECT_TMP_DIR/rust/release/
 make build
 # cargo fmt --check + cargo test
 make test
 
 # If no Makefile exists yet (manual equivalent)
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-SCCACHE_CACHE="${SCCACHE_CACHE:-$HOME/.cache/sccache}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
 mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 
 # Build (with caching)
@@ -37973,7 +37975,7 @@ docker run --rm \
   -v $CARGO_TARGET:/app/target \
   -w /app \
   casjaysdev/rust:latest cargo build --release
-cp "$CARGO_TARGET"/release/{project_name} binaries/{project_name}
+cp "$CARGO_TARGET"/release/{project_name} "$PROJECT_TMP_DIR/rust/bin/{project_name}"
 
 # Test in Docker (quick) - install tools first
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD/binaries:/app alpine:latest sh -c "
@@ -37986,13 +37988,13 @@ docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | 
 INSTANCE="{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
 trap 'for i in "$INSTANCE" "${INSTANCE}-openrc"; do incus delete --force "$i" 2>/dev/null || true; done' EXIT INT TERM
 incus launch images:debian/trixie "$INSTANCE" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
-incus file push binaries/{project_name} ${INSTANCE}/usr/local/bin/
+incus file push $PROJECT_TMP_DIR/rust/bin/{project_name} ${INSTANCE}/usr/local/bin/
 incus exec ${INSTANCE} -- {project_name} --help
 incus delete ${INSTANCE} --force
 
 # Test in Incus (full OS with OpenRC) - PREFERRED, newest numbered Alpine release
 incus launch images:alpine/3.24 "${INSTANCE}-openrc" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
-incus file push binaries/{project_name} ${INSTANCE}-openrc/usr/local/bin/
+incus file push $PROJECT_TMP_DIR/rust/bin/{project_name} ${INSTANCE}-openrc/usr/local/bin/
 incus exec ${INSTANCE}-openrc -- {project_name} --help
 incus delete ${INSTANCE}-openrc --force
 ```
@@ -38001,15 +38003,15 @@ incus delete ${INSTANCE}-openrc --force
 
 ```bash
 # Create prefixed temp dir for test data
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-TEST_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+TEST_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 mkdir -p $TEST_DIR/{config,data,logs}
 
 # Build the host-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-SCCACHE_CACHE="${SCCACHE_CACHE:-$HOME/.cache/sccache}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
 mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
@@ -38020,7 +38022,7 @@ docker run --rm \
   -v $CARGO_TARGET:/app/target \
   -w /app \
   casjaysdev/rust:latest cargo build
-cp "$CARGO_TARGET"/debug/{project_name} binaries/{project_name}
+cp "$CARGO_TARGET"/debug/{project_name} "$PROJECT_TMP_DIR/rust/bin/{project_name}"
 
 # Quick test in Docker (install tools first)
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD/binaries:/app alpine:latest sh -c "
@@ -38049,15 +38051,15 @@ rm -rf $TEST_DIR
 
 ```bash
 # Create prefixed temp dir
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-TEST_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+TEST_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 mkdir -p $TEST_DIR/{config,data,logs}
 
 # Build the host-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-SCCACHE_CACHE="${SCCACHE_CACHE:-$HOME/.cache/sccache}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
 mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
@@ -38068,7 +38070,7 @@ docker run --rm \
   -v $CARGO_TARGET:/app/target \
   -w /app \
   casjaysdev/rust:latest cargo build
-cp "$CARGO_TARGET"/debug/{project_name} binaries/{project_name}
+cp "$CARGO_TARGET"/debug/{project_name} "$PROJECT_TMP_DIR/rust/bin/{project_name}"
 
 # Launch Incus container (use latest Debian stable)
 INSTANCE="{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
@@ -38076,7 +38078,7 @@ trap 'incus delete --force "$INSTANCE" 2>/dev/null || true' EXIT INT TERM
 incus launch images:debian/trixie "$INSTANCE" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
 
 # Push binary and test data
-incus file push binaries/{project_name} ${INSTANCE}/usr/local/bin/
+incus file push $PROJECT_TMP_DIR/rust/bin/{project_name} ${INSTANCE}/usr/local/bin/
 incus exec ${INSTANCE} -- mkdir -p /etc/{internal_org}/{internal_name} /var/lib/{internal_org}/{internal_name}
 
 # Test
@@ -38212,11 +38214,11 @@ rm -rf $TEST_DIR
 |---------|---------|
 | Temp build dir | `rm -rf $BUILD_DIR` (saved from mktemp) |
 | Temp test dir | `rm -rf $TEST_DIR` (saved from mktemp) |
-| All mktemp dirs | Cleaned automatically on reboot |
-| Project binaries | `rm -rf binaries/{project_name}*` |
-| Project releases | `rm -rf releases/{project_name}*` |
+| Run output | Remove this run on exit; weekly prune completed runs older than 7 days after confirming no process or container uses them |
+| Project binaries | `rm -f "$PROJECT_TMP_DIR/rust/bin/"{project_name}*` |
+| Project releases | `rm -f "$PROJECT_TMP_DIR/rust/release/"{project_name}*` |
 
-**Note:** Always use `mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX"` and save the path to a variable for cleanup. Temp dirs are auto-cleaned on reboot.
+**Note:** Always use `mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX"` and save the path to a variable for cleanup. The project temp root persists; remove the current run on exit and inspect stale run directories at least weekly.
 
 ### NEVER Delete Without Confirmation
 
@@ -38378,8 +38380,8 @@ In addition to the workflows, every repository ships:
 - `renovate.json` — single dependency-update config covering GitHub Actions SHAs, Docker digests, Cargo deps; works on all five providers (see PART 11 → "Dependency Governance")
 
 **`security` job conditionality (applies to all providers):**
-- Secret scan (truffleHog) — always runs: a range scan of the pushed commits (or the PR range) on branch pushes and pull requests, and the full git history on new-branch, scheduled and manual runs (see the CI/CD secret-scan contract)
-- Workflow policy (SHA/digest pinning check) — always runs
+- Secret scan (truffleHog) — runs on branch pushes and pull requests that are not filtered as markdown-only/documentation-only, scanning the pushed commits or PR range; new-branch, scheduled and manual runs scan full history (see the CI/CD secret-scan contract)
+- Workflow policy (SHA/digest pinning check) — runs on eligible code-changing push/PR events and weekly scheduled scans; markdown-only/documentation-only branch events start no workflow
 - `vuln-scan` (cargo audit) — conditional on `Cargo.lock` present
 - `image-scan` (Trivy) — conditional on Dockerfile present; builds its own image first (host-runner job, no `needs`)
 
@@ -38501,9 +38503,9 @@ jobs:
 
 ## Post-Push CI Verification
 
-`act --list` and a local `cargo test` pass only prove the workflow's syntax/job graph is valid and the code works in the local environment — they are not the real CI build. Every push to `main` triggers a real CI run on the provider's infrastructure with real secrets, real matrix jobs, and the real `casjaysdev/rust:latest` toolchain image; any of those can fail even when every local check passed. Treating "local checks passed" as equivalent to "the build is green" is itself a bug.
+`act --list` and a local `cargo test` pass only prove the workflow's syntax/job graph is valid and the code works in the local environment — they are not the real CI build. Every code-changing push to `main` triggers a real CI run on the provider's infrastructure with real secrets, real matrix jobs, and the real `casjaysdev/rust:latest` toolchain image; any of those can fail even when every local check passed. Treating "local checks passed" as equivalent to "the build is green" is itself a bug.
 
-After every push, check the triggered run's status:
+After every eligible code-changing push, check the triggered run's status; documentation-only pushes start no branch workflow:
 - **GitHub**: `gh run list --branch {branch} --commit {sha} --limit 1` then `gh run watch {run-id}` (or `gh run view {run-id} --json status,conclusion`)
 - **GitLab**: `curl -qsSf -H "PRIVATE-TOKEN: $GITLAB_TOKEN" ".../repository/commits/{sha}/statuses"`
 - **Gitea / Forgejo**: `curl -qsSf -H "Authorization: token $TOKEN" ".../commits/{sha}/status"`
@@ -38674,7 +38676,7 @@ The `release` job already has `contents: write` to push assets — this covers t
 
 Tagged/manual releases should publish:
 - binaries/packages
-- `sha256.txt` and `sha512.txt` checksum manifests (standard `sha256sum`/`sha512sum` output, one line per release asset — binaries, `version.txt`, source archive, SBOM — generated last, over a pre-captured file list so both manifests cover the identical set)
+- `sha256.txt` and `sha512.txt` checksum manifests (standard `sha256sum`/`sha512sum` output, one line per release asset except the two manifests — binaries, `version.txt`, source archive, SBOM — generated last over the same pre-captured file list)
 - release notes
 - SBOM (`CycloneDX` from `cargo-cyclonedx`; `SPDX JSON` is acceptable if a project chooses that format instead) — always
 - provenance / attestation — when the release platform supports it
@@ -38704,7 +38706,7 @@ If signing or attestation is required but keys/permissions are unavailable, stop
 - Auto-cancel older in-progress runs for the same ref on push workflows targeting `main`
 
 **CI/CD workflows MUST NOT:**
-- Reference local user paths like `~/.local/share/cargo` (use `/tmp/`, or a provider-native cache)
+- Do not store caches in home directories, bare `/tmp`, or secondary cache trees. Use the canonical paths in "Rust Dependency Caching" locally; CI may persist only those same paths using a provider-native cache service.
 - Use Makefile targets (commands must be explicit for visibility)
 - Depend on local Docker containers for builds (GitHub/Gitea Actions use native Rust)
 - Cross-cancel different release refs - only older runs for the exact same branch/tag ref may be auto-canceled
@@ -38729,20 +38731,20 @@ If signing or attestation is required but keys/permissions are unavailable, stop
 
 | File | Trigger | Purpose |
 |------|---------|---------|
-| `ci.yml` | Push, PR to default branch; security jobs also run on weekly cron | Build + test + lint + coverage + secret scanning + image scanning + workflow-policy |
+| `ci.yml` | Code push, PR to default branch; markdown-only/documentation-only branch events are filtered; security jobs also run on weekly cron | Build + test + lint + coverage + secret scanning + image scanning + workflow-policy |
 | `release.yml` | Tag push (`v*`) + manual dispatch | Production releases |
 | `beta.yml` | Push of a `*-beta` tag | Beta releases |
-| `devel.yml` | Daily at 3am UTC + push to main | Devel builds |
-| `docker.yml` | Push to `main`, version tags, `*-beta` tags and the daily schedule | Docker images (`build-standard` + `build-devel` jobs) |
-> **Note:** `ci.yml` and `release.yml` are required on every project. Rust projects never have `build-toolchain.yml` — `casjaysdev/rust:latest` is maintained externally. `beta.yml`, `devel.yml` and `docker.yml` are required on every project as well (all five providers ship the same set, PART 27): the table above is the one place that states each trigger: `beta.yml` runs only on the push of a `*-beta` tag, `devel.yml` only on the daily schedule and pushes to `main`, and every workflow may also carry `workflow_dispatch` for a manual run, which changes none of its other triggers.
+| `devel.yml` | Daily at 3am UTC + eligible code-changing push to main (documentation-only pushes filtered) | Devel builds |
+| `docker.yml` | Eligible code-changing push to `main`, version tags, `*-beta` tags and the daily schedule | Docker images (`build-standard` + `build-devel` jobs) |
+> **Note:** `ci.yml` and `release.yml` are required on every project. Rust projects never have `build-toolchain.yml` — `casjaysdev/rust:latest` is maintained externally. `beta.yml`, `devel.yml` and `docker.yml` are required on every project as well (all five providers ship the same set, PART 27): the table above is the one place that states each trigger: `beta.yml` runs only on the push of a `*-beta` tag, `devel.yml` only on the daily schedule and eligible code-changing pushes to `main`, and every workflow may also carry `workflow_dispatch` for a manual run, which changes none of its other triggers.
 
 **Branch push auto-cancel policy:** Any workflow triggered by pushes to `main` MUST use workflow concurrency to cancel older in-progress runs for the same ref. This applies to branch-based CI (for example `devel.yml`, `docker.yml`, and any project-specific branch-push workflow; `release.yml` and `beta.yml` run on tags and need none).
 
 **Tag release auto-cancel policy:** Tag-only release workflows like `release.yml` MUST also use workflow concurrency, but only per exact tag ref. A newer run for `refs/tags/v1.2.3` should cancel the older `refs/tags/v1.2.3` run. A run for `v1.2.4` must NOT cancel `v1.2.3`.
 
-**Pull requests and merges:** a pull request (from a fork or a bot branch, the only kind there is) runs `ci.yml` only (build, test, lint, coverage, secret scan, workflow policy) — it never publishes an image or a release, and a fork PR receives no secrets. Merging into `main` is simply a push to that branch, so the merge triggers `ci.yml`, `devel.yml` (the rolling `devel` release) and `docker.yml` (the `{commit_id}` image and the `:devel` image). A beta is a pushed tag `YYYYMMDDHHMMSS-beta` (created by the maintainer), a stable release is a pushed `v*` tag, and neither is ever a merge. A PR and its target branch have different refs, so their concurrency groups never cancel each other.
+**Pull requests and merges:** a pull request (from a fork or a bot branch, the only kind there is) with code or non-documentation changes runs `ci.yml` only (build, test, lint, coverage, secret scan, workflow policy); markdown-only/documentation-only PRs are filtered and start no workflow — it never publishes an image or a release, and a fork PR receives no secrets. Merging into `main` is simply a push to that branch, so code-changing merges trigger `ci.yml`, `devel.yml` (the rolling `devel` release) and `docker.yml` (the `{commit_id}` image and the `:devel` image). A beta is a pushed tag `YYYYMMDDHHMMSS-beta` (created by the maintainer), a stable release is a pushed `v*` tag, and neither is ever a merge. A PR and its target branch have different refs, so their concurrency groups never cancel each other.
 
-**Markdown-only changes never build.** The branch triggers of `ci.yml`, `devel.yml`, `docker.yml` and `docker-aio.yml` carry `paths-ignore` for `**.md`, `docs/**` and `.claude/**`, so a spec, TODO or README commit starts no run; tag pushes, `workflow_dispatch` and the schedule are never filtered, and a commit that also changes code still builds. GitLab CI and Jenkins have no negated path filter, so the message of a markdown-only commit ends with `[skip ci]`, which GitHub, Gitea, Forgejo and GitLab honor natively and Jenkins honors through the SCM Skip plugin. A project that syncs its spec from a template therefore adds no CI load.
+**Markdown-only changes start no branch workflow.** The branch triggers of `ci.yml`, `devel.yml`, `docker.yml` and `docker-aio.yml` carry `paths-ignore` for `**.md`, `docs/**` and `.claude/**`; therefore markdown-only/documentation-only pushes and pull requests skip the entire workflow, including build, test, workflow-policy and secret-scan jobs. Tag pushes, `workflow_dispatch` and scheduled runs are not filtered, so the weekly full-history secret scan remains the backstop; a commit that also changes code still runs CI. GitLab CI and Jenkins have no negated path filter, so markdown-only commit messages end with `[skip ci]`, which GitHub, Gitea, Forgejo and GitLab honor natively and Jenkins honors through the SCM Skip plugin. A project that syncs its spec from a template therefore adds no CI load.
 
 ## Build Info Variables
 
@@ -38863,8 +38865,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Run tests with coverage
         run: |
-          mkdir -p "${TMPDIR:-/tmp}/${{ github.repository_owner }}"
-          COVDIR=$(mktemp -d "${TMPDIR:-/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}-XXXXXX")
+          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
+          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
           echo "COVDIR=$COVDIR" >> "$GITHUB_ENV"
           cargo tarpaulin --out Xml --output-dir "$COVDIR"
       - name: Enforce coverage threshold
@@ -38922,7 +38924,7 @@ jobs:
           severity: CRITICAL,HIGH
 ```
 
-> **Note:** Security jobs (`secret-scan`, `workflow-policy`, `vuln-scan`, `image-scan`) are defined within `ci.yml`. They run on push, PR, and weekly schedule (`cron: '0 6 * * 1'`). Add `if: github.event_name != 'schedule'` to build/test/artifact jobs to skip non-security work on scheduled runs. Secret scanning is mandatory on every public repo via truffleHog (Apache-2.0). Compute the scan range in a "Determine scan range" step (empty base/head = full-history scan on schedule runs and new-branch pushes) — never `default_branch`, which after a push resolves to the same commit as HEAD and silently skips the scan.
+> **Note:** Security jobs (`secret-scan`, `workflow-policy`, `vuln-scan`, `image-scan`) are defined within `ci.yml`. They run on eligible push/PR events and on the weekly schedule (`cron: '0 6 * * 1'`); markdown-only/documentation-only branch events are filtered before any job starts. Add `if: github.event_name != 'schedule'` to build/test/artifact jobs to skip non-security work on scheduled runs. Secret scanning is mandatory on every public repo via truffleHog (Apache-2.0). Compute the scan range in a "Determine scan range" step (empty base/head = full-history scan on schedule runs and new-branch pushes) — never `default_branch`, which after a push resolves to the same commit as HEAD and silently skips the scan.
 
 ### Secret Scan Job (truffleHog)
 
@@ -39581,11 +39583,11 @@ jobs:
 
 | Trigger | Tags |
 |---------|------|
-| **Any push to main** | `{commit_id}` |
+| **Eligible code-changing push to main** | `{commit_id}` |
 | Push of a `*-beta` tag | `beta`, `{commit_id}` |
 | Version tag (`v*`) | `{version}`, `latest`, `{yymm}` |
 
-> **Note:** `:devel` is not tagged by `build-standard`. It is built by the `build-devel` job in the same `docker.yml` workflow (below) from `docker/Dockerfile.dev`, triggered on every push to `main` and on a daily schedule.
+> **Note:** `:devel` is not tagged by `build-standard`. It is built by the `build-devel` job in the same `docker.yml` workflow (below) from `docker/Dockerfile.dev`, triggered on eligible code-changing pushes to `main` and on a daily schedule.
 
 **Notes:**
 - `{commit_id}` = short SHA (7 characters) from `git rev-parse --short=7 HEAD`
@@ -39834,7 +39836,7 @@ jobs:
 
 ```
 
-The `:devel` image is built from `docker/Dockerfile.dev` (debug tooling, alpine base) by the `build-devel` job in this same `docker.yml` workflow. It runs on every push to `main`, on a daily schedule, and on manual dispatch from `main`, so `:devel` always reflects both the latest commit and stays fresh even without new pushes. `Dockerfile.dev` sets `MODE=devel` via `ENV`; the app treats `dev`, `devel`, and `development` as synonymous valid `MODE` values. The static `:devel` tag is always overwritten — no commit-SHA or dated tags are produced by this job.
+The `:devel` image is built from `docker/Dockerfile.dev` (debug tooling, alpine base) by the `build-devel` job in this same `docker.yml` workflow. It runs on eligible code-changing pushes to `main`, on a daily schedule, and on manual dispatch from `main`, so `:devel` always reflects both the latest commit and stays fresh even without new pushes. `Dockerfile.dev` sets `MODE=devel` via `ENV`; the app treats `dev`, `devel`, and `development` as synonymous valid `MODE` values. The static `:devel` tag is always overwritten — no commit-SHA or dated tags are produced by this job.
 
 **Image Tag Summary:**
 
@@ -39895,11 +39897,11 @@ For self-hosted runners, change `runs-on: ubuntu-26.04` to your runner label.
 
 | File | Trigger | Purpose |
 |------|---------|---------|
-| `ci.yml` | Push and pull requests; weekly schedule for security jobs | Build, test, lint, coverage, security jobs |
+| `ci.yml` | Code pushes and pull requests; markdown-only/documentation-only branch events are filtered; weekly schedule for security jobs | Build, test, lint, coverage, security jobs |
 | `release.yml` | Tag push (`v*`) + manual dispatch | Production releases |
 | `beta.yml` | Push of a `*-beta` tag | Beta releases |
-| `devel.yml` | Daily at 3am UTC + push to main | Devel builds |
-| `docker.yml` | Push to `main`, version tags, `*-beta` tags and the daily schedule | Docker images (`build-standard` + `build-devel` jobs) |
+| `devel.yml` | Daily at 3am UTC + eligible code-changing push to main (documentation-only pushes filtered) | Devel builds |
+| `docker.yml` | Eligible code-changing push to `main`, version tags, `*-beta` tags and the daily schedule | Docker images (`build-standard` + `build-devel` jobs) |
 
 ## CI Workflow (Gitea/Forgejo Actions)
 
@@ -40000,8 +40002,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Run tests with coverage
         run: |
-          mkdir -p "${TMPDIR:-/tmp}/${{ gitea.repository_owner }}"
-          COVDIR=$(mktemp -d "${TMPDIR:-/tmp}/${{ gitea.repository_owner }}/${{ env.INTERNAL_NAME }}-XXXXXX")
+          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ gitea.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
+          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ gitea.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
           echo "COVDIR=$COVDIR" >> "$GITEA_ENV"
           cargo tarpaulin --out Xml --output-dir "$COVDIR"
       - name: Enforce coverage threshold
@@ -40918,7 +40920,7 @@ jobs:
 
 ```
 
-The `:devel` image is built by the `build-devel` job in this same `docker.yml` workflow, from `docker/Dockerfile.dev`, on every push to `main`, on a daily schedule, and on manual dispatch from `main` — mirroring the GitHub Actions design above.
+The `:devel` image is built by the `build-devel` job in this same `docker.yml` workflow, from `docker/Dockerfile.dev`, on eligible code-changing pushes to `main`, on a daily schedule, and on manual dispatch from `main` — mirroring the GitHub Actions design above.
 
 ## Variable Mapping (GitHub → Gitea → Forgejo)
 
@@ -41230,8 +41232,8 @@ test:
     - cargo clippy -- -D warnings
     - cargo audit
     - cargo test --release
-    - mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-    - export COVDIR="$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")"
+    - mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+    - export COVDIR="$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")"
     - cargo tarpaulin --out Xml --output-dir "$COVDIR"
     - |
       PCT=$(python3 -c "import xml.etree.ElementTree as ET; print(int(float(ET.parse('$COVDIR/cobertura.xml').getroot().attrib.get('line-rate', 0)) * 100))")
@@ -41604,7 +41606,7 @@ docker:build:
     - if: $CI_COMMIT_TAG =~ /^\d{14}-beta$/
 
 # =============================================================================
-# DOCKER DEVEL BUILD (dedicated job — main push + daily schedule, never folded
+# DOCKER DEVEL BUILD (dedicated job — main eligible code-changing eligible code-changing push + daily schedule, never folded
 # into docker:build; builds docker/Dockerfile.dev, static :devel tag)
 # =============================================================================
 
@@ -41688,7 +41690,7 @@ Create in GitLab Project → Build → Pipeline schedules:
 | Target Branch | `main` |
 | Activated | Yes |
 
-Add a second schedule (Description: `Devel Docker Build`, Interval Pattern: `0 4 * * *`, Target Branch: `main`) so `docker:build:devel` also runs daily in addition to every push to `main`.
+Add a second schedule (Description: `Devel Docker Build`, Interval Pattern: `0 4 * * *`, Target Branch: `main`) so `docker:build:devel` also runs daily in addition to eligible code-changing pushes to `main`.
 
 ## Variable Mapping
 
@@ -41730,9 +41732,9 @@ Jenkins provides equivalent functionality to GitHub Actions, Gitea Actions, and 
 |---------|----------------|---------------|
 | Tag push | `when { buildingTag() }` | `release.yml` |
 | Beta tag | `when { tag '*-beta' }` | `beta.yml` |
-| Main | `when { branch 'main' }` | `devel.yml` |
+| Main | `when { branch 'main' }` | `devel.yml` (eligible code-changing pushes; documentation-only pushes are skipped) |
 | Scheduled | `triggers { cron('0 3 * * *') }` | `devel.yml` schedule |
-| Docker stages | `when { anyOf { branch 'main'; buildingTag() } }` | `docker.yml` (main pushes and version/beta tags; never other branches) |
+| Docker stages | `when { anyOf { branch 'main'; buildingTag() } }` | `docker.yml` (eligible code-changing pushes to `main` and version/beta tags; documentation-only pushes are skipped) |
 
 ## Jenkinsfile
 
@@ -41754,10 +41756,10 @@ pipeline {
         RELDIR = 'releases'
         INTERNAL_NAME = '{internal_name}'
         // Jenkins-native Rust caches: persistent directories on the agent under JENKINS_HOME, never user home paths
-        CARGO_CACHE = "${JENKINS_HOME}/cache/${PROJECT_ORG}/${PROJECT_NAME}/cargo"
-        RUSTUP_CACHE = "${JENKINS_HOME}/cache/${PROJECT_ORG}/${PROJECT_NAME}/rustup"
-        SCCACHE_CACHE = "${JENKINS_HOME}/cache/${PROJECT_ORG}/${PROJECT_NAME}/sccache"
-        CARGO_TARGET = "${JENKINS_HOME}/cache/${PROJECT_ORG}/${PROJECT_NAME}/target"
+        CARGO_CACHE = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo"
+        RUSTUP_CACHE = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup"
+        SCCACHE_CACHE = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache"
+        CARGO_TARGET = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target"
 
         // =========================================================================
         // GIT PROVIDER CONFIGURATION
@@ -42321,7 +42323,7 @@ pipeline {
             }
         }
 
-        // Docker - matches docker.yml (main, version tags and *-beta tags)
+        // Docker - matches docker.yml (eligible code-changing pushes to main, version tags and *-beta tags; documentation-only pushes are skipped)
         stage('Docker') {
             agent { label 'amd64' }
             when {
@@ -42396,7 +42398,7 @@ pipeline {
         }
 
         // Docker Devel - dedicated stage, never folded into the Docker stage above;
-        // runs on every push to main plus the daily cron trigger, builds
+        // runs on eligible code-changing pushes to main plus the daily cron trigger, builds
         // docker/Dockerfile.dev, always overwrites the static :devel tag
         stage('Docker Devel') {
             agent { label 'amd64' }
@@ -42470,7 +42472,7 @@ pipeline {
 | Agent labels | `amd64` and `arm64` MUST be available |
 | Docker | Required for builds (casjaysdev/rust:latest) |
 | Docker buildx | Required on amd64 runner for multi-arch builds |
-| Rust caches | `CARGO_CACHE`, `RUSTUP_CACHE`, `SCCACHE_CACHE` and `CARGO_TARGET`, directories under `${JENKINS_HOME}/cache/{project_org}/{project_name}/` (created by the Setup stage) |
+| Rust caches | `CARGO_CACHE`, `RUSTUP_CACHE`, `SCCACHE_CACHE` and `CARGO_TARGET`, directories under `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/rust/` |
 
 ### Credentials Setup (Jenkins → Credentials → Add Credentials)
 
@@ -42521,9 +42523,9 @@ REGISTRY = "ghcr.io/${PROJECT_ORG}/${INTERNAL_NAME}"
 | Stable | `release.yml` (tag push) | `BUILD_TYPE == 'release'` (tag) |
 | Beta | `beta.yml` (`*-beta` tag) | `BUILD_TYPE == 'beta'` (`*-beta` tag) |
 | Devel | `devel.yml` (schedule + main) | `BUILD_TYPE == 'devel'` (cron + main) |
-| Docker | `docker.yml` (main, version and beta tags) | Docker stage (main and tags) |
-| Docker devel | `docker.yml` `build-devel` job (`main` + daily schedule) | "Docker: Devel" stage (`main` only) + 4am cron |
-| Docker devel | `docker.yml` `build-devel` job (push + devel) | Docker Devel stage (push + devel) |
+| Docker | `docker.yml` (eligible code-changing pushes to `main`, version and beta tags; documentation-only pushes skipped) | Docker stage (eligible code-changing pushes and tags; documentation-only pushes skipped) |
+| Docker devel | `docker.yml` `build-devel` job (eligible code-changing `main` pushes + daily schedule) | "Docker: Devel" stage (eligible main builds; documentation-only pushes skipped) + 4am cron |
+| Docker devel | `docker.yml` `build-devel` job (eligible code-changing push + daily schedule) | Docker Devel stage (eligible code-changing push + scheduled build) |
 
 ---
 
@@ -42683,18 +42685,21 @@ Compound SPDX expressions like `MIT OR Apache-2.0` (the most common dual-license
 
 | Denied | Reason |
 |--------|--------|
-| `GPL-2.0-*`, `GPL-3.0-*` | Strong copyleft; static linking forces the entire distributed binary to GPL, silently relicensing it away from MIT |
-| `AGPL-1.0-*`, `AGPL-3.0-*` | Strong copyleft + network-use clause; even non-distributed deployments incur source-release obligations |
-| `LGPL-2.0-*`, `LGPL-2.1-*`, `LGPL-3.0-*` | LGPL §6 under static linking requires shipping object files / a written relink offer alongside the binary, breaking the single-binary deliverable |
-| `SSPL-1.0` | Service-source copyleft; treated like AGPL for our purposes |
-| `Commons-Clause`, `BUSL-*`, `Elastic-2.0`, `Confluent-Community-*` | Source-available with commercial-use restrictions; not OSI-approved; incompatible with the "Free & open source" rule (PART 0 → "Licensing & Features") |
+| `GPL-2.0-*`, `GPL-3.0-*` | Strong copyleft may require a combined work to be distributed under GPL with corresponding source and required notices. Whether code forms a combined work depends on the facts and license; do not treat all bundled independent content as linked code |
+| `AGPL-1.0-*`, `AGPL-3.0-*` | For a covered modified or combined program, AGPL may require source access for users interacting with it over a network. It does not make every network service or independent bundled work subject to AGPL |
+| `LGPL-2.0-*`, `LGPL-2.1-*`, `LGPL-3.0-*` | LGPL can permit use with an independently licensed application when its conditions are met. Static linking generally requires a relinkable form of the application; dynamic linking and modifications have their own notice, source, and replacement conditions |
+| `SSPL-1.0` | Source-available terms impose service-related obligations; review its exact terms and do not treat it as an OSI-approved open-source license |
+| `Commons-Clause`, `BUSL-*`, `Elastic-2.0`, `Confluent-Community-*` | Source-available terms may restrict commercial use or distribution; not OSI-approved and incompatible with the "Free & open source" rule (PART 0 → "Licensing & Features") |
+| Unknown or unclassified license | Permission and conditions cannot be determined from attribution. Identify the actual license from an authoritative source or obtain written permission before use; never guess or override an unknown license without evidence |
+
+This denylist is the default gate for code dependencies. It does not automatically prohibit a separable manual, dataset, font, image, or other independent work distributed alongside the application under its own license. Record item-level provenance and license, preserve required notices, and verify that the license permits the actual copy, modifications, format, and distribution. If the work is adapted into or combined with project code, assess the resulting work under the applicable licenses before inclusion.
 
 ### IDEA.md Exception Path
 
 A project MAY use a denylisted crate only if **all** of:
 
 1. `IDEA.md` adds a License exceptions entry under `### Security decisions & exceptions` naming the crate, the upstream license, and the rationale
-2. The exception explicitly accepts the consequence — e.g., "this binary is distributed under GPL-3.0; the project's MIT claim applies only to the source we author, not the published binary" — and `IDEA.md ## Project variables` adds (or updates) the variable `distribution_license` accordingly. `distribution_license` is an exception-only variable: it is not part of the required-keys list (see "IDEA.md Required Layout" → Project variables rules) and is present only in projects that have taken a license exception
+2. Record the actual licensing outcome. If the integration requires the combined application to be distributed under a copyleft license, `IDEA.md ## Project variables` adds or updates `distribution_license` and the release materials state that license. If the license permits the application code to remain MIT while the library or content stays separately licensed, record the separate terms and meet all relinking, replacement, source, notice, and other applicable conditions; do not claim the third-party work is MIT. `distribution_license` is needed only when the application distribution license changes.
 3. README, `LICENSE.md`, and any user-visible "About" surface are updated to reflect the actual distribution license, not just the source license
 4. `deny.toml` is updated with a scoped allow entry for the specific crate + version, not a blanket category unblock
 
@@ -46982,25 +46987,28 @@ Address: I2P-base64-decode `PRIV`, take the first `387 + certlen` bytes (`certle
 
 ```json
 {
-  "status": {
-    "state": "running",
-    "provider": "i2pd",
-    "binary_path": "/usr/bin/i2pd",
-    "sam_address": "127.0.0.1:7656",
-    "eepsite_address": "examplei2paddressbase32fordemoabcdefghijklmnopqrstuv.b32.i2p",
-    "uptime_seconds": 192600
-  },
-  "config": {
-    "enabled": true,
-    "binary": "",
-    "sam_address": "127.0.0.1:7656",
-    "virtual_port": 80,
-    "inbound_length": 3,
-    "outbound_length": 3,
-    "inbound_quantity": 5,
-    "outbound_quantity": 5,
-    "signature_type": 7,
-    "bootstrap_timeout": 300
+  "ok": true,
+  "data": {
+    "status": {
+      "state": "running",
+      "provider": "i2pd",
+      "binary_path": "/usr/bin/i2pd",
+      "sam_address": "127.0.0.1:7656",
+      "eepsite_address": "examplei2paddressbase32fordemoabcdefghijklmnopqrstuv.b32.i2p",
+      "uptime_seconds": 192600
+    },
+    "config": {
+      "enabled": true,
+      "binary": "",
+      "sam_address": "127.0.0.1:7656",
+      "virtual_port": 80,
+      "inbound_length": 3,
+      "outbound_length": 3,
+      "inbound_quantity": 5,
+      "outbound_quantity": 5,
+      "signature_type": 7,
+      "bootstrap_timeout": 300
+    }
   }
 }
 ```
@@ -48301,7 +48309,7 @@ On first run, a one-time setup token is generated and displayed in console. Admi
 
 | Setting | Control | Default | Restart | Description |
 |---------|---------|---------|---------|-------------|
-| `tor.onion_address` | Readonly | - | - | `.onion` address |
+| `tor.onion_address` | Readonly | - | - | `.onion` address in the authenticated admin view; public surfaces show it only when `server.tor.expose` is `true` |
 | `tor.status` | Readonly | - | - | Running/Stopped |
 | `[Copy Address]` | Button | - | - | Copy onion to clipboard |
 
@@ -49179,10 +49187,11 @@ See **PART 8 → "Flag-to-Config Save Rules"** — flags only update `cli.yml` w
 - [ ] CLI client works for non-interactive/scripted use
 - [ ] Privilege escalation is optional and explicit-request only
 - [ ] Config/data/cache/log paths follow the OS-specific rules for root vs. per-user contexts
+- [ ] One stable temp root is `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/`; build, test, E2E, and CI reuse each language's single canonical cache paths, and only run-specific children are removed after use
 - [ ] All server-side assets (web frontend templates, static CSS/JS, locale files, default config, schemas, default database migrations) are embedded at compile time
 - [ ] Dependencies are pure Rust where a viable pure-Rust crate exists (PART 6 → "Pure-Rust Library Stack"); each `*-sys` crate is justified in IDEA.md and statically linked
 - [ ] `cargo tree` was reviewed — no surprise transitive `*-sys` dependencies
-- [ ] No GPL / AGPL / LGPL / SSPL / BUSL / source-available dep was added without an IDEA.md `### Security decisions & exceptions` license entry and an updated `distribution_license` (PART 25 → "License Compliance")
+- [ ] Every copyleft or source-available code dependency has the required license review and scoped exception; `distribution_license` reflects the actual application distribution license only when that license changes (PART 25 → "License Compliance")
 - [ ] User-visible licenses surface exists: CLI `--licenses`, web frontend "About → Open Source Licenses" page — both read the same embedded `LICENSE.md`
 - [ ] Server runs end-to-end from the binary alone on an air-gapped machine — no first-run downloads except opt-in updates/GeoIP/Let's Encrypt
 - [ ] No plugin or runtime extension loading from disk unless IDEA.md defines a hardened plugin contract
@@ -49240,7 +49249,7 @@ All gates run inside the project Docker image — never on the host.
 - [ ] Each release artifact is a single statically linked binary — no companion `.so` / `.dylib` / `.dll` / asset bundle, and no separate frontend build artifact
 - [ ] Static-linkage check (`ldd` / `otool -L` / `dumpbin /dependents`) was run and recorded for every published target
 - [ ] `LICENSE.md` regenerated and committed if `Cargo.lock` changed; CI license-drift check is green
-- [ ] Distributed binary's actual license matches what README and "About" claim (no silent GPL/LGPL relicensing via a transitive crate)
+- [ ] Release materials accurately identify the project license and separately licensed components; required copyleft, source, relinking, replacement, and notice obligations are met
 - [ ] Artifact filenames follow `{project_name}-{platform}-{arch}{.ext}` with `-musl`/vendor/ABI tokens stripped
 - [ ] Artifacts cover the supported target matrix declared in IDEA.md (defaults: `{project_name}-linux-{amd64,arm64}`, `{project_name}-windows-{amd64,arm64}.exe`, `{project_name}-darwin-{amd64,arm64}`)
 - [ ] SBOM generated via `cargo-cyclonedx` and published with the release; provenance/attestation included when the platform supports it
@@ -49257,7 +49266,7 @@ All gates run inside the project Docker image — never on the host.
 - requested behavior contradicts documented product scope in IDEA.md
 - a proposed dependency would force a non-Rust source file into the build, dynamic linking into the release binary, or a runtime asset alongside the binary
 - a feature request implies shipping multiple files, an installer-only flow, or a first-run download
-- a proposed dependency is GPL / AGPL / LGPL / SSPL / BUSL / source-available — flag the license-relicensing implication before adding (PART 25 → "License Compliance")
+- a proposed copyleft or source-available code dependency — review its exact integration and obligations before adding it; independently bundled content follows the item-level provenance and license rules (PART 25 → "License Compliance")
 - any doc, comment, banner, or response text refers to the project as an "API server" instead of "server"
 
 ## Success Criteria

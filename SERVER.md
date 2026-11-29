@@ -409,8 +409,8 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-36; PART 3
 
 | Command | Purpose | Output Location | When to Use |
 |---------|---------|-----------------|-------------|
-| `make build` | **Debug binaries** | `binaries/` (all 7 platforms) | Active coding, debugging, verification |
-| `make release` | **Production binaries** | `releases/` (all 7 platforms) | Check the production artifacts locally |
+| `make build` | **Debug binaries** | `$PROJECT_TMP_DIR/rust/bin/` (all 7 platforms) | Active coding, debugging, verification |
+| `make release` | **Production binaries** | `$PROJECT_TMP_DIR/rust/release/` (all 7 platforms) | Check the production artifacts locally |
 | `make test` | **Phase 1 — Toolchain Gate** | Coverage report | Before commits; after code changes |
 
 | NEVER (locally) | ALWAYS (Makefile targets) |
@@ -428,7 +428,7 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-36; PART 3
 
 ```bash
 # After make build, debug in Docker with tools
-BUILD_DIR="$PWD/binaries"
+BUILD_DIR="$PROJECT_TMP_DIR/rust/bin"
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$BUILD_DIR:/app" alpine:latest sh -c "
   # Required debug tools
   apk add --no-cache curl bash file jq tor i2pd tzdata ca-certificates
@@ -475,12 +475,12 @@ The Incus preference applies to the full-app check, `tests/incus.sh`, which a de
 **Local Development Workflow:**
 ```bash
 # 1. Active development
-# Debug binaries (symbols kept) to binaries/
+# Debug binaries (symbols kept) to $PROJECT_TMP_DIR/rust/bin/
 make build
-# Output: binaries/{project_name}, binaries/{project_name}-cli (debug)
+# Output: $PROJECT_TMP_DIR/rust/bin/{project_name}, $PROJECT_TMP_DIR/rust/bin/{project_name}-cli (debug)
 
 # 2. Debug in Docker (with tools)
-BUILD_DIR="$PWD/binaries"
+BUILD_DIR="$PROJECT_TMP_DIR/rust/bin"
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$BUILD_DIR:/app" alpine:latest sh -c "
   apk add --no-cache curl bash file jq tor i2pd tzdata ca-certificates
   /app/{project_name} --help
@@ -490,9 +490,9 @@ docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | 
 make test
 
 # 5. Production check (before release)
-# Production binaries (stripped) to releases/
+# Production binaries (stripped) to $PROJECT_TMP_DIR/rust/release/
 make release
-# Output: releases/{project_name}-{os}-{arch}, checksums and the source archive
+# Output: $PROJECT_TMP_DIR/rust/release/{project_name}-{os}-{arch}, checksums and the source archive
 # Full systemd testing (PREFERRED)
 ./tests/incus.sh
 ```
@@ -720,14 +720,14 @@ let cache_size = (avail_mem / 10)
 | **VERSION precedence** | CI release = pushed tag with `v` stripped; CI devel = short commit id; CI beta = `YYYYMMDDHHMMSS-beta`; CI never reads `release.txt`; local Makefile builds = `VERSION` env (user override, AI never sets it) > non-empty `release.txt` > devel rule (short commit id, `devel` outside git) |
 | **Generated text is fully expanded** | Release notes, release names and descriptions, asset names and links, labels and any other text a workflow generates MUST contain real values, never a literal `${VAR}`, `${{ … }}` or a spec placeholder such as `{project_name}`. Shell: build a file with an unquoted heredoc or `printf` (a quoted heredoc is only for text that must stay literal). GitHub/Gitea/Forgejo YAML values use `${{ env.X }}`; shell `${X}` is not expanded there. GitLab keywords outside `script:` (`release:` name, description and assets, `artifacts:paths`) expand only `$VAR` / `${VAR}`, never `${VAR:0:7}` or `${VAR#v}`: compute the value in an upstream job and pass it with a dotenv report. Jenkins: Groovy `"…"` strings interpolate, `'…'` strings do not. Any workflow that builds its own notes or description file runs the guard step below before publishing |
 | **RUSTFLAGS** | `-C strip=symbols -C link-arg=-s` (rustc flags only); `--release --target {target}` go on the cargo command line, not in RUSTFLAGS |
-| **Docker builds on every push to `main`** | A push to `main` builds the Docker image; version tags and `*-beta` tags build it too. No other branch is ever pushed (branches are local and temporary) |
-| **Docker tags** | Any push to `main` → `{commit_id}`; a `*-beta` tag → adds `beta`; tag → `{version}`, `latest`, `{yymm}`, `{commit_id}`; `devel` is built by the `build-devel` job inside the same `docker.yml` workflow (schedule + push to `main`, gated by `if:`) — never a separate file |
+| **Docker builds on every non-documentation push to `main`** | A non-documentation push to `main` builds the Docker image; version tags and `*-beta` tags build it too. No other branch is ever pushed (branches are local and temporary) |
+| **Docker tags** | Eligible code-changing push to `main` → `{commit_id}`; a `*-beta` tag → adds `beta`; tag → `{version}`, `latest`, `{yymm}`, `{commit_id}`; `devel` is built by the `build-devel` job inside the same `docker.yml` workflow (schedule + eligible code-changing push to `main`, gated by `if:`) — never a separate file |
 | **Workflow permissions** | Default to read-only / least privilege; grant write only to the specific release/publish job that needs it |
 | **Third-party action pinning** | External actions MUST be pinned to a full commit SHA — never float on `@main`, `@master`, or broad tags; verify runtime and maintenance status on every SHA update |
 | **Unsafe PR triggers forbidden by default** | Do NOT use `pull_request_target` for untrusted code execution, build, test, or artifact upload paths |
 | **Secrets never exposed to forks** | Fork PR workflows run without repo secrets, write tokens, publish steps, or deployment credentials |
 | **Dependency updates are automated** | Public repos include dependency update automation for every ecosystem in use |
-| **Secret scanning is mandatory** | Public repos run `truffleHog` (`trufflesecurity/trufflehog`, Apache-2.0, no license key) on push/PR via `ci.yml`; blocking statuses: `verified` always; `unknown` (verification could not complete) only in push/PR range scans, never in a full-history scan (scheduled runs and new-branch pushes), where unverified noise is reported but does not fail the run. Every `unknown` finding is reviewed and true false positives are allowlisted in place with truffleHog's inline `trufflehog:ignore` comment on that line (no root config file exists for it). Documentation examples never hold a credential-shaped string: connection strings use `{user}:{password}` placeholders, and a flagged example is rewritten, not allowlisted ("Secret Scan Job (truffleHog)"). Never use `gitleaks` — requires a commercial license for org repos |
+| **Secret scanning is mandatory** | Public repos run `truffleHog` (`trufflesecurity/trufflehog`, Apache-2.0, no license key) on code-changing push/PR runs via `ci.yml`; markdown-only/documentation-only branch events are filtered, while the weekly full-history scan remains enabled; blocking statuses: `verified` always; `unknown` (verification could not complete) only in push/PR range scans, never in a full-history scan (scheduled runs and new-branch pushes), where unverified noise is reported but does not fail the run. Every `unknown` finding is reviewed and true false positives are allowlisted in place with truffleHog's inline `trufflehog:ignore` comment on that line (no root config file exists for it). Documentation examples never hold a credential-shaped string: connection strings use `{user}:{password}` placeholders, and a flagged example is rewritten, not allowlisted ("Secret Scan Job (truffleHog)"). Never use `gitleaks` — requires a commercial license for org repos |
 | **Release outputs are verifiable** | Releases publish checksums, SBOM, release notes, and provenance/attestation when the host platform supports it |
 
 ### Workflow Permissions
@@ -808,15 +808,15 @@ Renovate covers `github-actions` SHA updates automatically via `pinDigests: true
 
 - The default branch (`main`) is the ONLY long-lived branch and everything lives on it. Branches are local and temporary: created locally, merged into `main`, deleted, and never pushed to the remote
 - The default branch MUST be protected against force-push and deletion
-- Changes reach it through `gitcommit` pushes; the build, test and security checks run on every push, and a red run is fixed at once
+- Changes reach it through `gitcommit` pushes; code-changing pushes run the build, test and security checks, while markdown-only/documentation-only pushes are filtered from branch workflows; a red run is fixed at once
 - Bot branches (dependabot, renovate) are the only other remote branches, and they are merged or closed, never left open
 - Pull requests come only from forks (external contributors, whose branch lives in the fork) and from those bot branches; maintainers and AI push to `main` and open no pull request
 
 ### Post-Push CI Verification
 
-`act --list` and a local `cargo test` pass only prove the workflow's syntax/job graph is valid and the code works in the local environment — they are not the real CI build. Every push to `main` triggers a real CI run on the provider's infrastructure with real secrets, real matrix jobs, and the real `casjaysdev/rust:latest` toolchain image; any of those can fail even when every local check passed. Treating "local checks passed" as equivalent to "the build is green" is itself a bug.
+`act --list` and a local `cargo test` pass only prove the workflow's syntax/job graph is valid and the code works in the local environment — they are not the real CI build. Every code-changing push to `main` triggers a real CI run on the provider's infrastructure with real secrets, real matrix jobs, and the real `casjaysdev/rust:latest` toolchain image; any of those can fail even when every local check passed. Treating "local checks passed" as equivalent to "the build is green" is itself a bug.
 
-After every push, check the triggered run's status:
+After every eligible code-changing push, check the triggered run's status; documentation-only pushes start no branch workflow:
 - **GitHub**: `gh run list --branch {branch} --commit {sha} --limit 1` then `gh run watch {run-id}` (or `gh run view {run-id} --json status,conclusion`)
 - **GitLab**: `curl -qsSf -H "PRIVATE-TOKEN: $GITLAB_TOKEN" ".../repository/commits/{sha}/statuses"`
 - **Gitea / Forgejo**: `curl -qsSf -H "Authorization: token $TOKEN" ".../commits/{sha}/status"`
@@ -843,8 +843,8 @@ Every project ships workflow files for all five CI/CD providers. Same gates, dif
 | Jenkins | `Jenkinsfile` | Declarative Pipeline |
 
 **`security` job conditionality (applies to all providers):**
-- Secret scan (truffleHog) — always runs: a range scan of the pushed commits (or the PR range) on branch pushes and pull requests, and the full git history on new-branch, scheduled and manual runs (see the CI/CD secret-scan contract)
-- Workflow policy (SHA/digest pinning check) — always runs
+- Secret scan (truffleHog) — runs on branch pushes and pull requests that are not filtered as markdown-only/documentation-only, scanning the pushed commits or PR range; new-branch, scheduled and manual runs scan full history (see the CI/CD secret-scan contract)
+- Workflow policy (SHA/digest pinning check) — runs on eligible code-changing push/PR events and weekly scheduled scans; markdown-only/documentation-only branch events start no workflow
 - `vuln-scan` (cargo audit / cargo deny) — conditional on `Cargo.lock` present
 - `image-scan` (Trivy) — conditional on Dockerfile present; builds its own image first (host-runner job, no `needs`)
 
@@ -922,6 +922,7 @@ The `release` job already has `contents: write` to push assets — this covers t
 ### Release Integrity
 
 - Tagged releases MUST publish a machine-readable checksum file for all release artifacts (SHA-256)
+- The `sha256.txt` and `sha512.txt` manifests cover every other published asset, including binaries, packages, version metadata, source archives and SBOMs; neither checksum manifest is included in either list. Generate both manifests from the same pre-captured asset list after all other assets are staged.
 - Tagged releases MUST publish release notes that describe the actual change set and call out breaking changes explicitly
 - Public releases MUST include a release-level SBOM (`CycloneDX` or `SPDX JSON`)
 - Where the platform supports it, releases MUST include build provenance / artifact attestation
@@ -954,7 +955,7 @@ The `release` job already has `contents: write` to push assets — this covers t
 --service {start,restart,stop,reload,--install,--uninstall,--disable,--help}
 --daemon                     # Daemonize (detach from terminal)
 --maintenance {backup,restore,update,mode,setup,pgp,security,secret,token,data,compliance,scheduler,email,tor,--help} [optional-file-or-setting-or-action]
---update [check|yes|branch {stable|beta|devel}]
+--update [check|yes|branch {stable|beta|devel}]  # branch selection is server-mode only; clients follow the connected server
 ```
 
 **Short Flag Rule:** Only `-h` (help) and `-v` (version) may have short flags. All other flags use long form only.
@@ -984,8 +985,8 @@ docker/docker-compose.yml   # Production docker-compose
 docker/rootfs/              # BUILD-TIME container filesystem overlay (entrypoint.sh, service configs)
 docker/rootfs-aio/          # BUILD-TIME overlay of the all-in-one image only (PART 27)
 volumes/                    # RUNTIME volume data if created locally (gitignored)
-binaries/                   # Build output (gitignored)
-releases/                   # Release artifacts (gitignored)
+$PROJECT_TMP_DIR/rust/bin/     # Local build output (outside checkout)
+$PROJECT_TMP_DIR/rust/release/ # Local release output (outside checkout)
 ```
 
 **Notes:**
@@ -1235,9 +1236,9 @@ Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable
 | `config/` in root | Config is embedded, runtime-generated in OS dirs |
 | `data/` in root | Data goes to OS data directory at runtime |
 | `logs/` in root | Logs go to OS log directory at runtime |
-| `tmp/`, `temp/` in root | Use `/tmp/{project_org}/{internal_name}-XXXXXX/` |
+| `tmp/`, `temp/` in root | Use `$PROJECT_TMP_DIR/runs/{run-id}/` under `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/` |
 | `test-data/` in root | Test data goes to temp directories |
-| `build/`, `dist/`, `out/` | Use `binaries/` (gitignored) |
+| `build/`, `dist/`, `out/` | Use `$PROJECT_TMP_DIR/{language}/build/` or the language output path; never create generated output in the checkout |
 | `vendor/` | Use Cargo, not vendoring |
 | `node_modules/` | This is a Rust project |
 | `lib/`, `libs/` | Use proper Rust module structure |
@@ -2042,8 +2043,8 @@ Instructions for how this agent should behave...
 | `.aider/` | Auto | Aider AI config (regenerated) | **Yes** |
 | `.ai/` | Auto | Generic AI config (regenerated) | **Yes** |
 | `.windsurf/` | Auto | Windsurf AI config — `rules/` committed; personal settings gitignored | Partial (see AI-Specific Files table) |
-| `binaries/` | Auto | Build output | **Yes** |
-| `releases/` | Auto | Release artifacts | **Yes** |
+| `$PROJECT_TMP_DIR/rust/bin/` | Runtime temp | Local build output | N/A — outside checkout |
+| `$PROJECT_TMP_DIR/{language}/release/` | Runtime temp | Local release artifacts | N/A — outside checkout |
 | `volumes/` | Auto | Runtime volume data (if created locally) | **Yes** |
 
 **RULE: If a directory doesn't appear in this list, it MUST NOT exist - ask before creating.**
@@ -2819,7 +2820,7 @@ Before I proceed, can you confirm [specific question]?
 
 **Problem:** images larger than ~1000×1000 push enough tokens into context to cause errors, slow inference, or crash a turn outright.
 
-**Rule:** before reading any image file, check its dimensions. If either dimension exceeds 1000 px, produce a downscaled copy in `${TMPDIR:-/tmp}` and read THAT copy. The original is never modified.
+**Rule:** before reading any image file, check its dimensions. If either dimension exceeds 1000 px, produce a downscaled copy in `${TMPDIR:-$HOME/.local/tmp}` and read THAT copy. The original is never modified.
 
 **Detection (no guessing — use a command):**
 
@@ -2853,7 +2854,7 @@ read -r w h <<< "$dims"
 # resize_for_context <input-image> → echoes path to a ≤1000×1000 copy (or original if already small)
 resize_for_context() {
   local img="$1"
-  local out="${TMPDIR:-/tmp}/$(basename "$img" | sed 's/\.[^.]*$//').ctx.png"
+  local out="${TMPDIR:-$HOME/.local/tmp}/$(basename "$img" | sed 's/\.[^.]*$//').ctx.png"
 
   # Read dimensions (try identify → magick → gm → vipsheader → sips → ffprobe → file)
   local w h
@@ -2901,7 +2902,7 @@ resize_for_context() {
 - Always check dimensions BEFORE reading. Reading first to "see what's in it" is the failure mode this rule prevents.
 - Never assume an image is small because of its filename or extension. Run the dimension check.
 - If no resizer is installed, do NOT silently fall back to reading the original — STOP and tell the user which tool to install (the error message above lists the options).
-- The resized copy goes in `${TMPDIR:-/tmp}` and is the file actually read into context. The original is read-only.
+- The resized copy goes in `${TMPDIR:-$HOME/.local/tmp}` and is the file actually read into context. The original is read-only.
 - 1000×1000 is the ceiling, not a target. If the resizer keeps aspect ratio (all six above do), the long edge is exactly 1000 and the short edge is smaller — that is correct.
 - Multi-page formats (PDF, GIF, multi-frame TIFF) — apply the same rule per page/frame, or extract a single page first (`pdftoppm`, `magick "$pdf[0]"`, etc.).
 - This rule applies to images the AI itself opens for analysis. Images served by the application at runtime are governed by PART 16 (Web Frontend) instead.
@@ -2962,7 +2963,7 @@ fi
 **Migration procedure (NEVER overwrite without confirmation):**
 
 1. **Detect** — run the check above. If all three sections exist exactly once, no migration needed; proceed.
-2. **Backup** — copy the existing file into the project's temp directory, never into the repository (the root files are exhaustive): `mkdir -p "${TMPDIR:-/tmp}/{project_org}" && BAK=$(mktemp -d "${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX") && cp IDEA.md "$BAK/IDEA.md.preMigration.bak"`. Tell the user the backup path. The previous version is also in git history.
+2. **Backup** — copy the existing file into the project's temp directory, never into the repository (the root files are exhaustive): `mkdir -p "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs" && BAK=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX") && cp IDEA.md "$BAK/IDEA.md.preMigration.bak"`. Tell the user the backup path. The previous version is also in git history.
 3. **Read the whole file** before proposing anything. Do NOT skim.
 4. **Map old content to the new sections:**
 
@@ -3801,7 +3802,7 @@ When the specification is unclear:
 | **Makefile structure** | Targets, variables, Docker commands |
 | **Makefile targets** | `build`, `test`, `release`, `docker`, `clean`, `help` |
 | **CI/CD workflows** | GitHub/Gitea/Jenkins pipeline structure |
-| **Directory layout** | `src/`, `docker/`, `binaries/`, etc. |
+| **Directory layout** | `src/`, `docker/`, and committed project files; no generated output directories |
 | **Config file format** | YAML structure, standard keys |
 | **Health endpoints** | `/server/healthz`, `/api/{api_version}/server/healthz` format |
 | **API response format** | JSON structure, error format, pagination |
@@ -4634,12 +4635,12 @@ When working on this project, the following roles are assumed based on the task:
 
 ```bash
 # CORRECT - Use Makefile targets
-# Debug binaries (symbols kept) to binaries/
+# Debug binaries (symbols kept) to $PROJECT_TMP_DIR/rust/bin/
 make build
-# Output: binaries/{project_name}, binaries/{project_name}-cli (debug)
-# Production binaries (stripped) to releases/
+# Output: $PROJECT_TMP_DIR/rust/bin/{project_name}, $PROJECT_TMP_DIR/rust/bin/{project_name}-cli (debug)
+# Production binaries (stripped) to $PROJECT_TMP_DIR/rust/release/
 make release
-# Output: releases/{project_name}-{os}-{arch}, checksums and the source archive
+# Output: $PROJECT_TMP_DIR/rust/release/{project_name}-{os}-{arch}, checksums and the source archive
 # Run unit tests
 make test
 
@@ -5640,11 +5641,11 @@ curl -q -LSsf -H "Authorization: Bearer TOKEN" {official_site}/api/{api_version}
 git clone {PLATFORM_REPO_URL}
 cd {project_name}
 
-# Debug binaries (symbols kept) to binaries/
+# Debug binaries (symbols kept) to $PROJECT_TMP_DIR/rust/bin/
 make build
-# Output: binaries/{project_name}, binaries/{project_name}-cli (debug)
+# Output: $PROJECT_TMP_DIR/rust/bin/{project_name}, $PROJECT_TMP_DIR/rust/bin/{project_name}-cli (debug)
 
-# Full build (all platforms, outputs to binaries/)
+# Full build (all platforms, outputs to $PROJECT_TMP_DIR/rust/bin/)
 make build
 
 # Test
@@ -5656,7 +5657,7 @@ make test
 ```
 src/           # Source code
 tests/         # Test files
-binaries/      # Built binaries (gitignored)
+$PROJECT_TMP_DIR/rust/bin/  # Local build output (outside checkout)
 ```
 
 ## Disclaimer
@@ -5965,9 +5966,9 @@ This software includes the following third-party libraries:
 | **ISC** | YES | Similar to MIT |
 | **MPL 2.0** | YES | Mozilla libraries |
 | **Public Domain/Unlicense** | Optional (recommended) | CC0, WTFPL |
-| **GPL/AGPL/LGPL** | AVOID | Copyleft licenses - do not use |
+| **GPL / AGPL / LGPL** | Attribution and notices may be required, but they do not grant permission or satisfy other license conditions |
 
-**NEVER use GPL/AGPL/LGPL licensed dependencies** - they require derivative works to be open-sourced under the same license.
+**For code dependencies,** GPL-family licenses can impose source and licensing obligations when code is copied, linked, or combined; review the exact license and integration before use. Separate documentation, data, and other independent works may retain their own licenses when redistribution is permitted and every condition is met. See the License Compatibility Matrix below. Attribution alone is not permission.
 
 ### How to Identify Dependencies
 
@@ -6227,7 +6228,7 @@ panic = "unwind"
 |---------|----------------|------------------|
 | No LICENSE.md file | Legally ambiguous | Always include LICENSE.md |
 | Missing embedded licenses | License violation | Include ALL dependency licenses |
-| Using GPL dependencies | Forces project to be GPL | Use MIT/Apache/BSD alternatives |
+| Using copyleft code without compatibility review | May impose source, licensing, or relinking obligations | Review the exact license, version, integration, and distribution; document any approved exception |
 | Outdated license attributions | Inaccurate legal compliance | Update when dependencies change |
 | Only listing library names | Incomplete attribution | Include license type + copyright per dependency (Compact Format table); full text only where required (e.g. Apache 2.0 NOTICE) |
 | Mixing incompatible licenses | Legal conflicts | Verify compatibility |
@@ -6239,8 +6240,8 @@ panic = "unwind"
 
 | Required | Rule |
 |----------|------|
-| **Source** | The exact origin: URL or publisher, version, and retrieval date |
-| **Terms** | The license or terms of use. They MUST allow redistribution inside a project released under the project's license, checked against the License Compatibility Matrix below |
+| **Source and item-level license** | Record origin, author or publisher, version, license identifier and text/reference, retrieval date, and modifications for each independently licensed item (including each page in a multi-source corpus) |
+| **Terms** | Verify the license permits this exact copying, modification, packaging, and redistribution. Independent content may keep its own license when distributed separately; attribution alone does not grant permission |
 | **Attribution** | The notice the terms require (author, license, link, changes made) |
 | **Record** | In the project's third-party notices (`LICENSE.md`, "Third-Party Licenses") and on the attribution surface (`/server/about`, or the README when the project has no web page) |
 | **Per-record provenance** | When records come from several sources, every record or file carries a `source` key that names its entry in the third-party notices |
@@ -6251,12 +6252,16 @@ panic = "unwind"
 
 ## License Compatibility Matrix
 
-| Project License | Can Use Dependencies Licensed As |
-|----------------|----------------------------------|
-| **MIT** | MIT, Apache 2.0, BSD, ISC, MPL 2.0 (as an unmodified dependency: its file-level copyleft covers only its own files; a modified MPL file is published under MPL, and attribution is required as above), Public Domain |
-| **MIT** | **CANNOT use:** GPL, AGPL, LGPL |
+This is guidance, not a blanket license determination. Evaluate the exact work and how it is used: code copied into or linked with the application can create a combined work; a collection of independent manuals, data, or assets can retain separate licenses when the terms permit that distribution and the works remain independent. Preserve each work's required notices and conditions. Attribution alone never grants permission.
 
-**When in doubt:** Choose MIT/Apache 2.0/BSD licensed alternatives.
+| Use | Rule |
+|-----|------|
+| MIT project code + code dependencies | Follow the default allow/deny policy; copyleft integration requires license-specific review and a documented exception |
+| MIT project + separate bundled work | May coexist only when redistribution is permitted, each work remains identifiable under its own license, and all conditions are met; do not relicense it as MIT |
+
+**Code dependency exception:** A code dependency blocked by the default scanner may be used only after `IDEA.md` records its exact module, version, license, integration method, rationale, and obligations; the release materials accurately state the resulting licenses; and the scanner is updated with a scoped exception. Update `distribution_license` only if the application distribution license changes. LGPL may permit an independently licensed application when its applicable relinking, replacement, source, and notice conditions are met. A GPL/AGPL combined work may carry broader copyleft obligations. An unknown license is never an exception: identify its terms or obtain written permission first.
+
+**When in doubt:** Identify the exact license and integration terms before copying, linking, modifying, or distributing the work.
 
 ## Resources
 
@@ -6268,7 +6273,7 @@ panic = "unwind"
 
 ---
 
-**License Rules:** LICENSE.md required in root. Embed third-party licenses. No GPL/AGPL/LGPL. Update when deps change. Automate checking in CI/CD.
+**License Rules:** `LICENSE.md` is required in the root and must preserve every required third-party notice and license. Attribution does not replace permission or other license conditions. Apply the code-dependency policy to linked or copied code; review independent bundled content under its own license and record its provenance. Update records when dependencies or content change; automate checks where practical.
 
 ---
 
@@ -6531,8 +6536,7 @@ PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)/[^/]+
 │   ├── config/             # Config volumes per service
 │   ├── data/               # Data volumes per service
 │   └── db/                 # Database volumes per type
-├── binaries/               # Built binaries (gitignored) - ALL binaries here
-├── releases/               # Release binaries (gitignored)
+# Local binaries and releases: $PROJECT_TMP_DIR/rust/{bin,release}/ (outside checkout)
 ├── README.md               # Production first, dev last
 ├── LICENSE.md              # MIT + embedded licenses
 ├── AI.md                   # Project specification
@@ -6550,8 +6554,8 @@ PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)/[^/]+
 ```
 
 **Gitignored directories:**
-- `binaries/` - All build output (local + all platforms)
-- `releases/` - Release output
+- Local build output: `$PROJECT_TMP_DIR/rust/bin/` (outside the checkout)
+- Local release output: `$PROJECT_TMP_DIR/rust/release/` (outside checkout)
 - `volumes/` - Runtime volume data (if created locally)
 
 **Note:** `docker/rootfs/` (build-time container overlay) is COMMITTED, never gitignored.
@@ -6752,7 +6756,7 @@ Makefile
 | **Git** | `.git/`, `.gitignore`, `.gitattributes` | Not needed, adds size |
 | **CI/CD** | `.github/`, `.gitea/`, `.forgejo/`, `.gitlab-ci.yml`, `Jenkinsfile` | CI files not needed in container |
 | **Runtime** | `volumes/` | Runtime volumes, not build-time |
-| **Build output** | `binaries/`, `releases/`, `target/` | Container builds from source |
+| **Build output** | `$PROJECT_TMP_DIR/rust/bin,release,target` | Container builds from source; no output in checkout |
 | **Tests** | `tests/` | Test scripts not needed in production |
 | **Docs** | `docs/`, `*.md`, then re-include `!README.md` | Documentation is not needed in the container, but the root README stays: builds and embedded tests may read it |
 | **Build files** | `Makefile` | Build happens inside Docker, not needed |
@@ -6798,7 +6802,7 @@ Makefile
 | Path | Means | NOT |
 |------|-------|-----|
 | `docker/` | `{project_root}/docker/` | `{cwd}/docker/` |
-| `binaries/` | `{project_root}/binaries/` | `{cwd}/binaries/` |
+| `$PROJECT_TMP_DIR/rust/bin/` | Outside project checkout | Outside working directory |
 | `src/` | `{project_root}/src/` | `{cwd}/src/` |
 
 **Rules:**
@@ -8154,7 +8158,7 @@ Self-Healing Successful?                        │
     │        Resume Normal Operation
     │
     └─► NO: Continue in Maintenance Mode
-            Retry every 30 seconds (the configured `maintenance.self_healing.retry_interval`, 30 seconds by default, until max_attempts is reached; 0 = forever)
+            Retry every 30 seconds (the configured `server.maintenance.self_healing.retry_interval`, 30 seconds by default, until max_attempts is reached; 0 = forever)
             Show fix instructions in admin UI
 ```
 
@@ -8162,44 +8166,22 @@ Self-Healing Successful?                        │
 
 **The admin panel remains accessible and provides guidance for fixing issues.** While `users.db` is available, the dashboard requires the normal admin session. While `users.db` itself is the failed component the session cannot be verified, so the dashboard becomes a narrowly scoped read-only exception: it is served without a session and shows only the diagnostics of the health `maintenance` object (`reason`, `message`, `since`, self-healing state and attempts) and the fix guidance text, with no configuration values, secrets, logs or mutating actions; recovery then uses the CLI (`{project_name} --maintenance ...`) or self-healing.
 
-#### Maintenance Dashboard (`/server/{admin_path}`)
+#### Maintenance Dashboard
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
-│  ⚠️  MAINTENANCE MODE                                        │
+│  MAINTENANCE MODE                                            │
 │                                                             │
-│  The application is running in read-only maintenance mode   │
-│  due to a critical error. Self-healing is in progress.      │
+│  The service is in read-only maintenance mode.              │
+│  Reason: database_connection                                │
+│  Message: Database connection is unavailable.               │
+│  Since: 2026-01-01T12:00:00Z                                │
+│  Recovery: retrying (attempt 15)                            │
 │                                                             │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  Error: Database Connection Failed                          │
-│  ─────────────────────────────────────────                  │
-│  Host: db.example.com:5432                                  │
-│  Error: connection refused                                  │
-│  Last successful connection: 5 minutes ago                  │
-│                                                             │
-│  Self-Healing Status: Retrying... (attempt 15)              │
-│                                                             │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  Suggested Actions:                                         │
-│                                                             │
-│  1. Check if database server is running                     │
-│     └─ ssh db.example.com "systemctl status postgresql"     │
-│                                                             │
-│  2. Verify network connectivity                             │
-│     └─ ping db.example.com                                  │
-│     └─ telnet db.example.com 5432                           │
-│                                                             │
-│  3. Check database credentials                              │
-│     └─ Verify password in server.yml or environment         │
-│                                                             │
-│  4. Check database logs                                     │
-│     └─ ssh db.example.com "tail /var/log/postgresql/*.log"  │
-│                                                             │
-│  [Test Connection]  [View Full Diagnostics]                 │
-│                                                             │
+│  Follow the operator guidance below or use the local CLI.   │
+│  No configuration values, host paths, secrets, logs,        │
+│  diagnostics beyond the health maintenance object, or       │
+│  mutating controls are shown on this page.                  │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -8481,6 +8463,7 @@ There is no `_cache` block: the area files in `yaml.d/` are the last synced copy
 | `users` / `usr_users` | Regular user accounts |
 | `tokens` / `usr_tokens` | Unified API tokens: admin, user, org and agent (PART 11) |
 | `password_resets` / `usr_password_resets` | Password reset tokens |
+| `password_history` / `usr_password_history` | Recent password hashes, isolated by `account_kind` and `account_id` |
 | `email_verifications` / `usr_email_verifications` | Email verification tokens |
 | `totp_secrets` / `usr_totp_secrets` | TOTP 2FA secrets |
 | `passkeys` / `usr_passkeys` | WebAuthn/FIDO2 credentials |
@@ -8533,7 +8516,7 @@ This applies to:
 - Case-insensitive: `YES`, `yes`, `Yes` all → `true`
 - Internally convert all to `true` or `false`
 - Empty string or unset → use default value
-- Invalid value → depends on the input class. CONFIGURATION input (config files, environment variables, flags that configure the server) never errors: `ParseBoolOrDefault` warns once and uses the default, so startup never stops (PART 5 "Invalid → default"). REQUEST input (API query parameters, form fields, JSON body fields) is an error: `ParseBool` returns it and the handler answers a validation error (`400`), never a silent default
+- Invalid value → depends on the input class. CONFIGURATION input (config files, environment variables, flags that configure the server) never errors: `ParseBoolOrDefault` warns once and uses the default, so startup never stops (PART 5 "Invalid → default"). REQUEST input (API query parameters, form fields, JSON body fields) is an error: `ParseBool` returns it and the handler answers a validation error (`400`), never a silent default, except `POST /server/preferences` and `POST /server/preferences/sync`: their web forms drop invalid boolean fields and return `303` by the explicit preferences contract; their JSON API counterparts remain strict and return `400`
 
 **Rust Implementation (`src/config/bool.rs`):**
 
@@ -8681,7 +8664,7 @@ impl CreateResourceRequest {
 | Variable | Description |
 |----------|-------------|
 | `NO_COLOR` | Disable ANSI color output when set and non-empty (see PART 8) |
-| `TERM` | Terminal type; `TERM=dumb` disables ALL ANSI escapes and forces CLI mode (see PART 7); only an explicit `--color=yes` re-enables color sequences |
+| `TERM` | Terminal type; `TERM=dumb` disables ALL ANSI escapes and forces CLI mode (see PART 7); only explicit CLI `--color=yes` re-enables color sequences (config `output.color: yes` does not override `TERM=dumb`); only an explicit `--color=yes` re-enables color sequences |
 | `DOMAIN` | FQDN override (used when no reverse-proxy headers are present; see `{fqdn}` resolution chain below) |
 | `MODE` | `production` (default; shortcut `prod`) · `development` (shortcuts `dev`, `devel`) · `debug` (explicit opt-in only) |
 | `DEBUG` | Truthy value turns the debug flag on (`--debug` wins; precedence and the `/debug/*` endpoints are defined in PART 6 → Debug Flag). Independent of `MODE`: `MODE=debug` only defaults the flag on |
@@ -8851,7 +8834,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | `server.security.installation_secret`, `.installation_secret_previous`, `.installation_secret_previous_expires`, `.encryption_key_previous`, `.encryption_key_previous_expires` | imported into the database `app_secrets` row of the same name when that row is missing (the legacy `..._previous_expires` keys become the canonical `{name}_previous_until` rows), then removed from the file (PART 11 → "Rotation contract") |
 | Settings that no longer exist | removed: `web.llms.enabled`, `server.privacy.content.*`, `server.mcp`, `server.rate_limit.enabled`, `server.rate_limit.requests`, `server.rate_limit.window`, `server.scheduler.enabled`, `server.maintenance_mode`, `server.i18n.auto_detect`, `.rtl_languages`, `.show_selector`, `.translations_dir`, `server.geoip.dir`, `.databases`, `.country_mode`, `server.database.sqlite`, `server.metrics.endpoint`, `server.notifications.email_enabled`, `.webhook_enabled`, `server.secret_key`, `web.permissions_policy`, `web.honor_dnt`, `web.robots.ai_bots` |
 
-**Scheduler tasks.** A task under `server.scheduler.tasks` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default `1h`, the run limit that the lock lease is derived from) (backup retention is NOT a task key: it lives only in `server.backup.retention`, PART 22). Any other per-task key is removed by the migration, and a built-in task that still has its default values is not written at all.
+**Scheduler tasks.** A task under `server.scheduler.tasks` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default `1h`; the lock lease is twice the configured timeout with a 10-minute minimum) (backup retention is NOT a task key: it lives only in `server.backup.retention`, PART 22). Any other per-task key is removed by the migration, and a built-in task that still has its default values is not written at all.
 
 **Layout.** Sections and keys are written in the order this specification lists them, so a rewrite never reshuffles a file and diffs stay small.
 
@@ -11196,8 +11179,8 @@ The client binary applies the same pre-scan to its own command flags (PART 32). 
 | **Errors go to stderr** | `Error: ...`, `ERROR: ...`, `FAILED: ...`, `SKIP: ...` and `Warning: ...` are written to stderr, never stdout. A shell script writes them with `>&2` |
 | **Clean machine output** | With `--output json` (or any non-text format) stdout holds ONLY the document; errors stay on stderr, so `command \| jq` never reads a diagnostic |
 | **A non-zero exit has a reason** | Every non-zero exit is preceded by one line on stderr saying what failed (`Error: {what failed}` for the CLI, `{program}: {what failed}` for the server binary, `ERROR: {what failed}` for a script). User-facing binaries localize it (i18n); a script prints English |
-| **Help and usage** | `--help` and `--version` asked for explicitly: stdout, exit `0`. A usage error (bad flag, missing argument, unknown subcommand; where bare arguments are a search term, the first word is a subcommand only when it names one, otherwise all arguments are the term) prints the one-line problem and a usage hint to stderr and exits `2` |
-| **Color only on a terminal** | ANSI color and emoji are written to a stream only when that stream is a terminal and `NO_COLOR` is unset (see "NO_COLOR Support"); an explicit `output.emoji` governs emojis here too (`true` writes them even with `NO_COLOR`, `false` never) and `TERM=dumb` always wins; a pipe or a file always receives plain text |
+| **Help and usage** | `--help` and `--version` asked for explicitly: stdout, exit `0`. A usage error (bad flag, missing argument, or unknown child command after a recognized parent command) prints the one-line problem and a usage hint to stderr and exits `2`. In a CLI that supports bare search terms, a recognized command takes precedence; an unmatched first word is search input, and `-- <term>` explicitly searches for a term that matches a command name |
+| **Color and emoji output** | Automatic color and emoji output requires stdout to be a TTY. Explicit `--color=yes` or `output.color: yes` may emit color to redirected stdout; only the CLI flag overrides `TERM=dumb`. Explicit `output.emoji: true` may emit emojis to redirected stdout, but never overrides `TERM=dumb`. `NO_COLOR` disables automatic color/emojis; explicit color settings override it, as does explicit `output.emoji` for emojis. `--color=no` and `output.emoji: false` force them off |
 | **Logging is separate** | Log files, console log lines and their levels follow the logging PART; this section governs what a command prints as its own output. A fatal startup failure is printed to stderr before the process exits AND logged |
 | **`--status`** | Healthy: the result on stdout, exit `0`. Unhealthy: the reason on stderr, exit `1` |
 
@@ -11209,7 +11192,7 @@ One table for every binary and script of every project. Codes `65`-`78` are the 
 |------|------|---------|----------|
 | `0` | success | The command did what was asked, including `--help`, `--version`, "no update available", a healthy `--status`, and a graceful shutdown on `SIGTERM`, `SIGINT` or `SIGRTMIN+3` | |
 | `1` | general error | Any runtime failure not covered below: a failed check or test, an unhealthy `--status`, a recovered panic | |
-| `2` | usage | Bad flag, missing argument, unknown subcommand (the code Go's `flag`, Rust's `clap` and Python's `argparse` use on their own) | `--port abc`, unknown `--maintenance` verb |
+| `2` | usage | Bad flag, missing argument, or unknown child command after a recognized parent command (the code Go's `flag`, Rust's `clap` and Python's `argparse` use on their own) | `--port abc`, unknown `--maintenance` verb |
 | `65` | `EX_DATAERR` | Input data is malformed or fails validation | invalid JSON or YAML import, `VALIDATION_FAILED` |
 | `66` | `EX_NOINPUT` | A requested input or resource does not exist or cannot be read | CLI `get` of a missing id, a missing input file |
 | `69` | `EX_UNAVAILABLE` | A service or capability the command needs is unavailable | server unreachable, a port that cannot be bound, a required tool or hypervisor that is missing |
@@ -11232,9 +11215,9 @@ One table for every binary and script of every project. Codes `65`-`78` are the 
 
 **All binaries (server, client, agent) MUST respect the [NO_COLOR](https://no-color.org/) standard.**
 
-When the `NO_COLOR` environment variable is set and not empty (value doesn't matter), disable ANSI color codes and emojis in terminal output (an explicit `output.emoji` setting wins for emojis).
+When `NO_COLOR` is set and non-empty, automatic ANSI color and emoji output is disabled regardless of TTY. Explicit CLI `--color=yes` or `output.color: yes` overrides `NO_COLOR` for color, and explicit `output.emoji` overrides it for emojis; `TERM=dumb` still disables emojis and blocks configured color, while explicit CLI `--color=yes` is the sole TERM=dumb override.
 
-| Condition | Colors | Emojis |
+| Condition on an interactive stdout with automatic settings | Colors | Emojis |
 |-----------|--------|--------|
 | `NO_COLOR` unset | Enabled | Enabled |
 | `NO_COLOR=""` (empty) | Enabled | Enabled |
@@ -11246,10 +11229,11 @@ When the `NO_COLOR` environment variable is set and not empty (value doesn't mat
 | Priority | Source | Example |
 |----------|--------|---------|
 | 1 | CLI flag | `--color=yes`, `--color=no` (`--color=yes` also overrides `TERM=dumb`, for color sequences only; every other `TERM=dumb` restriction stays) |
-| 2 | Project environment variable (CLI binaries) | `{PROJECT_NAME}_OUTPUT_COLOR=no` (applied by the loader as the value of `output.color`, so `ColorEnabled` keeps its signature) |
-| 3 | Config file | `output.color: no` (the string enum `auto`, `yes` or `no`, default `auto`, the same values as `--color`; `ColorEnabled` receives `yes` as true, `no` as false and `auto` as nil) |
-| 4 | `NO_COLOR` env var | `NO_COLOR=1` (a standard, not a project variable: it ranks after the explicit project settings) |
-| 5 | Auto-detect | TTY check, `TERM` variable |
+| 2 | `TERM=dumb` guard | Disables configured color and all emojis; only the CLI `--color=yes` override is allowed |
+| 3 | Project environment variable (CLI binaries) | `{PROJECT_NAME}_OUTPUT_COLOR=no` (applied by the loader as the value of `output.color`, so `ColorEnabled` keeps its signature) |
+| 4 | Config file | `output.color: no` (the string enum `auto`, `yes` or `no`, default `auto`, the same values as `--color`; `ColorEnabled` receives `yes` as true, `no` as false and `auto` as nil) |
+| 5 | `NO_COLOR` env var | `NO_COLOR=1` (a standard, not a project variable: it ranks after explicit color settings) |
+| 6 | Auto-detect | stdout TTY check and terminal type |
 
 **Implementation (ALL binaries):**
 
@@ -11261,19 +11245,24 @@ pub fn color_enabled(force_color: Option<bool>) -> bool {
         return forced;
     }
 
-    // 2. Config file (if applicable)
+    // 2. TERM=dumb blocks configured color; only the explicit CLI flag above can override it
+    if std::env::var("TERM").as_deref() == Ok("dumb") {
+        return false;
+    }
+
+    // 3. Config file (if applicable)
     if let Some(cfg) = get_config() {
         if cfg.output.color_set {
             return cfg.output.color;
         }
     }
 
-    // 3. NO_COLOR env var (non-empty = disable)
+    // 4. NO_COLOR env var (non-empty = disable)
     if std::env::var("NO_COLOR").map(|v| !v.is_empty()).unwrap_or(false) {
         return false;
     }
 
-    // 4. Auto-detect: TTY + TERM support
+    // 5. Auto-detect: TTY + TERM support
     if !atty::is(atty::Stream::Stdout) {
         return false;
     }
@@ -11303,8 +11292,8 @@ pub fn emoji_enabled() -> bool {
         return false;
     }
 
-    // 4. Default: enabled
-    true
+    // 4. Automatic emoji output requires an interactive stdout
+    atty::is(atty::Stream::Stdout)
 }
 ```
 
@@ -11396,7 +11385,7 @@ NO_COLOR=1 {project_name} --status | grep -E '✅|❌|⚠️|🚀'
 --lang {code}
 --maintenance {backup,restore,update,mode,setup,pgp,security,secret,token,data,compliance,scheduler,email,tor,--help} [optional-file-or-setting-or-action]
 # Check/perform updates
---update [check|yes|branch {stable|beta|devel}|--help]
+--update [check|yes|branch {stable|beta|devel}|--help]  # branch selection is server-mode only; clients follow the connected server
 # Shell integration
 --shell {completions,init,--help} [SHELL]
 ```
@@ -11440,7 +11429,7 @@ Server Configuration:
 Service Management:
 --service CMD                          - Service management (run --service --help for details)
 --maintenance CMD                      - Maintenance operations (run --maintenance --help for details)
---update [CMD]                         - Check/perform updates (run --update --help for details)
+--update [CMD]                         - Check/perform updates; branch changes the server channel, while clients follow the connected server
 
 Run '{project_name} <flag> --help' (for example `--service --help`) for detailed help on any command flag.
 ```
@@ -11785,7 +11774,7 @@ PHASE 4: Handle update commands (NO startup)
 5. Handle --update subcommands → execute and EXIT:
    ├─ --update check        → check for updates, exit
    ├─ --update yes          → download/install update, exit
-   └─ --update branch <name> → switch branch, exit
+   └─ --update branch <name> → set server channel (server mode only), exit
 
 PHASE 5: Server startup (actual server start)
 ─────────────────────────────────────────────
@@ -11803,7 +11792,7 @@ PHASE 5: Server startup (actual server start)
    ├─ {backup_dir}  (see PART 8 get_backup_dir - /mnt/Backups/... if writable, else {data_dir}/backup/ in system mode)
    └─ Never resolve ~/$HOME again after step 8h — the service account's HOME is {data_dir}
 
-7b. IF ROOT AND {data_dir}/update/ holds a staged update: verify and apply it NOW, before any other root-phase work, then re-execute the new binary (see "Update Privileges")
+7b. IF ROOT: unless this process carries the matching internal update-attempt marker, first finalize or roll back `{current_binary}.update-pending.json`; then, if `{data_dir}/update/` holds a staged update, verify and apply it NOW before any other root-phase work, then re-execute the new binary (see "Update Privileges" and "Rollback After an Unhealthy Update")
 
 8. IF RUNNING AS ROOT - setup system resources BEFORE dropping privileges:
    a. Check/create system user:
@@ -12902,6 +12891,7 @@ All projects use SQLite with two database files:
 | `users.db` | `user_preferences` | User UI/notification/privacy preferences |
 | `users.db` | `tokens` | Unified API tokens (admin, user, org, agent — see PART 11) |
 | `users.db` | `password_resets` | Password reset tokens |
+| `users.db` | `password_history` | Admin and regular-user password history, isolated by account kind and id |
 | `users.db` | `orgs` | Organizations (multi-user projects) |
 | `users.db` | `org_members` | Organization membership and roles |
 | `users.db` | `org_preferences` | Organization-level preferences |
@@ -13259,7 +13249,7 @@ CREATE INDEX IF NOT EXISTS idx_learned_origins_observed ON learned_origins(obser
 -- ----------------------------------------------------------------------------
 -- SQLite names; in a remote database the same tables are srv_scheduler_tasks and srv_scheduler_history (PART 10 "Table names")
 CREATE TABLE IF NOT EXISTS scheduler_tasks (
-    -- Task name: "backup_daily", "backup_hourly", "geoip_update", "cleanup"
+    -- Scheduler row id: global tasks use the task name; local tasks use `<task_name>@<node_id>` (for example `backup_daily@node-1`)
     id          TEXT PRIMARY KEY,
     -- Human-readable: "Daily Backup", "Hourly Incremental"
     name        TEXT NOT NULL,
@@ -13581,6 +13571,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_org_preferences_org ON org_preferences(org
 -- ----------------------------------------------------------------------------
 
 -- ----------------------------------------------------------------------------
+-- Password History (separate namespace for admins and regular users)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS password_history (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_kind TEXT NOT NULL,
+    account_id   INTEGER NOT NULL,
+    hash         TEXT NOT NULL,
+    created_at   INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_password_history_owner ON password_history(account_kind, account_id, created_at DESC); -- account_kind is validated as `admin` or `user` by the store layer
+
 -- Password Reset Tokens
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS password_resets (
@@ -15929,7 +15931,7 @@ SQLite allows ONE writer at a time. Without the rules below, concurrent requests
 |------|--------|
 | Journal and sync | `journal_mode=WAL` and `synchronous=NORMAL`, set on open. The result of the `journal_mode` pragma is checked: anything other than `wal` (a network file system, a read-only volume) logs an ERROR naming the path and refuses to start |
 | Busy wait | `busy_timeout=10000` (10 s) on EVERY connection, set through `SqliteConnectOptions::busy_timeout`, so every pooled connection gets it |
-| Two handles | `write pool`: `max_connections(1)` and `min_connections(1)`, and every transaction starts with `BEGIN IMMEDIATE` (the write lock is taken up front and a busy wait is honored). `read pool`: `max_connections(pool.max_open)` with `query_only=1`. Only the store layer sees the handles; it exposes `write(f)` and `read()`, so a handler cannot pick the wrong one |
+| Two handles | `write pool`: `max_connections(1)` and `min_connections(1)`, and every transaction starts with `BEGIN IMMEDIATE` (the write lock is taken up front and a busy wait is honored). `read pool`: `max_connections(pool.max_open)` with `query_only=1`. Only the store layer sees the handles; it exposes `write(f)` and `read(f)` where the read callback receives a typed `ReadQuerier` with query methods but no raw pool or connection, so consumers cannot pick the wrong handle |
 | Writes only through `write` | Every INSERT, UPDATE, DELETE, DDL and every transaction that may write goes through `write`. A read-then-write flow runs entirely inside ONE `write` transaction; it never reads on `read pool` and then writes |
 | Short transactions | A write transaction holds no network call, email send, file I/O, sleep or user callback. Target under 100 ms; `write` has a 10 s context deadline. The two operations the specification requires to be ONE atomic transaction, owner privacy deletion and PGP key rotation re-encryption (PART 11), are explicit exceptions to this target and to the batch limit below: each runs as one transaction under a dedicated 5-minute deadline, bounded by the owner's own rows or the stored reports, and keeps its crash-recovery marker inside the same transaction |
 | Rows are closed first | Rows from a query are fully read and closed before a write in the same flow: collect the ids, close, then write. A cursor held open across a write is a defect |
@@ -16511,7 +16513,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 | Generated | First start, before the setup token is shown. Stored in `server.db` row `app_secrets.installation_secret`, base64-encoded. |
 | Scope | Cluster-wide. The first node generates it; subsequent nodes joining the cluster receive it via the secure cluster join protocol (PART 34 → "Join Cluster Flow (Technical)" — the join token is HMAC-derived and the `installation_secret` is delivered as part of the same handshake payload). It NEVER appears in plaintext in a request, response, log, or admin UI; its only transfer is inside the encrypted join payload described above. |
 | Used by | `{security_id}` HMAC (PART 11 → "Security Reports"); PGP private-key KDF (PART 11 → "GPG Keypair Management"); future derived material (cluster-internal request signing, cookie signing salts). |
-| Rotation | Manual via admin panel (`/server/{admin_path}/security/keypair` → "Rotate Installation Secret"). Sensitive-operation flow (PART 5 → "Sensitive Operations"): re-prompt admin password, log to `audit.log` as `security.installation_secret_rotated`. Rotation re-encrypts the PGP private key and switches every new HMAC to the new secret (security ids are stateless HMACs: nothing stored is re-keyed, and ids issued under the previous secret keep validating during the grace). The previous secret is kept for 7 days to validate any in-flight `{security_id}` URLs that referenced it. |
+| Rotation | Manual via admin panel (`/server/{admin_path}/security/keypair` → "Rotate Installation Secret"). Sensitive-operation flow (PART 5 → "Sensitive Operations"): re-prompt the admin password, require typed confirmation and a reason, log to `audit.log` as `security.installation_secret_rotated`. Rotation re-encrypts the PGP private key and switches every new HMAC to the new secret (security ids are stateless HMACs: nothing stored is re-keyed, and ids issued under the previous secret keep validating during the grace). The previous secret is kept for 7 days to validate any in-flight `{security_id}` URLs that referenced it. |
 | Backup | Always — see PART 22 → "Backup Contents". Required for any restore: without it, the PGP private key in the backup is undecryptable. |
 | Loss = catastrophic | Lost = cannot decrypt PGP private key (and therefore cannot decrypt in-flight encrypted security reports); cannot validate `{security_id}` URLs on existing security.txt copies until the file regenerates. Recovery requires admin to: regenerate keypair, regenerate `installation_secret`, accept that all in-flight encrypted reports are unreadable. |
 
@@ -16526,7 +16528,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 
 | Key | Length | Storage | Purpose | Rotation |
 |-----|--------|---------|---------|----------|
-| `server.security.encryption_key` | 32 bytes (AES-256-GCM) | `secrets.yml` (auto-generated on first run), alongside a companion `server.security.encryption_key_version` integer (starts at 1) | At-rest encryption for ALL sensitive server data: 2FA secrets, security report bodies (used as the AES fallback when no PGP keypair exists or when an admin has no personal pubkey, see PART 11 → "Security Reports"), and any future at-rest encrypted data. | Manual via admin panel (`/server/{admin_path}/security/encryption` → "Rotate Encryption Key"). Sensitive-operation flow (PART 5 → "Sensitive Operations"): re-prompt admin password, log to `audit.log` as `security.encryption_key_rotated`. 30-day grace for in-flight encrypted data. `encryption_key_version` is incremented on every rotation and distributed to cluster nodes via the same propagation mechanism as the key itself. |
+| `server.security.encryption_key` | 32 bytes (AES-256-GCM) | `secrets.yml` (auto-generated on first run), alongside a companion `server.security.encryption_key_version` integer (starts at 1) | At-rest encryption for ALL sensitive server data: 2FA secrets, security report bodies (used as the AES fallback when no PGP keypair exists or when an admin has no personal pubkey, see PART 11 → "Security Reports"), and any future at-rest encrypted data. | Manual via admin panel (`/server/{admin_path}/security/encryption` → "Rotate Encryption Key"). Sensitive-operation flow (PART 5 → "Sensitive Operations"): re-prompt the admin password, require typed confirmation and a reason, log to `audit.log` as `security.encryption_key_rotated`. 30-day grace for in-flight encrypted data. `encryption_key_version` is incremented on every rotation and distributed to cluster nodes via the same propagation mechanism as the key itself. |
 
 **Rotation contract (`installation_secret`, `encryption_key` and `cookie_signing_key`):**
 
@@ -17270,7 +17272,7 @@ pub fn extract_context_from_path(
 | `/server/auth/saml/{provider}/metadata` | GET | SP metadata XML (public/enabled by default so IdP admins can configure the relying party) |
 | `/server/auth/saml/{provider}/slo` | GET | SP-initiated Single Logout (redirect to IdP with LogoutRequest) |
 | `/server/auth/saml/{provider}/slo/callback` | GET/POST | Single Logout endpoint — handles IdP-initiated LogoutRequest and the LogoutResponse to an SP-initiated logout |
-| `/server/auth/external/username` | GET/POST | First-login username confirmation/selection step after successful OIDC/LDAP/SAML auth for new user/admin accounts |
+| `/server/auth/external/username` | GET/POST | Browser-only first-login username confirmation/selection step after successful OIDC/LDAP/SAML auth for new user/admin accounts; protected by the short-lived pre-auth session cookie and CSRF token, with username in the form body. No API mirror exists: native clients complete this browser step before exchanging their one-time login code |
 
 **Additional routes if multi-user (PART 34):**
 
@@ -17760,7 +17762,7 @@ The steps below run on the `confirm` call; the first call only returns the revie
 2. Allocates a `tracking_id` — `sec_` prefix + 16 random hex chars. Stored in the `security_reports` table (see "Security Report Storage & Operator Workflow").
 3. **Encryption at rest:** the report body is encrypted with the project's PGP key if one exists; otherwise AES-256-GCM with `server.security.encryption_key` (the spec's canonical at-rest AES key — see PART 11 → "Cryptographic Keys"). Plaintext is NEVER persisted to disk.
 4. **Maintainer notification:** PGP-encrypted email to every Server Admin who has registered a personal pubkey (admin profile setting); falls back to AES-encrypted attachment + warning if no admin has a pubkey.
-5. **Researcher acknowledgment:** email to the researcher's submitted address, containing only the `tracking_id` and the URL `/server/security/report/{tracking_id}` (with a status token only the researcher can use, valid once per day) — never any report content. If the researcher submitted a pubkey, the email is PGP-encrypted to it. If not, it is sent unencrypted: it carries no vulnerability details, and the status page it links to shows only the triage state. A pubkey is never required, and the project key is never used for this email (the researcher cannot decrypt it). Without working SMTP the acknowledgment is skipped and the `tracking_id` appears only in the form response.
+5. **Researcher acknowledgment:** email to the researcher's submitted address, containing only the `tracking_id` and the URL `/server/security/report/{tracking_id}` (with a status token only the researcher can use, valid once per day) — never any report content. If the researcher submitted a pubkey, the email is PGP-encrypted to it. If not, it is sent unencrypted: it carries no vulnerability details, and the status page it links to shows the triage state, maintainer comments marked visible to the researcher, and the expected disclosure date; it never exposes report content. A pubkey is never required, and the project key is never used for this email (the researcher cannot decrypt it). Without working SMTP the acknowledgment is skipped and the `tracking_id` appears only in the form response.
 6. **Response to the form POST:** canonical success body — `{"ok": true, "data": {"tracking_id": "sec_..."}}` — with a clear message rendered server-side: "We received your report. Your tracking ID is {tracking_id}." The sentence "A confirmation email is on its way" is added only when step 5 handed the acknowledgment to the mail transport; when step 5 was skipped or failed the message says nothing about email, so the response never promises a message that was not sent. The `tracking_id` in the response is the submitter's one guaranteed record.
 7. **Logging:** one entry to `security.log` as `security.report_received` — `tracking_id`, `notified` (`true` or `false`), severity, sanitized affected-component, NO researcher PII, NO vulnerability content. Maintainers see full content only via the encrypted email or the admin tracker (after auth).
 
@@ -17863,17 +17865,19 @@ All three coexist under the admin tree. The admin-panel UI groups them under a s
 
 **One project-level GPG keypair. Used to encrypt incoming security reports at rest, sign a rotated public key with the previous key (see Rotate below), and seed the `Encryption:` line in security.txt. It does NOT sign outbound notifications: an email carries no PGP signature, and a webhook is authenticated by its own HMAC ("Outbound webhook signing").**
 
+**Sensitive-action controls:** every export/import/delete attempt requires the authorization above, fresh authentication (admin password for an admin session, token re-prompt when authorized by `server.token`; root is not prompted), action-specific typed confirmation and a reason. Audit both accepted and rejected attempts with action, actor identifier, source IP (or `local` for CLI), reason and outcome; never record key material. Actor identity is the admin id for a web admin, the server-token principal (never the token value) for `server.token`, or the OS uid for root. Limit attempts to five per hour per actor; private-key export has the stricter limit of one per hour per actor. Both limits persist across restarts.
+
 | Action | Behavior |
 |--------|----------|
-| **Generate** | Generates an Ed25519 (signing) + Curve25519 (encryption) keypair. Identity is `{app_name} Security <{security_contact}>`. Expires 2 years from generation. Private key is encrypted with a key derived from `installation_secret` and stored in `{config_dir}/security/pgp.priv.asc.enc`. Public key stored at `{config_dir}/security/pgp.pub.asc` (also served at `/.well-known/pgp-key.asc`). |
+| **Generate** | Generates an Ed25519 (signing) + Curve25519 (encryption) keypair. Identity is `{app_name} Security <{security_contact}>`. Expires 2 years from generation. Private key is encrypted with a 32-byte key derived from `installation_secret` using Argon2id v1.3 (RFC 9106 profile: 64 MiB, 3 passes, 4 lanes, 16-byte random salt) and AES-256-GCM; the file stores a versioned KDF profile, salt, nonce and ciphertext so parameters can be upgraded. The salt is fresh per encryption and is not secret. Private key stored in `{config_dir}/security/pgp.priv.asc.enc`. Public key stored at `{config_dir}/security/pgp.pub.asc` (also served at `/.well-known/pgp-key.asc`). |
 | **Rotate** | Runs under the same lock the submission step uses, in this order: (1) generates the new keypair, signs the new pubkey with the old key and writes both new files as STAGED files (`pgp.pub.asc.new`, `pgp.priv.asc.enc.new`) beside the active ones, so every file write happens before any transaction; (2) in ONE database `Write` transaction with no file I/O inside it, re-encrypts every stored `body_enc` whose `body_alg` is `pgp` to the new key (decrypt with the old private key, encrypt to the new public key) and, in the same transaction, stores the new key's `fingerprint`, `created_at`, `expires_at` and `last_rotated_at`: that stored fingerprint is the commit marker, and it exists even when no report is PGP-encrypted; if any row fails, the transaction rolls back, the staged files are deleted and the old key stays active, so no retained report is ever left readable only by a discarded key; (3) after the commit, renames the staged files over the active ones (the old private key moves to the `.old` file below first), sets `last_rotated_at` and publishes the new key to configured keyservers. The commit is the single point of no return. Crash recovery runs at every start, before submissions are accepted: when staged files exist, the fingerprint of the staged public key is compared with the stored `fingerprint`. Equal: the commit happened, so step 3 is finished. Different: the transaction never committed, so the staged files are deleted. A mixed state cannot exist, because the rows and the marker change in the one transaction. After a successful rotation every stored body is readable with the current key for its whole retention period. The old private key is kept encrypted at `{config_dir}/security/pgp.priv.old.asc.enc` for 30 days, only for items already in transit (notifications sent to the old key, researchers who fetched the old public key); the daily `security_cleanup` task then deletes it. A second rotation inside those 30 days replaces the `.old` file with the key being retired (the earlier retired key is deleted at once) and the 30 days start again. |
 | **Publish to keyservers** | POST the public key to each entry in `web.security.keyservers`. Each entry is a keyserver host name and the host decides the submission form. `keys.openpgp.org` (VKS): `POST https://keys.openpgp.org/vks/v1/upload` with the JSON body `{"keytext": "<ASCII-armored public key>"}`; success is `200` with a JSON body holding `key_fpr` and `status`. Any other host, for example `keyserver.ubuntu.com` (HKP): `POST https://{host}/pks/add` with `Content-Type: application/x-www-form-urlencoded` and the field `keytext=<URL-encoded armored key>`; success is `200`. Triggered automatically on generate/rotate; manually via the "Republish" button. A network error, `5xx` or `429` is logged and retried with exponential backoff: 1 minute, doubling each time up to 6 hours, at most 8 attempts per keyserver and key, durable across restarts (the attempt count and the next time are kept in `keyservers.state`, and the scheduler task `keyserver_retry` submits again whenever a stored time has passed). Any other `4xx` is final: logged once and never retried. A keyserver that `keyservers.state` already lists for this fingerprint is skipped. |
 | **Export public key** | Download `pgp.pub.asc` directly from the admin panel. Or use the public URL `/.well-known/pgp-key.asc`. |
-| **Export private key** | **Full export, ASCII-armored, decrypted with the operator's confirmation password.** Triggers a sensitive-operation flow (PART 5 → "Sensitive Operations"): re-prompt admin password, log to `audit.log` as `security.private_key_exported`, return the file as a single download. **The download is rate-limited to 1 per hour per admin and the audit entry includes admin username, IP, and reason text the admin must type.** |
-| **Import private key** | Upload an existing `pgp.priv.asc` (e.g., restoring from backup, migrating from another instance). Same sensitive-operation gate. Validates the key's identity matches the project's expected identity (warns on mismatch — admin can override). |
-| **Delete** | Sensitive-operation flow with typed confirmation: the operator types the exact phrase `DELETE PGP KEY`. Deletes both keys, removes `Encryption:` line from security.txt. Stored and in-flight PGP-encrypted report bodies become un-decryptable (retention still purges them on schedule) — admin warned and must type confirmation. |
+| **Export private key** | **Full export, ASCII-armored, decrypted with the operator's confirmation password.** Triggers a sensitive-operation flow (PART 5 → "Sensitive Operations"): re-prompt the admin password, require typed `EXPORT PGP KEY` and a reason, log to `audit.log` as `security.private_key_exported`, return the file as a single download. **The download is rate-limited to 1 per hour per admin and the audit entry includes admin username, IP, and reason text the admin must type.** |
+| **Import private key** | Upload an existing `pgp.priv.asc` (e.g., restoring from backup, migrating from another instance). Requires authorization, re-entered admin password when authorized as admin, typed `IMPORT PGP KEY`, reason text and an audit event. Validates the key's identity matches the project's expected identity (warns on mismatch — admin can override) and encrypts it with the current versioned KDF profile. |
+| **Delete** | Requires authorization, re-entered admin password when authorized as admin, typed exact phrase `DELETE PGP KEY`, reason text and an audit event. Deletes both keys, removes `Encryption:` line from security.txt. Stored and in-flight PGP-encrypted report bodies become undecryptable (retention still purges them on schedule); warn before confirmation. |
 
-**Keypair properties stored in DB (the key files are on disk; in cluster mode the primary also keeps the encrypted private key and the public key in `app_secrets`, see Cluster Mode):**
+**Keypair metadata is stored in the database.** In Single Instance mode the private and public key material lives in `{config_dir}/security/`; in Cluster Mode the primary also stores the encrypted private key and public key bytes in `app_secrets` as the synchronization source, and every node writes its local key files from that synchronized material.
 
 | Field | Description |
 |-------|-------------|
@@ -19007,6 +19011,8 @@ server:
 
 ### IP Block Management
 
+**History retention:** configure `server.security.ip_blocks.history_retention_days` (default `90`, valid range `1`–`3650`) in `yaml.d/security.yml`. The daily `security_cleanup` task removes released or expired history older than this many days and never removes active or permanent blocks. The `DELETE /security/blocked-ips/expired` action immediately removes only blocks whose non-null `expires_at` is at or before the current UTC time.
+
 **Block Types:**
 
 | Type | Duration | Release | Description |
@@ -19119,7 +19125,7 @@ pub struct IpBlock {
 | `/api/{api_version}/server/{admin_path}/security/blocked-ips` | POST | Manually block IP/CIDR |
 | `/api/{api_version}/server/{admin_path}/security/blocked-ips/{ip}` | GET | Get block details (`{ip}` is an address, or a CIDR written with `_` in place of `/`, for example `192.0.2.0_24`; the POST body carries the plain CIDR) |
 | `/api/{api_version}/server/{admin_path}/security/blocked-ips/{ip}` | DELETE | Unblock IP |
-| `/api/{api_version}/server/{admin_path}/security/blocked-ips/expired` | DELETE | Purge expired blocks from log |
+| `/api/{api_version}/server/{admin_path}/security/blocked-ips/expired` | DELETE | Immediately purge only blocks with a non-null `expires_at` at or before the current UTC time; active and permanent blocks and manually released history are untouched. Returns the deleted count. |
 | `/api/{api_version}/server/{admin_path}/security/allowlist` | GET | List allowlisted IPs/CIDRs (see Allowlist section) |
 | `/api/{api_version}/server/{admin_path}/security/allowlist` | POST | Add IP/CIDR to allowlist |
 | `/api/{api_version}/server/{admin_path}/security/allowlist/{id}` | DELETE | Remove from allowlist |
@@ -19183,7 +19189,7 @@ server:
 
 **Password Policy Auto-Upgrade (Compliance):**
 
-**Password lifecycle.** `max_age_days` above 0: a password expires that many days after it was set (`password_changed_at`); at the next login after expiry the account is in a forced-change state (a new password must be set before any other action, with no grace period). A password set by an admin reset or an invite is temporary: it is forced-change at first login. `history_count` above 0: the last N Argon2id hashes are kept in `password_history(user_id, hash, created_at)` and pruned to N; a new password that verifies against any of them is rejected with `Password was used recently`.
+**Password lifecycle.** `max_age_days` above 0: a password expires that many days after it was set (`password_changed_at`); at the next login after expiry the account is in a forced-change state (a new password must be set before any other action, with no grace period). A password set by an admin reset or an invite is temporary: it is forced-change at first login. `history_count` above 0: the last N Argon2id hashes are kept in `password_history(account_kind, account_id, hash, created_at)` and pruned to N separately for each account kind (`admin` or `user`) and account id; a new password that verifies against any of them is rejected with `Password was used recently`.
 
 When compliance standards are enabled, password policy automatically upgrades:
 
@@ -19392,7 +19398,7 @@ pub fn is_allowlisted(req: &Request) -> bool {
 | Section | Description |
 |---------|-------------|
 | Active Blocks | Currently blocked IPs with expiry countdown |
-| Block History | Past blocks (configurable retention) |
+| Block History | Released and expired blocks retained for 90 days by default (`server.security.ip_blocks.history_retention_days`, range 1–3650); daily `security_cleanup` removes older history. Active and permanent blocks are never removed by retention. |
 | Allowlist | Trusted IPs that bypass blocking |
 | Add Block | Manually block IP/CIDR |
 | Bulk Actions | Unblock selected, export list |
@@ -19922,6 +19928,10 @@ server:
       # failed authentication (invalid, revoked or expired token), per IP; at the limit the IP is locked out until the window passes
       requests: 5
       window: 900
+    file_upload:
+      # per hour per IP (per authenticated principal and client IP)
+      requests: 10
+      window: 3600
     # per minute per IP (per token when authenticated) (absolute ceiling across all endpoint types)
     global_burst: 240
     # Auth endpoints — stricter limits, applied independently of the general limits above
@@ -19945,6 +19955,7 @@ server:
 | Read (GET, HEAD) | 120 req/min | 60s | Per IP (anonymous) or per token (authenticated), sliding window |
 | Write (POST, PUT, PATCH, DELETE) | 10 req/min | 60s | Per IP (anonymous) or per token (authenticated), sliding window |
 | Health / status | 120 req/min | 60s | `/server/healthz` (and the optional `/healthz` root alias) |
+| File upload | 10 req/hour | 3600s | Per authenticated principal and client IP; upload routes still require normal authentication |
 | Global burst | 240 req/min | 60s | Absolute ceiling across all endpoint types for ONE client identity: per IP (anonymous) or per token (authenticated), never server-wide |
 | Strict (token issue, reveal, rotate, primary revoke, restore) | 10 / 15 min | 900s | Per IP (anonymous restore) or per owner (authenticated issue, reveal, rotate and revoke). Every attempt, valid or not, consumes it |
 | Failed authentication | 5 failures / 15 min | 900s | Per IP, sliding window. At the limit every request from that IP, even one with a valid token, gets `429` until the sliding-window count falls below the limit; a success never resets the count |
@@ -20649,8 +20660,8 @@ server:
     # CONSENT BANNER
     # ============================================================
     consent:
-      # Show banner on ALL frontend pages until user acknowledges
-      # Fixed: the banner always appears while the cookie_consent cookie is absent; false is an invalid value and is reset to true
+      # Show on public frontend pages until user acknowledges; /server/preferences has its own consent controls
+      # The banner renders while cookie_consent is absent except on /server/preferences; false is invalid and resets to true
       show_until_acknowledged: true
 
       # Non-essential cookies and tracking are OPT-IN: nothing non-essential runs until the visitor accepts
@@ -20862,8 +20873,6 @@ pub struct ConsentConfig {
     pub message_if_sold: String,
     pub policy: PolicyLink,
     pub buttons: ConsentButtons,
-    /// top or bottom
-    pub position: String,
     /// Show "Manage Preferences" link for granular control
     pub show_preferences: bool,
     pub preferences_text: String,
@@ -21074,7 +21083,7 @@ The same consent categories are also editable inline on `/server/preferences` as
 
 | Section | Elements |
 |---------|----------|
-| **Consent Banner** | Message, policy link, button labels, position |
+| **Consent Banner** | Message, policy link and button labels (banner position is fixed at the viewport bottom) |
 | **Cookie Descriptions** | Text for each cookie category |
 | **Data Retention** | Retention period text, export/deletion toggles |
 | **Third-Party Services** | Add/remove services with name, purpose, policy URL |
@@ -21092,7 +21101,6 @@ pub fn get_consent_config(cfg: &PrivacyConfig) -> ConsentBannerConfig {
         policy_url: cfg.consent.policy.url.clone(),
         decline_text: cfg.consent.buttons.decline.clone(),
         accept_text: cfg.consent.buttons.accept.clone(),
-        position: cfg.consent.position.clone(),
         show_preferences: cfg.consent.show_preferences,
         preferences_text: cfg.consent.preferences_text.clone(),
     }
@@ -21161,7 +21169,7 @@ server:
     # IMPORTANT: Use valkey/redis for cluster or mixed mode deployments
     type: memory
 
-    # Connection: Use EITHER url OR host/port/password; setting both is a configuration error that stops startup
+    # Connection: Use url when it is set; ignore host/port/password and log a warning naming the ignored keys (never their values)
     # Format: redis://{user}:{password}@host:port/db or valkey://...
     url: ""
 
@@ -24739,7 +24747,7 @@ fn is_dev_tld(host: &str, project_name: &str) -> bool {
 
 | Terminal Size | Banner Style | Example |
 |---------------|--------------|---------|
-| **NO_COLOR / TERM=dumb** | The plain layout: no emojis, no ASCII art (an explicit `--color=yes` or `output.color: yes` restores ANSI color sequences only; the layout stays plain) | `AppName v1.0.0` |
+| **NO_COLOR / TERM=dumb** | With default emoji settings, use plain text: no emojis or ASCII art. Explicit `output.emoji: true` keeps the emoji layout under `NO_COLOR`; `TERM=dumb` always suppresses emojis. Explicit color may add ANSI sequences without changing layout | `AppName v1.0.0` |
 | **≥80 cols** | Full ASCII art + icons + URLs | Full branded banner |
 | **60-79 cols** | Icons + text only, no ASCII art | `🚀 AppName v1.0.0` |
 | **40-59 cols** | Minimal text, abbreviated | `AppName 1.0.0 :8080` |
@@ -24766,12 +24774,14 @@ pub struct ServerBannerInfo {
     pub smtp_address: String,
     // first-run setup token, shown ONCE; empty after the first run
     pub setup_token: String,
+    // first-run setup URL, empty after setup is complete
+    pub setup_url: String,
     pub force_color: Option<bool>,
     pub lang: String,
 }
 
-// The Full and Compact levels print, after the URL list and in this order, every non-empty field of startup_datetime, onion_address, i2p_address,
-// smtp_address and setup_token through print_server_banner_extras(info); the Plain, Minimal and Micro levels print no extras (only the lines their own renderers draw).
+// Full and Compact print the URL list, then non-empty startup_datetime, onion_address, i2p_address and smtp_address in that order.
+// Every size prints a generated setup_token once on its own line after the banner; Plain also prints startup_datetime and setup_url.
 pub fn print_server_startup_banner(info: &ServerBannerInfo) {
     let (app_name, version, app_mode, urls, force_color, _lang) = (info.app_name.as_str(), info.version.as_str(), info.app_mode.as_str(), info.urls.as_slice(), info.force_color, info.lang.as_str());
     let width = terminal_size().map(|(Width(w), _)| w as usize).unwrap_or(80);
@@ -24783,7 +24793,7 @@ pub fn print_server_startup_banner(info: &ServerBannerInfo) {
 
     // Plain mode: no emojis (NO_COLOR, TERM=dumb, or --color=no)
     if !use_emojis {
-        print_server_banner_plain(app_name, version, app_mode, urls);
+        print_server_banner_plain(info);
         return;
     }
 
@@ -24793,16 +24803,23 @@ pub fn print_server_startup_banner(info: &ServerBannerInfo) {
         w if w >= 40 => print_server_banner_minimal(app_name, version, urls),
         _ => print_server_banner_micro(app_name, urls),
     }
+    print_server_banner_setup_disclosure(info);
 }
 
-pub fn print_server_banner_plain(app_name: &str, version: &str, app_mode: &str, urls: &[String]) {
+pub fn print_server_banner_plain(info: &ServerBannerInfo) {
     // Plain text - no emojis, no ASCII art
-    println!("{} v{}", app_name, version);
-    println!("{}: {}", i18n::t("cli.running_in_mode_label"), app_mode);
-    for url in urls {
+    println!("{} v{}", info.app_name, info.version);
+    println!("{}: {}", i18n::t("cli.running_in_mode_label"), info.app_mode);
+    for url in &info.urls {
         println!("  {}", url);
     }
-    println!();
+    if !info.startup_datetime.is_empty() {
+        println!("{}: {}", i18n::t("cli.banner_started_label"), info.startup_datetime);
+    }
+    if !info.setup_url.is_empty() {
+        println!("Setup URL: {}", info.setup_url);
+    }
+    print_server_banner_setup_disclosure(info);
 }
 
 pub fn print_server_banner_full(info: &ServerBannerInfo, _use_colors: bool) {
@@ -24856,12 +24873,18 @@ pub fn print_server_banner_extras(info: &ServerBannerInfo) {
         ("cli.banner_onion_label", &info.onion_address),
         ("cli.banner_i2p_label", &info.i2p_address),
         ("cli.banner_smtp_label", &info.smtp_address),
-        ("cli.banner_setup_token_label", &info.setup_token),
     ];
     for (key, value) in extras {
         if !value.is_empty() {
             println!("  {}: {}", i18n::t(key), value);
         }
+    }
+}
+
+// print_server_banner_setup_disclosure emits a generated token once, unboxed and unwrapped, after the selected banner.
+pub fn print_server_banner_setup_disclosure(info: &ServerBannerInfo) {
+    if !info.setup_token.is_empty() {
+        println!("Setup Token: {}", info.setup_token);
     }
 }
 
@@ -25063,10 +25086,10 @@ format_url(host, 8443, true);
 ├───────────────────────────────────────────────────────────┤
 │  🔒 Running in mode: production                           │
 ├───────────────────────────────────────────────────────────┤
-│  🧅 Tor:   http://{onion_address}                         │
-├───────────────────────────────────────────────────────────┤
 │  📡 Listening on {proto}://{fqdn}                         │
 │  ✅ Server started on {startup_datetime}                  │
+├───────────────────────────────────────────────────────────┤
+│  🧅 Tor:   http://{onion_address}                         │
 ╰───────────────────────────────────────────────────────────╯
 ```
 
@@ -25077,13 +25100,12 @@ format_url(host, 8443, true);
 ├───────────────────────────────────────────────────────────┤
 │  🔒 Running in mode: {app_mode}                           │
 ├───────────────────────────────────────────────────────────┤
+│  📡 Listening on {proto}://{fqdn}                         │
+│  ✅ Server started on {startup_datetime}                  │
+├───────────────────────────────────────────────────────────┤
 │  🧅 Tor:   http://{onion_address}                         │
 │  🔗 I2P:   http://{i2p_address}                           │
 │  📧 SMTP:  {smtp_address}:{smtp_port}                     │
-├───────────────────────────────────────────────────────────┤
-│  📡 Listening on {proto}://{fqdn}                         │
-├───────────────────────────────────────────────────────────┤
-│  ✅ Server started on {startup_datetime}                  │
 ╰───────────────────────────────────────────────────────────╯
 ```
 
@@ -25164,16 +25186,9 @@ format_url(host, 8443, true);
 │  ✅ Server started on {startup_datetime}                  │
 ╰───────────────────────────────────────────────────────────╯
 
-┌───────────────────────────────────────────────────────────┐
-│  🔑 SETUP REQUIRED                                        │
-├───────────────────────────────────────────────────────────┤
-│  Setup Token: {setup_token}                               │
-│                                                           │
-│  Go to {proto}://{fqdn}/server/{admin_path}/setup  │
-│  and enter this token to complete setup.                  │
-│                                                           │
-│  This token will only be shown ONCE.                      │
-└───────────────────────────────────────────────────────────┘
+Setup Token: {setup_token}
+Setup URL: {proto}://{fqdn}/server/{admin_path}/setup
+(This token is shown once; enter it at the setup URL.)
 ```
 
 **Note:** Setup token is displayed ONCE on first run. After setup wizard is completed, this section never appears again.
@@ -25202,10 +25217,9 @@ format_url(host, 8443, true);
 📡 Listening: {proto}://{fqdn}:{port}
 ✅ Started: {startup_datetime}
 
-🔑 SETUP REQUIRED
-Token: {setup_token}
-Go to: {proto}://{fqdn}/server/{admin_path}/setup
-(Token shown ONCE)
+Setup Token: {setup_token}
+Setup URL: {proto}://{fqdn}/server/{admin_path}/setup
+(This token is shown once.)
 ```
 
 **40-59 cols (Minimal - abbreviated, no icons):**
@@ -25220,7 +25234,8 @@ Go to: {proto}://{fqdn}/server/{admin_path}/setup
 {PROJECT_NAME} {project_version}
 {app_mode}
 {fqdn}:{port}
-SETUP: {setup_token}
+Setup Token: {setup_token}
+Setup URL: {proto}://{fqdn}/server/{admin_path}/setup
 ```
 
 **<40 cols (Micro - single line):**
@@ -25248,11 +25263,8 @@ Mode: {app_mode}
 URL: {proto}://{fqdn}:{port}
 Listening: {proto}://{fqdn}:{port}
 Started: {startup_datetime}
-
-SETUP REQUIRED
-Token: {setup_token}
 Setup URL: {proto}://{fqdn}/server/{admin_path}/setup
-This token will only be shown ONCE.
+Setup Token: {setup_token}
 ```
 
 **--color flag overrides (applies to all sizes):**
@@ -26110,7 +26122,7 @@ footer p {
 | **States** | empty, loading, error, success flash, disabled, JavaScript off |
 | **Pass criteria** | No horizontal scroll; nothing clipped or overlapping; every target >= 44x44 px (below `md`; an `sm` control at `md` and up is at least 24x24 px); no empty or unlabeled control; no heading repeated; screenshot looks intentional at every viewport |
 
-Automated layout tests (headless browser at the viewports above) assert: `scrollWidth <= innerWidth`; no element's bounding box extends past the viewport (descendants clipped by an intentional horizontal scroll container such as `.table-wrapper` or a scrolling `.code-block` are excluded; the container itself and the document width are still checked); every `<select>` has options; every form control has a label; the open nav drawer covers the full viewport height and lists every nav link. The same run, on every registered page and error page, in dark and light, asserts: no overlap between text-bearing or interactive boxes outside the intended overlays; no zero gap between adjacent cards, sections or a button row and the next block; every custom control part (`.toggle-track`, tile, segmented option) has a non-zero rendered size and lies inside its container; no visible text matches the raw-key shape or a placeholder ("No raw keys or placeholders"); computed contrast of every text node against its effective background is at least 4.5:1 (3:1 for large text and UI parts), checked with the vendored axe-core script; every interactive element has a hit area of at least 44 x 44 px below `md` (24 x 24 px for an `sm` control at `md` and up); every component size (`sm`, `md`, `lg`, `xl`) of the gallery renders at its declared height; the browser console reports no error or warning; and the layout shift score stays below 0.1. These checks run in the same pure-Go chromedp harness as the browser E2E tests (PART 28, no Node toolchain): the test code lives in `tests/e2e/` behind the `e2e` build tag, the accessibility checks use a pinned `axe.min.js` vendored under `tests/e2e/vendor/` and injected with `chromedp.Evaluate`, and they run from `./tests/e2e.sh`, never from `make test`.
+Automated layout tests (headless browser at the viewports above) assert: `scrollWidth <= innerWidth`; no element's bounding box extends past the viewport (descendants clipped by an intentional horizontal scroll container such as `.table-wrapper` or a scrolling `.code-block` are excluded; the container itself and the document width are still checked); every `<select>` has options; every form control has a label; the open nav drawer covers the full viewport height and lists every nav link. The same run, on every registered page and error page, in dark and light, asserts: no overlap between text-bearing or interactive boxes outside the intended overlays; no zero gap between adjacent cards, sections or a button row and the next block; every custom control part (`.toggle-track`, tile, segmented option) has a non-zero rendered size and lies inside its container; no visible text matches the raw-key shape or a placeholder ("No raw keys or placeholders"); computed contrast of every text node against its effective background is at least 4.5:1 (3:1 for large text and UI parts), checked with the vendored axe-core script; every interactive element has a hit area of at least 44 x 44 px below `md` (24 x 24 px for an `sm` control at `md` and up); every component size (`sm`, `md`, `lg`, `xl`) of the gallery renders at its declared height; the browser console reports no error or warning; and the layout shift score stays below 0.1. These checks run in the same pure-Go chromedp harness as the browser E2E tests (PART 29, no Node toolchain): the test code lives in `tests/e2e/` behind the `e2e` build tag, the accessibility checks use a pinned `axe.min.js` vendored under `tests/e2e/vendor/` and injected with `chromedp.Evaluate`, and they run from `./tests/e2e.sh`, never from `make test`.
 
 ---
 
@@ -26550,8 +26562,7 @@ document.addEventListener('click', function(e) {
   background: var(--color-bg-card);
 }
 
-.section-card h2,
-.section-card h3 {
+.section-card-title {
   margin-top: 0;
   margin-bottom: 0.75rem;
   padding-bottom: 0.5rem;
@@ -26565,8 +26576,7 @@ document.addEventListener('click', function(e) {
     padding: 1rem;
   }
 
-  .section-card h2,
-  .section-card h3 {
+  .section-card-title {
     font-size: 1.25rem;
   }
 }
@@ -28581,7 +28591,7 @@ self.addEventListener('notificationclick', event => {
 | Keys | The VAPID key pair is generated at first start once push is enabled; the private key lives in `secrets.yml` (`server.push.vapid_private_key`), the public key is derived from it and served to the page. "Regenerate" in the admin panel replaces the pair and deletes every subscription, so users subscribe again |
 | Storage | Table `push_subscriptions` in `users.db`: `id`, `user_id`, `endpoint` (UNIQUE), `p256dh`, `auth`, `created_at`, `last_used_at` |
 | Availability | Conditional: the subscribe control, the service-worker push handler and these routes exist only when IDEA.md requires closed-app notifications; every other project has no browser push UI |
-| Routes | `POST /api/{api_version}/users/push/subscriptions` stores the browser's subscription for the signed-in user (an existing `endpoint` is updated, not duplicated); `DELETE /api/{api_version}/users/push/subscriptions` with `{ "endpoint": ... }` removes it. Both are session or Bearer authenticated like every `/users` route, and the browser page is the `push_enabled` toggle in the user's notification settings |
+| Routes | `POST /api/{api_version}/users/push/subscriptions` stores the browser's subscription for the signed-in user (an existing `endpoint` is updated, not duplicated); `DELETE /api/{api_version}/users/push/subscriptions` with `{ "endpoint": ... }` removes it. Both are session or Bearer authenticated like every `/users` route, and the notification settings page offers Subscribe/Unsubscribe controls; `push_enabled` is derived from active subscriptions, not stored as an event preference |
 | Delivery | Sent only by the notification system (PART 17) as the `webpush` channel, only for events the user's per-event preferences allow (the `webpush` channel of the PART 17 Preference Schema) and only while a push subscription exists; a `404` or `410` from the push service deletes that subscription; a payload never holds more than the summary the notification already carries |
 
 ### Background Sync
@@ -28879,7 +28889,7 @@ Preferences aren't tied to identity — any two guests who set the same `theme`/
 | 13 | **Export response** | The export block (full URL and short code as read-only selectable text, each with one Copy control) is rendered inline on `/server/preferences/sync` on every load — never behind a button, toggle, accordion or separate step. Web `GET /server/preferences/sync` is content-negotiated like every page: HTML → the sync page; `text/plain` → the lines `URL: ...` and `Code: ...`; JSON → the API body below. Copy is a client-side action (clipboard) and never submits a form; the export link and code use CSS `user-select: all` so one click selects the whole value for a manual copy, and the Copy control is an optional JS enhancement over that baseline — the page is fully usable without JS |
 | 14 | **Import field** | An always-visible field named `code` (textarea or text input, accepts a pasted full URL, query string or short code) in the sync page's own form, `<form method="POST" action="/server/preferences/sync">`, whose only submit button is **Import**. A non-empty `code` is resolved per rule 5 and applied per rule 8, then `303` per rules 9–10; an empty `code` is a no-op. `GET /server/preferences/sync/import` stays for shared links and API parity (rule 5 unchanged). JS may enhance (clipboard paste) but never changes the request |
 | 15 | **Page layout and buttons** | `/server/preferences` is ONE `<form method="POST" action="/server/preferences">` carrying the CSRF token and every section: appearance (`theme`), language (`lang`), cookie-consent and CCPA controls, every `{project_name}_pref_{key}` control — all sections always visible, none collapsed or revealed by a button. A **More preferences** card, outside the form, links every registered preferences page (see "Preferences and Help Hubs"). The form has exactly three action buttons (the header theme toggle is a separate mini-form on other pages and is OMITTED from the header on this page, whose own form carries the theme control; the header markup is otherwise identical on every page): **Save** (submit; applies every changed field, then `303` per rules 9–10), **Cancel** (a link to the rule 10 redirect target; discards unsaved edits, sends no write) and **Reset** (a `type="button"` with `popovertarget` that opens a native HTML `popover` — no JS; the popover holds the warning, an **Erase everything** submit with `action=reset`, and a dismiss control using `popovertargetaction="hide"`; those two belong to Reset, not to the page's button set; forgets the visitor completely: every noncredential cookie this app set — `theme`, `lang`, `{project_name}_pref_*`, `cookie_consent`, `ccpa_opt_out`, `{project_name}_build`, plus any other noncredential cookie the project defines (announcement dismissals, flash messages, age-verification or content-acknowledgment cookies, forwarding preferences) — is deleted (`Max-Age=0`, same `Path`/attributes as rule 8), and the `303` carries `Clear-Site-Data: "storage"` to wipe localStorage/sessionStorage/IndexedDB without JS. Defaults apply and the consent banner returns on the next page. Never deletes session, CSRF or other credential cookies — signing out is a separate action. The popover warning states exactly what is erased. Only Reset confirms — Save and Cancel never ask for confirmation. The popover is styled with CSS, and a direct `POST action=reset` behaves identically on the server). No per-section save buttons and no "Sync", "Export", "Import" or "Show" buttons: sync has its own page. Every other preferences page (`/server/preferences/sync`, `/server/preferences/tokens` where the project has owner tokens, and project pages) is NOT part of this form: each lives on its own page, reached from the More preferences card, and those pages' own forms are exempt from this button limit. Reset never deletes credential cookies: session, CSRF and, when the project defines owner tokens, the owner-token cookie **Button styling and spacing:** Save is the page's only `.btn-primary`; Cancel is `.btn-secondary`; Reset is an outlined `.btn-danger` and sits apart from the other two (its own group at the end of the row with `margin-inline-start: auto`, at least `--space-4` from Cancel, never beside Save as an equal); the tab order is Save, Cancel, Reset. The action row is followed by `--space-6` of space, so it never touches the More preferences card, and no button uses a success color for Save. |
-| 16 | **Web save never `400`** | `400 VALIDATION_FAILED` (rule 11) is API-only. A web `POST /server/preferences` or `POST /server/preferences/sync` always answers `303` (rule 9) — including empty submits, unchecked checkboxes (absent fields), invalid values (dropped) and a bad `code`. The only `4xx` is a missing/invalid CSRF token (`403`), so every preferences form MUST always render the token and post only to the canonical route, never to the `/api/{api_version}/…` mirror |
+| 16 | **Web save never `400`** | `400 VALIDATION_FAILED` (rule 11) is API-only. Invalid boolean values on these two web forms are dropped (and reported in `ignored` where applicable); their API counterparts return `400`. A web `POST /server/preferences` or `POST /server/preferences/sync` always answers `303` (rule 9) — including empty submits, unchecked checkboxes (absent fields), invalid values (dropped) and a bad `code`. The only `4xx` is a missing/invalid CSRF token (`403`), so every preferences form MUST always render the token and post only to the canonical route, never to the `/api/{api_version}/…` mirror |
 | 17 | **Consent and CCPA controls** | The page form's cookie-consent toggles (`consent_preferences`, `consent_analytics`; `essential` is always on and not a field) and the CCPA opt-out toggle (`ccpa_opt_out`, rendered only when `server.privacy.data.sold` is `true`; otherwise absent and never written) are web-form-only controls handled by `POST /server/preferences`, with a hidden `consent_form=1` marker rendered inside the form. They are applied only when `consent_form=1` is present — an unchecked checkbox then means off, while a POST without the marker (the header theme toggle) never touches consent or CCPA. Applying writes `cookie_consent` (JSON per PART 16 consent state, with a fresh timestamp in Unix seconds) and `ccpa_opt_out` with the rule 8 attributes. Import and the API mirror never write them, Reset deletes them (rule 15), and they are never exported (rule 1). The privacy page's own CCPA form is the one other writer of `ccpa_opt_out` (`POST /server/ccpa`), as the cookie banner is the other writer of `cookie_consent` (`POST /server/consent`) |
 | 18 | **Consent gate** | An explicit preference action (Save, Import, an API write) is not itself consent to the Preferences cookie category, and a visitor who has taken no consent action has the category off. `theme`, `lang` and every `{project_name}_pref_{key}` cookie belong to the **Preferences** cookie category, not to the essential one, so import, save and sync set them only on a device whose `cookie_consent` has `preferences: true` (the same per-device consent that is never exported, rule 1). The gate sits in the one shared implementation, after validation and before any cookie is written, for the web routes and the API mirror alike. The gate governs preference WRITES only: a `?lang=` link without consent still sets the language for that one response and writes no cookie, because it is a request parameter, not a preference write. When the category is not accepted (no `cookie_consent` cookie, or `preferences: false`): nothing is written, `applied` is empty, every valid value is reported in `ignored`, and the API `data` carries `"consent_required": true`. The web route still answers `303` (rules 9 and 16), never a `4xx`, and the redirect carries `consent_required=1` as a query parameter that the landing page reads, never stores, and turns into a notice pointing at the cookie-consent toggle of rule 17. An import link opened on a new device therefore applies nothing until that device's visitor accepts Preferences and opens the link again; the server keeps no pending state. While the cookies are absent the page renders with the defaults (the language detected from `Accept-Language`). **The header toggles are gated too.** The no-JavaScript header theme POST and the language switcher are preference writes like any other: with no consent they write nothing, answer `303` with `consent_required=1` (the notice of rule 17 appears) and the theme or language does not change. Only the JS instant preview (the theme block of `static/js/app.js`) may change the `<html>` class for the CURRENT page view, and it stores nothing. **Cookie visibility is one rule for every preference cookie** (`theme`, `lang`, `{project_name}_pref_{key}`): not HttpOnly, because the preview script reads them, and set only after consent; `owner_token` is the one HttpOnly cookie in this family |
 
@@ -30084,7 +30094,7 @@ fn render_fallback_error(status: StatusCode, wants_json: bool) -> Response {
 | **Same theme classes** | Both layouts use `theme-dark`, `theme-light` on `<html>` |
 | **Same CSS variables** | Theme colors defined once in `common.css`, used everywhere |
 | **Surfaces** | A card, panel or popover surface is `--color-bg-card` or `--color-bg-secondary`; `--color-border`, `--color-bg-hover` and `--color-bg-active` are never a card surface. A conformance test computes the contrast of every text token against every surface it can appear on: text at least 4.5:1, UI components (borders, track outlines, icons) at least 3:1 |
-| **Same color schemes** | The dark and light token sets in `common.css` apply to both public and admin; there is no `dark.css` or `light.css` file |
+| **Same color schemes** | The dark and light token sets in `common.css` apply to both public and admin; the web application UI uses `common.css`; separate MkDocs documentation themes may use `docs/stylesheets/dark.css` and `docs/stylesheets/light.css` |
 | **No layout-specific themes** | Do NOT create `admin-dark.css` or `public-light.css` |
 | **No-cookie default** | A visitor with no theme cookie gets `web.ui.theme` (shipped default `dark`); `theme-auto` is rendered only when the cookie or `web.ui.theme` says `auto` |
 | **No class conflicts** | Theme class names are global and consistent |
@@ -30445,7 +30455,7 @@ partials/
 Brand sits left, nav links are horizontally centered (not pushed right against
 the actions), and the actions cluster (profile/preferences, then theme toggle)
 sits right. Do NOT split header/nav into two separate rows on desktop — that
-pushes links flush right against the header edge with no centering. The items on the right (profile/preferences and theme toggle) are not zones of their own: they all sit inside the one `.site-header-actions` element (with a session the theme toggle is inside the profile menu), so the DOM has exactly three top-level header zones. The hamburger label (`.nav-toggle`) is not a fourth zone: it belongs to the navigation zone as the below-breakpoint form of `.nav-links`, shown only when the links are hidden and never together with them, and in the markup it follows `<nav class="nav-links">` directly as that zone's second element.
+pushes links flush right against the header edge with no centering. The items on the right (profile/preferences and theme toggle) are not zones of their own: they all sit inside the one `.site-header-actions` element (with a session the theme toggle is inside the profile menu), so the DOM has exactly three top-level header zones. The hamburger label (`.nav-toggle`) is a DOM sibling immediately after `<nav class="nav-links">`, before `.site-header-actions`; it is semantically part of the navigation zone and serves as the below-breakpoint control when links are hidden, never shown together with them. The header therefore has four direct child elements but three semantic zones.
 
 **Default Navigation (nav.html):**
 
@@ -31010,7 +31020,7 @@ Full CSS rules (custom properties, theming, layout): see "CSS Rules" earlier in 
 
 ### Unified Color Palette
 
-**Colors are defined ONCE in Rust, as the source of truth for the palette roles: `common.css` mirrors them (checked by a unit test) and the Swagger and GraphiQL themes are generated from them.** CLI, TUI, and GUI derive their theming from the same semantic roles but resolve them differently (see below) rather than consuming the hex values directly.
+**The Rust `ThemePalette` definition is authoritative for shared semantic color roles. `common.css` maps those roles to the same values (checked by a unit test), while page-only roles remain CSS-defined; Swagger and GraphiQL themes are generated from the Rust palette.** CLI, TUI, and GUI derive their theming from the same semantic roles but resolve them differently (see below) rather than consuming the hex values directly.
 
 ```rust
 // src/common/theme/colors.rs
@@ -31088,7 +31098,7 @@ nearest ANSI color:
 | `info` | `BrightBlue` | `Blue` |
 
 - Respect `NO_COLOR` — `colors: color_enabled(None)` (PART 8) already covers
-  the full precedence order (CLI flag > config > `NO_COLOR` > TTY/`TERM`
+  the full precedence order (CLI flag > `TERM=dumb` guard > config > `NO_COLOR` > TTY/`TERM`
   auto-detect); CLI/TUI output MUST gate on that same result, never a
   separate ad hoc check, and strip all ANSI color when it is `false`
 - `ratatui::style::Color` (TUI) and the CLI output module select the ANSI
@@ -32124,7 +32134,7 @@ server:
 | Attacker steals the session cookie via XSS | ✗ No (CSRF can't help — session theft is its own problem). Defense is `HttpOnly` cookie + CSP. |
 | Attacker submits a request with a stolen Bearer token | ✗ No (Bearer auth bypasses CSRF by design). Defense is token rotation, scoping, and rate limiting. |
 | Public BACKEND endpoint (`/api/**`, no auth) POST'd to from anywhere | n/a (backend is outside CSRF scope, nothing to abuse). A public FRONTEND form (contact, guest preferences) is NOT exempt: it carries the token and a missing or invalid one is `403` |
-| Browser-issued report to `/api/{api_version}/server/reports/{type}` | n/a (PART 14 reports are deliberately public; rate-limited per-IP) |
+| Browser-issued report to `/api/{api_version}/server/reports/{name}` | n/a (PART 14 reports are deliberately public; rate-limited per-IP) |
 
 ## Footer Customization
 
@@ -32257,15 +32267,15 @@ When an admin edits `branding.content.footer` (or any other page content), show:
 | `{project_org}` | Organization name |
 | `{project_version}` | Application version |
 | `{build_datetime}` | Build date/time (`%B %d, %Y at %H:%M:%S %Z`) |
-| `{onion_address}` | Tor `.onion` address (only when Tor is enabled, running, and an address is published; empty otherwise) |
+| `{onion_address}` | Public Tor `.onion` address (present only when Tor is enabled and running, an address is published, and `server.tor.expose` is `true`; empty otherwise) |
 | `{i2p_address}` | I2P `.b32.i2p` address (only when I2P is enabled, running, and an address is published; empty otherwise) |
 
 ### Default Application Footer (Always Shown)
 
 ```html
 <footer class="site-footer">
-  <!-- Onion address (only shown if Tor is enabled, running, and an onion address is published) -->
-  {% if tor_enabled && tor_running && !onion_address.is_empty() %}
+  <!-- Public onion address: tor_expose mirrors server.tor.expose and must be true -->
+  {% if tor_enabled && tor_running && tor_expose && !onion_address.is_empty() %}
   <p class="footer-onion">
     <a href="/server/help#tor-access" aria-label="Tor Support">🧅</a>
     <code class="onion-address">{onion_address}</code>
@@ -32784,11 +32794,11 @@ pub fn tracking_script(headers: &HeaderMap, cfg: &Config) -> askama::MarkupDispl
 
 ## Page Shell, Hubs and Uniformity
 
-**Every page under `/server/*` — and every sub-page of `/server/preferences/` and `/server/help/` — belongs to one family: the same chrome, the same page shell, the same components. A page that looks or behaves differently from its siblings is a defect, not a design choice.**
+**Every public page under `/server/*` — and every sub-page of `/server/preferences/` and `/server/help/` — belongs to one family: the same public chrome, the same page shell, the same components. The separate admin tree is governed by the next rule. A public page that looks or behaves differently from its siblings is a defect, not a design choice.**
 
 **The admin tree `/server/{admin_path}/**` is the one exception to the shared chrome.** "Admin Panel Isolation" is about routes, authentication and sessions, and the admin panel keeps its own layout (`admin.tmpl`, with the admin header and footer, "Admin Layout"): the public header, its navigation and the public footer are not rendered there. The admin panel instead has its own chrome: the Admin Panel Header ("Admin Session Visibility") and the admin sidebar, which collapses behind a hamburger on small screens. "Header and Navigation Conformance" governs only the public header and does not apply to the admin header or sidebar. The admin chrome keeps the accessibility rules of the public one: "Skip to main content" and "Skip to navigation" are the first focusable elements, the header, the sidebar (`<nav>` with an `aria-label`), `<main id="main-content">` and the footer are landmarks, theme colors come from the shared CSS custom properties, and it needs no JavaScript to navigate. Inside `<main>` the page shell, the shared components and classes and the accessibility rules apply unchanged: `.page-header` with one `<h1 class="page-title">`, `.section-card`, skip links as the first focusable elements, no inline style or script, and a page usable without JavaScript.
 
-### Page Shell (one markup for every `/server/*` page)
+### Page Shell (one markup for every public `/server/*` page)
 
 ```html
 <main id="main-content">
@@ -33344,7 +33354,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
 | Tab | Fields |
 |-----|--------|
 | **Data Policies** | **`data.sold` toggle** (default: off), stored_on_server (read-only: true), sharing conditions |
-| **Consent Banner** | Message (not-sold), message_if_sold (sold), policy link, button labels, position |
+| **Consent Banner** | Message (not-sold), message_if_sold (sold), policy link and button labels (banner position is fixed at the viewport bottom) |
 | **Cookie Descriptions** | Essential, Preferences, Analytics (base + suffix for both sold/not-sold) |
 | **Additional text** | One Markdown editor for `server.branding.content.privacy`, the operator's extension shown after the built-in sections. The built-in `data_collection`, `data_usage` and `data_security` sections are project data: they are shown in Preview and are never edited here |
 | **Data Retention** | Retention period text, export toggle, deletion toggle |
@@ -33526,7 +33536,7 @@ CREATE INDEX IF NOT EXISTS idx_captcha_challenges_expires ON captcha_challenges(
 | Features | How to use key features |
 | More help | The `More help` card links every registered help page (`/server/help/mcp` and the project's own pages), see "Preferences and Help Hubs" |
 | API Documentation | Links to Swagger (`/server/docs/swagger`) and GraphQL (`/server/docs/graphql`); the MCP help page is linked once, by the "More help" card (the registry rule), never repeated here — UIs fetch from the versioned `/api/{api_version}/server/swagger` and `/api/{api_version}/server/graphql` routes |
-| Tor Access | How to access via Tor (only shown if Tor enabled) |
+| Tor Access | Public Tor access instructions and address; shown only when Tor is enabled, running, an address is published, and `server.tor.expose` is `true` |
 | I2P Access | How to access via I2P (only shown if I2P enabled and running) |
 | FAQ | Frequently asked questions |
 | Troubleshooting | Common issues and solutions |
@@ -33620,9 +33630,9 @@ curl -H "Accept: application/xml" https://jokes.example.com/api/v1/joke</code></
 </div>
 ```
 
-**Tor Access section (only shown if Tor is enabled, running, and an onion address is published):**
+**Tor Access section (public; only shown when Tor is enabled and running, an address is published, and `server.tor.expose` is `true`):**
 ```html
-{% if tor_enabled && tor_running && !onion_address.is_empty() %}
+{% if tor_enabled && tor_running && tor_expose && !onion_address.is_empty() %}
 <section id="tor-access" class="tor-access">
   <h3>Tor Access</h3>
   <p>This application is available as a Tor hidden service for enhanced privacy.</p>
@@ -34498,16 +34508,9 @@ pub fn register_admin_routes(cfg: &Config) -> axum::Router<Arc<AppState>> {
 │  ✅ Server started on {startup_datetime}                  │
 ╰───────────────────────────────────────────────────────────╯
 
-┌───────────────────────────────────────────────────────────┐
-│  🔑 SETUP REQUIRED                                        │
-├───────────────────────────────────────────────────────────┤
-│  Setup Token: {setup_token}                               │
-│                                                           │
-│  Go to {proto}://{fqdn}/server/{admin_path}/setup  │
-│  and enter this token to complete setup.                  │
-│                                                           │
-│  This token will only be shown ONCE.                      │
-└───────────────────────────────────────────────────────────┘
+Setup Token: {setup_token}
+Setup URL: {proto}://{fqdn}/server/{admin_path}/setup
+(This token is shown once; enter it at the setup URL.)
 
 [INFO] Server started successfully
 [INFO] Listening on {address}:{port}
@@ -34797,7 +34800,7 @@ Admin clicks "Invite New Admin"
 
 #### Scoped Notification Preferences
 
-**Users choose per event and channel, never per category.** The page `/users/settings/notifications` is generated from the PART 17 Preference Schema ("Notification Settings"): required Security events are locked On and every other event has its own WebUI and Email toggles (an event without an email template is WebUI-only). There are no category switches and no mentions, followers, marketing or newsletter keys; the Email column needs SMTP.
+**Users choose per event and channel, never per category.** The page `/users/settings/notifications` is generated from the PART 17 Preference Schema ("Notification Settings"): required Security events are locked On and every other event has per-channel WebUI and Email toggles plus Web Push when that feature is enabled (an event without an email template is WebUI-only). There are no category switches and no mentions, followers, marketing or newsletter keys; the Email column needs SMTP.
 
 **SMTP Requirement:**
 - All email notifications require working SMTP configuration
@@ -37313,11 +37316,12 @@ Do not reply to this email.
 | `{login_url}` | Login page URL |
 | `{profile_url}` | User profile URL |
 
-**When Sent:**
+**When Sent:** A welcome email is transactional, not a user notification preference. It is sent only when `server.notifications.email.enabled` is active (SMTP is available) and `server.notifications.email.events.welcome` is true; that server-wide event switch defaults to `true`. Users cannot disable transactional welcome mail in notification preferences. Registration mail is sent only when public registration is enabled.
+
 | Scenario | Template Used | Recipient |
 |----------|---------------|-----------|
 | First admin setup | Admin welcome | Server admin email |
-| User registration (if enabled) | User welcome | New user's email |
+| User registration (only when public registration is enabled) | User welcome | New user's email |
 | Admin creates user | User welcome | New user's email |
 | User invited via invite code | User welcome | Invited user's email |
 
@@ -37692,7 +37696,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 
 | Event | Toast | Banner | Center | Description |
 |-------|:-----:|:------:|:------:|-------------|
-| Welcome (new user) | ✓ | | ✓ | Onboarding |
+
 | Profile updated | ✓ | | | Settings saved |
 | Password changed | ✓ | | ✓ | Security confirmation |
 | Token regenerated | ✓ | | ✓ | Security confirmation |
@@ -37707,7 +37711,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 | Password reset required | | ✓ | | Admin-initiated reset |
 | Recovery keys running low | | | ✓ | Only 1-2 keys left |
 
-**Event keys and preferences (one rule).** Every row above that sends a notification is an event of the PART 17 Preference Schema. Required Security events are never stored and are locked On: `password_changed`, `two_factor_changed` (2FA enabled or disabled), `login_alert` (a login from a new IP or a new device is ONE event), `recovery_key_used` and `recovery_keys_low` (two separate events). Optional events default to WebUI On: `api_token_created`, `api_token_revoked` and `profile_updated` are WebUI-only (no email template exists for them, so they have no Email toggle). "Email verified" is an authentication email (template `email_verify`), not a notification event: it has no preference and is sent whenever verification is requested. The `welcome` email (first admin setup, registration, admin-created user, invite) is the same kind of transactional mail: it is always sent when email is configured, has no preference and no `events` key. Session expiry, suspension and a forced reset are state notices with no preference. The Settings page lists every non-required event once, with its WebUI and Email toggles.
+**Event keys and preferences (one rule).** Every row above that sends a notification is an event of the PART 17 Preference Schema. Required Security events are never stored and are locked On: `password_changed`, `two_factor_changed` (2FA enabled or disabled), `login_alert` (a login from a new IP or a new device is ONE event), `recovery_key_used` and `recovery_keys_low` (two separate events). Optional events default to WebUI On and Web Push Off: `api_token_created`, `api_token_revoked` and `profile_updated` are WebUI-only (no email template exists for them, so they have no Email toggle). "Email verified" is an authentication email (template `email_verify`), not a notification event: it has no preference and is sent whenever verification is requested. The `welcome` email (first admin setup, registration, admin-created user, invite) is transactional mail: `server.notifications.email.events.welcome` defaults to `true`, and it has no per-user preference key. Session expiry, suspension and a forced reset are state notices with no preference. The Settings page lists every preference event once, grouped under presentation-only category headings, with WebUI, Email (when a template exists), and Web Push toggles when IDEA.md enables closed-app notifications. The Web Push preference map exists only for regular users when that feature is enabled; server-admin preferences use WebUI and Email. Categories never create preference keys. `two_factor_changed` is the single required event for both enabling and disabling 2FA.
 
 ## Notification vs Email Decision Matrix
 
@@ -37737,7 +37741,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 | Update installed | ✓ | ✓ | Important change record |
 | Update failed | ✓ | ✓ | Critical - the old binary keeps running (`update_failed`) |
 | Update staged | ✓ | ✓ | A restart is needed to apply it (`update_staged`) |
-| Welcome (new user) | ✓ | ✓ | Onboarding |
+| Transactional welcome email | ✗ | ✓ | Server setting `server.notifications.email.events.welcome` (default `true`); no user preference |
 | Email verification | ✗ | ✓ | Requires email link |
 | Password reset | ✗ | ✓ | Requires email link |
 
@@ -37851,32 +37855,18 @@ Admin Notification Preferences (/server/{admin_path}/{admin_username}/notificati
 
 ### User Notification Preferences (`/users/settings/notifications`)
 
-| Category | Events | Default | Can Disable? |
-|----------|--------|---------|--------------|
-| **Security** | Login alerts, password changes, 2FA changes | All ON | No (required) |
-| **Account** | Profile updated | All ON | Yes |
-| **Sessions** | Session expired, new device | All ON | Partial |
+**The form is generated from the event rows in the Preference Schema above.** Category labels are presentational only; authentication mail and state notices do not appear as preference rows.
 
 ```
 User Notification Preferences (/users/settings/notifications)
 ┌─────────────────────────────────────────────────────────────┐
-│  Notification Preferences                                   │
+│  Event                         WebUI   Email   Web Push    │
 ├─────────────────────────────────────────────────────────────┤
+│  Security (required) 🔒         [ON ]   [ON ]   [ON ]       │
+│  {Optional event with template} [ON ]   [OFF]   [OFF]       │
+│  {Optional event, no template}  [ON ]     —     [OFF]       │
 │                                                             │
-│  🔒 Security (cannot be disabled)                           │
-│     ☑ Login from new IP/device                              │
-│     ☑ Password changed                                      │
-│     ☑ 2FA enabled/disabled                                  │
-│     ☑ Recovery key used                                     │
-│                                                             │
-│  👤 Account                                         WebUI Email│
-│     Email verified                                  [✓]  [ ] │
-│     Profile updated                                 [✓]  [ ] │
-│                                                             │
-│  🔑 Sessions                                                 │
-│     Session expired                                 [✓]  [ ] │
-│     Logged in from new device                       [✓]  [✓] │
-│                                                             │
+│  Browser push                [Subscribe in browser]         │
 │  [Save Preferences]                                         │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -37888,7 +37878,7 @@ User Notification Preferences (/users/settings/notifications)
 | Server Admin | `admin_preferences` table | `admin_id` |
 | Regular User | `user_preferences` table | `user_id` |
 
-**Preference Schema (a preference key is the event name; an event that can send email uses its template name from "Email Templates" as the key (`login_alert` for a login from a new device, `scheduler_error` for a failed task), and an event with no template is WebUI-only (admin login and logout, a manually triggered task, profile updated, email verified, session expired): it never sends email and has no email preference; the "Notification vs Email Decision Matrix" gives each event's default and `server.notifications.email.events.*` sets the server-wide email default; a user's preference overrides it):**
+**Preference Schema:** `notifications` stores one event-name map per channel: `webui`, `email`, and `webpush`. An event with an email template uses that template name as its key (`login_alert` for a new-device login, `scheduler_error` for a failed task); events without templates are WebUI-only and have no `email` entry. Authentication mail such as `email_verify` and state notices such as session expiry are not notification events and have no preference key. The decision matrix defines event defaults; `server.notifications.email.events.*` sets only server-wide email defaults, and a user's event preference overrides them. For regular users when closed-app notifications are enabled, Web Push defaults Off for optional events and On for required security events; delivery also requires an active browser subscription, which is stored separately from preferences. Server-admin preferences use WebUI and Email only.
 ```json
 {
   "notifications": {
@@ -37903,6 +37893,13 @@ User Notification Preferences (/users/settings/notifications)
       "backup_failed": true,
       "ssl_expiring": true,
       "ssl_renewal_failed": true,
+      "login_alert": true
+    },
+    "webpush": {
+      "backup_complete": false,
+      "backup_failed": false,
+      "ssl_expiring": false,
+      "ssl_renewal_failed": false,
       "login_alert": true
     }
   }
@@ -37955,6 +37952,8 @@ server:
         update_installed: true
         update_failed: true
         update_staged: true
+        # Transactional onboarding mail; not a user preference
+        welcome: true
 ```
 
 ---
@@ -38058,7 +38057,7 @@ Every project MUST include these scheduled tasks:
 | `ssl_renewal` | Daily at 03:00 | Renew `{config_dir}/ssl/letsencrypt/{fqdn}/` certs when 30 days or fewer remain (the 30-day window is fixed; the run time is `server.scheduler.tasks.ssl_renewal.schedule`) | No |
 | `geoip_update` | Weekly (Sunday 03:00) | Download/update ip-location-db GeoIP databases | Yes |
 | `blocklist_update` | Daily at 04:00 | Download/update IP/domain blocklists | Yes |
-| `security_cleanup` | Daily at 03:30 | Delete closed security reports `server.security.reports.retention_days` (default `365`) after `closed_at`, and delete the retired PGP private key (`pgp.priv.old.asc.enc`) 30 days after a rotation | No |
+| `security_cleanup` | Daily at 03:30 | Delete closed security reports per `server.security.reports.retention_days` (default `365`), remove released/expired IP-block history older than `server.security.ip_blocks.history_retention_days` (default `90`), and delete the retired PGP private key (`pgp.priv.old.asc.enc`) 30 days after rotation | No |
 | `keyserver_retry` | Every 15 minutes | Submit the public key again to each keyserver whose persisted `next_attempt` in `keyservers.state` has passed (PGP publishing, PART 11); does nothing when no attempt is due | No |
 | `cve_update` | Daily at 05:00 | Download/update CVE (NVD) and Trivy vulnerability databases — trivy has no separate scheduled task despite its own directory/config; this task owns it too | Yes |
 | `update_check` | Daily at 06:00 | Check release channel for a newer version — notify-only unless `update.auto_install: true` (default false); honors `update.defer_days` | Yes |
@@ -38198,7 +38197,7 @@ Task state is stored in `server.db`, in the `scheduler_tasks` table (PART 10); t
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `id` | Text | Unique task identifier, the task name (for example `backup_daily`); the primary key |
+| `id` | Text | Scheduler row key: task name for global tasks; `<task_name>@<node_id>` for local tasks (for example `backup_daily@node-1`); the primary key |
 | `name` | Text | Human-readable name |
 | `schedule` | Text | Cron/interval expression |
 | `last_run` | Integer | Unix seconds when the task last ran |
@@ -38255,7 +38254,7 @@ In cluster mode, tasks are distributed to prevent duplicate execution:
 - `cve_update`
 - `update_check` (the check and notification run once; with `auto_install: true` the install is rolled out node-by-node — never all nodes at once, so the cluster stays available)
 
-**Local Tasks (run on each node — every node maintains its own valid backups per the Cluster Backup Rules below):**
+**Local Tasks (run on each node — every node maintains its own valid backups per the Cluster Backup Rules below):** Each local task has its own cluster-visible `scheduler_tasks` row keyed `<task_name>@<node_id>` (for example `backup_daily@node-1`), so nodes do not contend for the same backup lock.
 - `session_cleanup`
 - `token_cleanup`
 - `healthcheck_self`
@@ -38288,7 +38287,7 @@ Attempt to acquire lock in database
            Skip execution (other node handling it)
 ```
 
-**Lock timeout:** 5 minutes (auto-release if node dies during task)
+**Lock lease:** twice the configured task timeout, with a 10-minute minimum (2 hours for the default 1-hour task timeout); a node failure releases the lock after that lease expires, as defined by the scheduler lock protocol
 
 ### Task Execution Flow
 
@@ -40903,6 +40902,8 @@ POST /api/{api_version}/server/{admin_path}/backup/restore
 
 ## --update Command
 
+**Scope:** `branch` is server-mode only: it changes the server's published update channel. Client mode follows the channel published by its connected server.
+
 ```bash
 --update [command]
 ```
@@ -40915,7 +40916,7 @@ POST /api/{api_version}/server/{admin_path}/backup/restore
 |---------|-------------|
 | `yes` (default) | Check and perform in-place update with restart |
 | `check` | Check for updates without installing (no privileges required) |
-| `branch {stable\|beta\|devel}` | Set update branch |
+| `branch {stable\|beta\|devel}` | Set the server update branch; server mode only (clients follow the connected server) |
 
 ### Exit Codes
 
@@ -40935,7 +40936,7 @@ POST /api/{api_version}/server/{admin_path}/backup/restore
 | `beta` | Pre-release | `*-beta` | `202512051430-beta` |
 | `devel` | Pre-release | Rolling `devel` tag (deleted and recreated nightly) | `devel` (name: "Devel Build a1b2c3d" — VERSION is the short commit id) |
 
-**Channel names:** `devel` is the canonical name of the rolling channel. `daily`, `rolling`, `dev`, and `development` are accepted anywhere a channel is read (`--update branch`, `update.branch`, `cli.yml`) and normalized to `devel` before it is stored or compared, so a stored value is always `stable`, `beta`, or `devel`. `stable` follows the stable `v*` release tags (`v1.0.1`); versions are compared without the `v` prefix (`1.0.1`); `beta` follows the `*-beta` tags.
+**Channel names:** `devel` is the canonical name of the rolling channel. `daily`, `rolling`, `dev`, and `development` are accepted only for the server updater's `--update branch` command and `server.update.branch`; they are normalized to `devel` before the value is persisted, so stored configuration is always `stable`, `beta`, or `devel`. `cli.yml` has no channel setting: the client CLI follows the channel published by the server it contacts in `/api/autodiscover` and cannot override it. `stable` follows the stable `v*` release tags (`v1.0.1`); versions are compared without the `v` prefix (`1.0.1`); `beta` follows the `*-beta` tags.
 
 ### Examples
 
@@ -40948,7 +40949,7 @@ POST /api/{api_version}/server/{admin_path}/backup/restore
 {project_name} --update yes
 {project_name} --maintenance update
 
-# Switch channels
+# Switch the server channel (server mode only; clients follow their connected server)
 {project_name} --update branch beta
 {project_name} --update branch devel
 {project_name} --update branch stable
@@ -40969,7 +40970,7 @@ server:
     defer_days: 0
 ```
 
-**`--update branch {name}` writes `update.branch` to the config file — the config is the single source of truth; there is no separate CLI-side state.**
+**Server-only command:** `--update branch {name}` writes the canonical channel to `server.update.branch` in the server config. It does not set a client CLI channel; the CLI always follows the release channel published by its connected server.
 
 ### Channel Semantics
 
@@ -41038,10 +41039,21 @@ server:
 
 1. The `update_check` task, running as the service user, performs steps 1 to 3 of the Update Flow into `{data_dir}/update/` (`{project_name}.new`; its SHA256 file is informational only) and records `update.staged` (version only).
 2. The server shuts down gracefully (PART 8 → shutdown) and exits with code `75` (`EX_TEMPFAIL`), a failure exit, so the supervisor restarts it.
-3. The restart runs as root. Startup step 7b computes the SHA-256 of the staged `{project_name}.new` and compares it with the digest the root phase itself re-fetches for that version from the official release URL over HTTPS (TLS verified, short timeout, never from `{data_dir}/update/`: the service account can write every file there, so a staged digest proves nothing). A fetch failure or a mismatch is a failure (item 4, fail closed). It then checks that the staged version is newer than the running one, runs `replaceBinary()` (step 4), deletes `{data_dir}/update/` and re-executes the new binary (step 5), which continues at step 6 as the new version.
+3. The restart runs as root. Startup step 7b computes the SHA-256 of the staged `{project_name}.new` and compares it with the digest the root phase itself re-fetches for that version from the official release URL over HTTPS (TLS verified, short timeout, never from `{data_dir}/update/`: the service account can write every file there, so a staged digest proves nothing). A fetch failure or a mismatch is a failure (item 4, fail closed). It then checks that the staged version is newer than the running one, runs `replaceBinary()` (step 4), deletes only the staged `{project_name}.new` and digest, writes the internal update-attempt marker, retains the readiness marker area, pending record, and `.previous`, then re-executes the new binary (step 5), which continues at step 6 as the new version.
 4. Any failure (bad checksum, rename error): the staged files are deleted, the old binary keeps running, `update.failed` is recorded and the Server Admins get the `update_failed` notification. The same version is not staged again until the next release.
 
 **Restart support:** systemd (`Restart=on-failure`), launchd (`KeepAlive`), runit, s6 and rc.d (`daemon -r` restarts the server whenever it exits) restart the service after exit `75`. OpenRC and SysV do not supervise it: the staged update waits for the next start (boot or `--service restart`) and the Server Admins get the `update_staged` notification (restart to apply). In a cluster the rollout stays node-by-node.
+
+### Rollback After an Unhealthy Update
+
+**A verified replacement remains pending until the new server reaches readiness once.** The candidate must bind its configured listeners and pass the local readiness check within 60 seconds; its startup watchdog exits nonzero if that deadline expires. Rollback occurs on the next elevated startup if the candidate exited before writing its ready marker. A failure after the first successful readiness is an ordinary runtime failure and does not trigger automatic version rollback.
+
+- Resolve `{current_binary}` as the absolute installed executable path after resolving symlinks. Before replacement, the elevated updater preserves the current binary as a root/Administrator-owned sibling `{current_binary}.previous` on the same filesystem and atomically writes the root-owned, mode-`0600` `{current_binary}.update-pending.json` record beside it with the previous version, attempted version, and install path. It removes any prior `.previous` only after the prior update was finalized and clears any stale `{new_version}.ready` marker.
+- The staged `{project_name}.new` and its informational digest remain in `{data_dir}/update/`; startup step 7b still independently verifies the release checksum before replacement. After the atomic swap, delete the staged binary and digest but retain the pending record and `.previous`.
+- Re-exec the candidate with the internal `{PROJECT_NAME}_UPDATE_ATTEMPT={new_version}` environment marker, set only by the elevated updater for that child. The candidate skips pending-update recovery only for that matching attempt, starts a 60-second watchdog, and after its listeners are bound and local readiness check succeeds writes `{data_dir}/update/{new_version}.ready`. If not ready by the deadline it exits nonzero; the service manager or next manual elevated start then enters recovery. The ready marker is an availability signal only, never authorization or checksum evidence. Do not emit `update_installed` before readiness.
+- On the next elevated startup, startup step 7b checks `{current_binary}.update-pending.json` before applying another staged version. A matching `{new_version}.ready` marker finalizes the update: record `update.installed` with previous/new versions, remove the marker, pending record and `.previous`, then continue startup. If the marker is absent or does not match, stop the service, restore `.previous`, remove the failed candidate and pending state, record `update.rollback_started` and `update.rolled_back` with `previous_version`, `attempted_version`, `failure_stage`, and `reason`, and send Server Admins the existing `update_failed` notification with both versions and the failure stage/reason. Never include filesystem paths or secrets in the notification.
+- A new update is not staged or applied while a prior update is pending. Both candidate and previous binaries remain on the same filesystem to preserve atomic rename semantics. A failed or mismatched restore leaves the pending record and backup intact, fails startup closed, and alerts Server Admins for manual recovery.
+- Unix restores with an atomic same-directory rename. Windows first stops the service/process so the running image is unlocked, renames the failed candidate aside, then renames `.previous` into place; `.previous` is never scheduled for reboot deletion while the update is pending. Apply the original owner and mode to the restored binary.
 
 ### Platform-Specific Binary Replacement
 
@@ -41057,14 +41069,28 @@ use std::{fs, os::unix::fs::PermissionsExt};
 pub fn replace_binary(current_path: &std::path::Path, new_binary_path: &std::path::Path) -> anyhow::Result<()> {
     let meta = fs::metadata(current_path)?;
     let mode = meta.permissions().mode();
+    let previous_path = current_path.with_extension("previous");
 
-    // Atomic rename: new binary replaces current
-    fs::rename(new_binary_path, current_path)?;
+    // The caller finalized any previous update before starting this replacement.
+    if previous_path.exists() {
+        fs::remove_file(&previous_path)?;
+    }
+    fs::rename(current_path, &previous_path)?;
 
-    // Restore original permissions
+    // Unix allows renaming over a running executable; retain its old inode for rollback.
+    if let Err(error) = fs::rename(new_binary_path, current_path) {
+        let _ = fs::rename(&previous_path, current_path);
+        return Err(error.into());
+    }
+
+    // Restore original permissions; revert the swap if this fails.
     let mut perms = fs::metadata(current_path)?.permissions();
     perms.set_mode(mode);
-    fs::set_permissions(current_path, perms)?;
+    if let Err(error) = fs::set_permissions(current_path, perms) {
+        let _ = fs::remove_file(current_path);
+        let _ = fs::rename(&previous_path, current_path);
+        return Err(error.into());
+    }
 
     Ok(())
 }
@@ -41086,16 +41112,18 @@ pub fn restart_self() -> anyhow::Result<()> {
 use std::{fs, time::Duration};
 
 /// Replace the running binary on Windows.
-/// Windows cannot delete a running executable, so rename current to .old,
-/// then move the new binary into place. Schedule .old for deletion on reboot.
+/// Windows cannot delete a running executable, so rename current to .previous,
+/// then move the new binary into place. Keep .previous until readiness is confirmed.
 #[cfg(windows)]
 pub fn replace_binary(current_path: &std::path::Path, new_binary_path: &std::path::Path) -> anyhow::Result<()> {
-    let old_path = current_path.with_extension("exe.old");
+    let old_path = current_path.with_extension("exe.previous");
 
-    // Remove any leftover .old from a previous update
-    let _ = fs::remove_file(&old_path);
+    // The caller finalized any previous update before starting this replacement.
+    if old_path.exists() {
+        fs::remove_file(&old_path)?;
+    }
 
-    // Rename running binary to .old (works while running on Windows)
+    // Rename running binary to .previous and retain it until readiness is confirmed.
     if let Err(e) = fs::rename(current_path, &old_path) {
         anyhow::bail!("failed to rename current binary: {}", e);
     }
@@ -41105,15 +41133,6 @@ pub fn replace_binary(current_path: &std::path::Path, new_binary_path: &std::pat
         // Try to restore original
         let _ = fs::rename(&old_path, current_path);
         anyhow::bail!("failed to move new binary: {}", e);
-    }
-
-    // Schedule old binary for deletion on next reboot via MoveFileExW
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT};
-        let wide: Vec<u16> = old_path.as_os_str().encode_wide().chain(Some(0)).collect();
-        unsafe { MoveFileExW(wide.as_ptr(), std::ptr::null(), MOVEFILE_DELAY_UNTIL_REBOOT) };
     }
 
     Ok(())
@@ -41252,12 +41271,22 @@ pub async fn do_update(release: &Release) -> Result<()> {
             )
         })?;
 
-    // Download to temp file
-    let tmp_file = tempfile::Builder::new()
-        .prefix("{project_name}-update-")
-        .tempfile()
-        .context("failed to create temp file")?;
-    let tmp_path = tmp_file.path().to_path_buf();
+    // Download inside a disposable child of the stable project temp root.
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| anyhow::anyhow!("home directory is unavailable for temp files"))?;
+    let base = std::env::var_os("TMPDIR")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".local").join("tmp"));
+    let run_root = base.join("{project_org}").join("{internal_name}").join("runs");
+    std::fs::create_dir_all(&run_root).context("failed to create project temp run directory")?;
+    let temp_dir = tempfile::Builder::new()
+        .prefix("{internal_name}-")
+        .tempdir_in(&run_root)
+        .context("failed to create project temp run directory")?;
+    let tmp_path = temp_dir.path().join("{project_name}-update");
 
     let client = reqwest::Client::new();
     let response = client
@@ -41652,7 +41681,7 @@ restore [file]                        - Restore from backup file (no file: the n
 update [cmd]                          - Manage updates
                                         check         - Check for available updates
                                         yes           - Download and install update
-                                        branch <name> - Switch update branch (stable|beta|devel)
+                                        branch <name> - Switch server update branch (server mode only; stable|beta|devel)
 mode <mode>                           - Set application mode
                                         production    - Normal operation (default)
                                         development   - Verbose logging (does NOT enable debug endpoints)
@@ -41707,7 +41736,7 @@ check                                 - Check for available updates
                                         Compares current version with latest release
 yes                                   - Download and install update
                                         Downloads latest release, replaces binary, restarts
-branch <name>                         - Switch update branch
+branch <name>                         - Switch server update branch (server mode only)
                                         stable - Stable releases (default)
                                         beta   - Beta/preview releases
                                         devel  - Devel builds (development)
@@ -41715,7 +41744,7 @@ branch <name>                         - Switch update branch
 Examples:
   {project_name} --update check
   {project_name} --update yes
-  {project_name} --update branch beta
+  {project_name} --update branch beta  # server mode only; clients follow their connected server
 
 Current:
   Version:  {project_version}
@@ -42862,17 +42891,17 @@ fn run_service() -> anyhow::Result<()> {
 
 # PART 26: MAKEFILE
 
-**Six targets (`build`, `test`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` removes `binaries/` and `releases/`; `help` lists the targets (the default goal); neither builds anything. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none.
+**Six targets (`build`, `test`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` removes only `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/`; `help` lists the targets (the default goal); neither builds anything. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none.
 
 ## Targets
 
 | Target | Purpose | Output Location | When to Use |
 |--------|---------|-----------------|-------------|
-| `build` | Debug binaries, all 7 platforms (symbols kept, no optimization) | `binaries/` | Active coding, debugging, cross-platform verification |
+| `build` | Debug binaries, all 7 platforms (symbols kept, no optimization) | `$PROJECT_TMP_DIR/rust/bin/` | Active coding, debugging, cross-platform verification |
 | `test` | Lints, vulnerability scan, unit tests with coverage, then the binary checks (start, `--help`, `--version`, CLI) | Coverage report | Before every commit |
-| `release` | Production binaries, all 7 platforms (stripped, optimized), source archive and checksums; never tags or publishes | `releases/` | Checking the production artifacts locally |
+| `release` | Production binaries, all 7 platforms (stripped, optimized), source archive and checksums; never tags or publishes | `$PROJECT_TMP_DIR/rust/release/` | Checking the production artifacts locally |
 | `docker` | Build the host-platform container image locally (no push: CI/CD publishes) | `$REGISTRY` tags | Container deployment |
-| `clean` | Remove `binaries/` and `releases/` | none | Fresh start |
+| `clean` | Remove `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/` | none | Fresh start |
 | `help` | List the targets (the default goal) | Terminal | Finding the right target |
 
 ## Versioning
@@ -43016,7 +43045,7 @@ format_version_tag() {
 ### Directory Structure
 
 ```
-binaries/
+$PROJECT_TMP_DIR/rust/bin/
 ├── {project_name}                      # Local server binary
 ├── {project_name}-cli                  # Local CLI binary (if src/client/ exists)
 ├── {project_name}-agent                # Local agent binary (if src/agent/ exists)
@@ -43039,7 +43068,7 @@ binaries/
 
 | Context | Path |
 |---------|------|
-| Temp build | `$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")` |
+| Temp build | `$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")` |
 
 **If built with musl → strip binary before release. Final name has NO `-musl` suffix.**
 
@@ -43097,16 +43126,18 @@ OFFICIAL_SITE := $(shell [ -f site.txt ] && cat site.txt || echo "${OFFICIAL_SIT
 RUSTFLAGS_EXTRA ?=
 
 # Directories
-BINDIR := binaries
-RELDIR := releases
+BINDIR = $(PROJECT_TMP_DIR)/rust/bin
+RELDIR = $(PROJECT_TMP_DIR)/rust/release
 
 # Cargo cache bind-mounted from host
 # CARGO_CACHE and SCCACHE_CACHE are safe to share across concurrent builds (cargo + sccache use file locking)
 # CARGO_TARGET is scoped per project — Cargo target artifacts are not safe to share across projects
-CARGO_CACHE   ?= $(HOME)/.cargo
-RUSTUP_CACHE  ?= $(HOME)/.rustup
-SCCACHE_CACHE ?= $(HOME)/.cache/sccache
-CARGO_TARGET  ?= $(HOME)/.cache/cargo-target/$(PROJECT_NAME)
+TMP_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.local/tmp)
+PROJECT_TMP_DIR ?= $(TMP_ROOT)/$(PROJECT_ORG)/$(INTERNAL_NAME)
+CARGO_CACHE   ?= $(PROJECT_TMP_DIR)/rust/cargo
+RUSTUP_CACHE  ?= $(PROJECT_TMP_DIR)/rust/rustup
+SCCACHE_CACHE ?= $(PROJECT_TMP_DIR)/rust/sccache
+CARGO_TARGET  ?= $(PROJECT_TMP_DIR)/rust/target
 
 # Build targets — space-separated so the shell for-loops iterate per platform (all 7)
 PLATFORMS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 freebsd/amd64
@@ -43129,11 +43160,17 @@ REGISTRY ?= ghcr.io/$(PROJECT_ORG)/$(PROJECT_NAME)
 RUST_DOCKER_RUN := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck \
 	--memory=$(DOCKER_MEM) --cpus=$(DOCKER_CPUS) --cpu-shares=$(DOCKER_CPU_SHARES) \
 	-v $(PWD):/app \
+	-v $(PROJECT_TMP_DIR):$(PROJECT_TMP_DIR) \
 	-v $(CARGO_CACHE):/usr/local/share/cargo \
 	-v $(RUSTUP_CACHE):/usr/local/share/rustup \
 	-v $(SCCACHE_CACHE):/root/.cache/sccache \
 	-v $(CARGO_TARGET):/app/target \
 	-w /app \
+	-e PROJECT_TMP_DIR=$(PROJECT_TMP_DIR) \
+	-e CARGO_HOME=/usr/local/share/cargo \
+	-e CARGO_TARGET_DIR=/app/target \
+	-e RUSTUP_HOME=/usr/local/share/rustup \
+	-e SCCACHE_DIR=/root/.cache/sccache \
 	-e VERSION="$(VERSION)" \
 	-e COMMIT_ID="$(COMMIT_ID)" \
 	-e BUILD_EPOCH="$(BUILD_EPOCH)" \
@@ -43377,15 +43414,15 @@ All Docker builds mount four host directories to persist Cargo, Rustup, sccache,
 
 | Cache | Local Path | Container Path |
 |-------|-----------|----------------|
-| Cargo home | `~/.cargo` | `/usr/local/share/cargo` |
-| Rustup home | `~/.rustup` | `/usr/local/share/rustup` |
-| sccache | `~/.cache/sccache` | `/root/.cache/sccache` |
-| Cargo target | `~/.cache/cargo-target/{project_name}` | `/app/target` |
+| Cargo home | `$PROJECT_TMP_DIR/rust/cargo` | `/usr/local/share/cargo` |
+| Rustup home | `$PROJECT_TMP_DIR/rust/rustup` | `/usr/local/share/rustup` |
+| sccache | `$PROJECT_TMP_DIR/rust/sccache` | `/root/.cache/sccache` |
+| Cargo target | `$PROJECT_TMP_DIR/rust/target` | `/app/target` |
 
 **Benefits:**
 - First build downloads crates once
 - Subsequent builds use cached crates
-- Shared across all projects on the same machine
+- Reused by builds and tests of this project; other projects have separate cache roots
 - Significantly faster builds after first run
 
 ## Target Details
@@ -43395,19 +43432,19 @@ All Docker builds mount four host directories to persist Cargo, Rustup, sccache,
 1. **Runs `clean` first** (removes previous build artifacts)
 2. Creates cache directories if needed
 3. Fetches crates (cached)
-4. Builds the DEBUG binaries: the local platform (`binaries/{project_name}`, plus `-cli` and `-agent` when they exist) and every platform (`binaries/{project_name}-{os}-{arch}`, 7 platforms)
+4. Builds the DEBUG binaries under `$PROJECT_TMP_DIR/rust/bin/`: the local platform (`{project_name}`, plus `-cli` and `-agent` when they exist) and every platform (`{project_name}-{os}-{arch}`, 7 platforms)
 5. Debug build: the `dev` cargo profile (debug info, no optimization), so a debugger or a backtrace shows real source lines; version info is still embedded via `build.rs` and env vars
 6. All builds via Docker (`casjaysdev/rust:latest`), in ONE container for the whole target (dependencies, the local binary and every platform in a single `sh -c` run, never a container per platform)
 7. Debug binaries are for development, debugging and the binary checks of `make test`; they are never published
 
 ### `make release`
 
-1. Empties `releases/` first and does not run `clean`
-2. Builds the PRODUCTION binaries for every platform into `releases/{project_name}-{os}-{arch}` (7 platforms; the CLI and agent binaries too when they exist)
+1. Empties `$PROJECT_TMP_DIR/rust/release/` first and does not run `clean`
+2. Builds the PRODUCTION binaries for every platform into `$PROJECT_TMP_DIR/rust/release/{project_name}-{os}-{arch}` (7 platforms; the CLI and agent binaries too when they exist)
 3. Production build: the `release` cargo profile from `Cargo.toml` (optimized, stripped, LTO), static musl binaries for Linux, version info embedded via `build.rs` and env vars
-4. Writes `releases/version.txt` with the current version (unprefixed)
-5. Creates the source archive (excludes `.git`, `.github`, `.gitea`, `binaries/`, `releases/`) and `sha256.txt` / `sha512.txt` for every file
-6. **Builds only: it never tags, pushes or creates a release.** CI/CD tags, builds and publishes (`v{version}` for a stable release), so `releases/` is for checking the production artifacts locally
+4. Writes `$PROJECT_TMP_DIR/rust/release/version.txt` with the current version (unprefixed)
+5. Creates the source archive (excludes `.git`, `.github`, `.gitea`, `binaries/`, `releases/`) and generates `sha256.txt` / `sha512.txt` for every other staged release asset; neither manifest includes itself or the other manifest
+6. **Builds only: it never tags, pushes or creates a release.** CI/CD tags, builds and publishes (`v{version}` for a stable release), so `$PROJECT_TMP_DIR/rust/release/` is for checking the production artifacts locally
 7. All builds via Docker (`casjaysdev/rust:latest`), in ONE container
 
 ### `make docker`
@@ -43437,28 +43474,28 @@ All Docker builds mount four host directories to persist Cargo, Rustup, sccache,
 
 | Command | Purpose | Output | When to Use |
 |---------|---------|--------|-------------|
-| `make build` | **Debug binaries** | `binaries/` (all 7 platforms) | Active coding, debugging, cross-platform verification |
+| `make build` | **Debug binaries** | `$PROJECT_TMP_DIR/rust/bin/` (all 7 platforms) | Active coding, debugging, cross-platform verification |
 | `make test` | **Phase 1 + Phase 2 basic tier** | Coverage report | Before commits; after code changes |
-| `make release` | **Production binaries** | `releases/` (all 7 platforms, source archive, checksums) | Checking the production artifacts locally |
+| `make release` | **Production binaries** | `$PROJECT_TMP_DIR/rust/release/` (all 7 platforms, source archive, checksums) | Checking the production artifacts locally |
 | `make docker` | **Container image** | Local image store | Container deployment |
-| `make clean` | **Housekeeping** | removes `binaries/` and `releases/` | Fresh start |
+| `make clean` | **Housekeeping** | removes `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/` | Fresh start |
 | `make help` | **Target list** | Terminal | Finding the right target |
 
 **Local Development Workflow:**
 
 | Stage | Command | Purpose |
 |-------|---------|---------|
-| **1. Coding** | `make build` | Debug binaries to `binaries/` |
+| **1. Coding** | `make build` | Debug binaries to `$PROJECT_TMP_DIR/rust/bin/` |
 | **2. Quick Test** | Run binary in Docker | Debug with curl, file, bash tools |
 | **3. Phase 1 + Phase 2 basic tier** | `make test` | Lints, vulnerability scan, unit tests, then `./tests/run_tests.sh` (start, `--help`, `--version`, CLI) |
 | **4. Full OS testing** | `./tests/incus.sh` | Real init systems (PREFERRED) |
-| **5. Production check** | `make release` | Production binaries to `releases/` |
+| **5. Production check** | `make release` | Production binaries to `$PROJECT_TMP_DIR/rust/release/` |
 
 **Debugging in Docker (Local Development):**
 
 ```bash
 # After make build, test in Docker with debug tools
-BUILD_DIR="$PWD/binaries"
+BUILD_DIR="$PROJECT_TMP_DIR/rust/bin"
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v "$BUILD_DIR:/app" \
@@ -43483,16 +43520,16 @@ docker run --rm \
 **Typical workflow:**
 ```bash
 # Active development
-# Debug binaries (symbols kept) to binaries/
+# Debug binaries (symbols kept) to $PROJECT_TMP_DIR/rust/bin/
 make build
-# Output: binaries/{project_name}, binaries/{project_name}-cli (debug)
+# Output: $PROJECT_TMP_DIR/rust/bin/{project_name}, $PROJECT_TMP_DIR/rust/bin/{project_name}-cli (debug)
 # Gates, unit tests and the basic binary checks (before every commit)
 make test
 
 # Before release
-# Production binaries (stripped) to releases/
+# Production binaries (stripped) to $PROJECT_TMP_DIR/rust/release/
 make release
-# Output: releases/{project_name}-{os}-{arch}, checksums and the source archive
+# Output: $PROJECT_TMP_DIR/rust/release/{project_name}-{os}-{arch}, checksums and the source archive
 # Full systemd testing (PREFERRED)
 ./tests/incus.sh
 ```
@@ -43501,31 +43538,31 @@ make release
 
 | Rule | Description |
 |------|-------------|
-| **binaries/** | Build output only - temporary, gitignored |
-| **releases/** | Release artifacts only - packaged for distribution |
+| **rust/bin/** | Local build output, outside the source checkout |
+| **rust/release/** | Release artifacts only - packaged for distribution |
 | **version.txt** | Every release includes `version.txt` with current version |
 
 ## NEVER Copy or Symlink Binaries
 
-**Binaries are NEVER copied or symlinked. They stay in `binaries/` until explicitly moved for release.**
+**Local binaries stay under `$PROJECT_TMP_DIR/rust/bin/`; release builds write fresh outputs under `$PROJECT_TMP_DIR/rust/release/`.**
 
 ### Prohibited Actions
 
 | Action | Example | Why Prohibited |
 |--------|---------|----------------|
-| **Symlink to PATH** | `ln -s binaries/app /usr/local/bin/app` | Creates maintenance nightmare |
-| **Copy to system dirs** | `cp binaries/app /usr/local/bin/` | Stale binaries, version confusion |
-| **Symlink for testing** | `ln -s ../binaries/app test/app` | Use full path instead |
-| **Copy between dirs** | `cp binaries/app releases/app` | Use the CI/CD release process (or the `make release` build below) |
-| **Install locally** | Any form of "installing" the binary on the development machine | Run from `binaries/` directly |
+| **Symlink to PATH** | `ln -s "$PROJECT_TMP_DIR/rust/bin/app" /usr/local/bin/app` | Creates maintenance nightmare |
+| **Copy to system dirs** | `cp "$PROJECT_TMP_DIR/rust/bin/app" /usr/local/bin/` | Stale binaries, version confusion |
+| **Symlink for testing** | `ln -s "$PROJECT_TMP_DIR/rust/bin/app" test/app` | Use the test container directly |
+| **Copy between dirs** | `cp "$PROJECT_TMP_DIR/rust/bin/app" "$PROJECT_TMP_DIR/rust/release/app"` | Use the CI/CD release process (or the `make release` build below) |
+| **Run locally in a container** | Any local binary verification | Mount `$PROJECT_TMP_DIR/rust/bin/` into the test container and run it there |
 
 ### Correct Usage
 
 | Task | WRONG | CORRECT |
 |------|-------|---------|
-| **Run binary** | `ln -s binaries/app ~/bin/app && app` | `./binaries/app` or `binaries/app` |
-| **Test binary** | `cp binaries/app /tmp/ && /tmp/app` | `./binaries/app --test` |
-| **Release** | `cp binaries/* releases/` by hand | CI/CD handles release artifacts; `make release` builds production binaries fresh into `releases/` for a local check |
+| **Run binary** | `ln -s "$PROJECT_TMP_DIR/rust/bin/app" ~/bin/app && app` | Run it inside Docker/Incus with `$PROJECT_TMP_DIR/rust/bin/app` mounted read-only |
+| **Test binary** | `cp "$PROJECT_TMP_DIR/rust/bin/app" "$RUN_DIR/app" && "$RUN_DIR/app"` | Run it inside its test container from `$PROJECT_TMP_DIR/rust/bin/app` |
+| **Release** | `cp $PROJECT_TMP_DIR/rust/bin/* $PROJECT_TMP_DIR/rust/release/` by hand | CI/CD handles release artifacts; `make release` builds production binaries fresh into `$PROJECT_TMP_DIR/rust/release/` for a local check |
 | **Deploy** | Copy binary to server | Use container or package manager |
 
 ### Why This Rule Exists
@@ -43540,14 +43577,14 @@ make release
 
 ### The Only Exceptions: CI/CD Release, `make release` and Disposable Test Containers
 
-The **only** times binaries are copied are the CI/CD release process, the `make release` target, which builds production binaries fresh into `releases/` (it never copies from `binaries/` and never uploads), and disposable test containers (below). In CI/CD they are:
+The **only** times binaries are copied are the CI/CD release process, the `make release` target, which builds production binaries fresh into `$PROJECT_TMP_DIR/rust/release/` (it never copies from the debug output and never uploads), and disposable test containers (below). In CI/CD they are:
 1. Built fresh by CI/CD
 2. Stripped (debug symbols removed)
 3. Uploaded directly to release (GitHub Releases, registry, etc.)
 
 **This is handled by CI/CD, not manual commands.**
 
-**Disposable test containers (the third exception).** `tests/*.sh` may push the binary into a Docker or Incus test container, and may copy it under another name inside that container for the rename test (PART 28). That copy exists only inside the container, the file in `binaries/` is never modified, and the container is removed when the test ends. Copies on the host (`/tmp`, `/usr/local/bin`, `releases/` by hand) stay prohibited, with ONE allowance: a test script may stage the binary it tests in its own `{tempdir}/{project_org}/{internal_name}-XXXXXX/` directory (to pick the musl build), and its `trap` removes that directory.
+**Disposable test containers (the third exception).** `tests/*.sh` may push the binary into a Docker or Incus test container, and may copy it under another name inside that container for the rename test (PART 28). That copy exists only inside the container, the file in `$PROJECT_TMP_DIR/rust/bin/` is never modified, and the container is removed when the test ends. Copies on the host (`/tmp`, `/usr/local/bin`, `releases/` by hand) stay prohibited, with ONE allowance: a test script may stage the binary it tests in its own `$PROJECT_TMP_DIR/runs/{run-id}/` directory (to pick the musl build), and its `trap` removes that directory.
 
 **Operator-side install (the fourth exception).** `--service --install` (PART 23) and the packages and installers (PART 24) place the binary at the service path (`/usr/local/bin/{project_name}`) on the machine that will run it. That is the operator's action on their own system: AI sessions and development workflows never run it on the development machine, and the rules above stay in force there.
 
@@ -43629,7 +43666,7 @@ The **only** times binaries are copied are the CI/CD release process, the `make 
 
 | Property | Value |
 |----------|-------|
-| Trigger | Daily schedule (3am UTC) + push to main |
+| Trigger | Daily schedule (3am UTC) + eligible code-changing push to main (documentation-only pushes filtered) |
 | Version format | `{commit_id}` - short git commit id, NO `v` prefix |
 | Release name | `devel` (single rolling release) |
 | version.txt | `{commit_id}` (e.g., `a1b2c3d`) |
@@ -43665,7 +43702,7 @@ The **only** times binaries are copied are the CI/CD release process, the `make 
 | File | Purpose | When Updated |
 |------|---------|--------------|
 | `release.txt` | Local-build version (Makefile only) | Manual |
-| `releases/version.txt` | Included in release archive | During release build |
+| `$PROJECT_TMP_DIR/rust/release/version.txt` | Included in release archive | During release build |
 
 ## Release Summary
 
@@ -44826,7 +44863,7 @@ $TEMP_DIR/
     └── data/
 ```
 
-**Why this works:** The `./volumes/` path in `docker run`/`docker-compose.yml` is relative to where the container command runs from, not where it lives in the repo. Dockerfile's `COPY docker/rootfs/ /` uses build context (`.` project root).
+**Why this works:** A relative host path in `docker run` is resolved from the CLI's current working directory. In Docker Compose, relative paths are resolved from the parent directory of the first Compose file (`-f`), or from the selected project directory; therefore, copy the Compose file into `$TEMP_DIR` and keep its `./volumes/` tree beside it there. Dockerfile's `COPY docker/rootfs/ /` uses the build context (`.` project root).
 
 ### Volume Paths (Local Side)
 
@@ -44877,8 +44914,8 @@ $TEMP_DIR/
 # Use git top-level
 PROJECT_ROOT="$(git rev-parse --show-toplevel)"
 # Or use absolute path: PROJECT_ROOT="/path/to/your/project"
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 
 # Copy docker-compose.yml
@@ -44894,9 +44931,9 @@ rm -rf "$TEMP_DIR"
 
 **Example paths:**
 ```
-/tmp/netutils/pastebin-aB3xY9/      # Example: pastebin project
-/tmp/apimgr/jokes-k9mN2p/           # Example: jokes project
-/tmp/casapps/linktree-Qw5rT1/       # Example: different org
+${TMPDIR:-$HOME/.local/tmp}/netutils/pastebin/
+${TMPDIR:-$HOME/.local/tmp}/apimgr/jokes/
+${TMPDIR:-$HOME/.local/tmp}/casapps/linktree/
 ```
 
 **Why temp dir:**
@@ -44998,8 +45035,8 @@ networks:
 
 **Run:**
 ```bash
-mkdir -p "${TMPDIR:-/tmp}/{project_org}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 cp docker/docker-compose.dev.yml "$TEMP_DIR/docker-compose.yml"
 cd "$TEMP_DIR" && docker compose up -d
@@ -45088,8 +45125,8 @@ networks:
 
 **Run:**
 ```bash
-mkdir -p "${TMPDIR:-/tmp}/{project_org}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 cp docker/docker-compose.yml "$TEMP_DIR/"
 cd "$TEMP_DIR" && docker compose up -d
@@ -45172,8 +45209,8 @@ networks:
 
 **AI/Automated Testing Workflow (fallback if no `tests/` script exists yet):**
 ```bash
-mkdir -p "${TMPDIR:-/tmp}/{project_org}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 cp docker/docker-compose.test.yml "$TEMP_DIR/docker-compose.yml"
 cd "$TEMP_DIR" && docker compose up --abort-on-container-exit
@@ -45361,7 +45398,7 @@ networks:
 |-------------|----------|
 | Release | Platform container registry (ghcr.io, registry.gitlab.com, etc.) |
 | Local development (`:dev`, `:test`) | Local Docker daemon only |
-| Rolling devel image (`:devel`) | Platform container registry; published only from `main` and the daily schedule by the `build-devel` job |
+| Rolling devel image (`:devel`) | Platform container registry; published by the `build-devel` job on eligible code-changing pushes to `main` and on the daily schedule; documentation-only pushes are skipped |
 
 ### Tag Rules
 
@@ -45397,7 +45434,7 @@ networks:
 - Auto-cancel older in-progress runs for the same ref on push workflows targeting `main`
 
 **CI/CD workflows MUST NOT:**
-- Reference local user paths like `~/.cargo` (use `/tmp/`, or a provider-native cache)
+- Do not store caches in home directories, bare `/tmp`, or secondary cache trees. Use the canonical paths in "Rust Dependency Caching" locally; CI may persist only those same paths using a provider-native cache service.
 - Use Makefile targets (commands must be explicit for visibility)
 - Depend on local Docker containers for builds (GitHub/Gitea Actions use native Rust)
 - Cross-cancel different release refs - only older runs for the exact same branch/tag ref may be auto-canceled
@@ -45422,12 +45459,12 @@ networks:
 
 | File | Trigger | Purpose |
 |------|---------|---------|
-| `ci.yml` | Push, PR to default branch; security jobs also run on weekly cron | Build + test + lint + coverage + secret scanning + image scanning + workflow-policy |
+| `ci.yml` | Code push, PR to default branch; markdown-only/documentation-only branch events are filtered; security jobs also run on weekly cron | Build + test + lint + coverage + secret scanning + image scanning + workflow-policy |
 | `release.yml` | Tag push (`v*`) | Production releases |
 | `beta.yml` | Push of a `*-beta` tag | Beta releases |
-| `devel.yml` | Daily at 3am UTC + push to main | Devel builds |
-| `docker.yml` | Version tag, push to main/beta + daily at 4am UTC | Standard Docker image (`build-standard` job) + devel image (`build-devel` job, `:devel`, built from `docker/Dockerfile.dev`) |
-| `docker-aio.yml` | Version tag, push to main/beta | All-in-one Docker image (`-aio` tags) — the only image type with its own dedicated workflow file |
+| `devel.yml` | Daily at 3am UTC + eligible code-changing push to main (documentation-only pushes filtered) | Devel builds |
+| `docker.yml` | Version tag, eligible code-changing push to main/beta + daily at 4am UTC | Standard Docker image (`build-standard` job) + devel image (`build-devel` job, `:devel`, built from `docker/Dockerfile.dev`) |
+| `docker-aio.yml` | Version tag, eligible code-changing push to main/beta (documentation-only pushes filtered) | All-in-one Docker image (`-aio` tags) — the only image type with its own dedicated workflow file |
 
 **Note:** By default Rust projects have no `build-toolchain.yml` or `docker/Dockerfile.build`. CI jobs use `container: image: casjaysdev/rust:latest` directly — no `ensure-build-image` gate, no toolchain image build step. A genuine custom need is the only exception, and then `Dockerfile.build` MUST be `FROM casjaysdev/rust:latest` with the standard toolchain workflow pattern.
 
@@ -45435,9 +45472,9 @@ networks:
 
 **Tag release auto-cancel policy:** Tag-only release workflows like `release.yml` MUST also use workflow concurrency, but only per exact tag ref. A newer run for `refs/tags/v1.2.3` should cancel the older `refs/tags/v1.2.3` run. A run for `v1.2.4` must NOT cancel `v1.2.3`.
 
-**Pull requests and merges:** a pull request (from a fork or a bot branch, the only kind there is) runs `ci.yml` only (build, test, lint, coverage, secret scan, workflow policy) — it never publishes an image or a release, and a fork PR receives no secrets. Merging into `main` is simply a push to that branch, so the merge triggers `ci.yml`, `devel.yml` (the rolling `devel` release) and `docker.yml` (the `{commit_id}` image and the `:devel` image). A beta is a pushed tag `YYYYMMDDHHMMSS-beta` (created by the maintainer), a stable release is a pushed `v*` tag, and neither is ever a merge. A PR and its target branch have different refs, so their concurrency groups never cancel each other.
+**Pull requests and merges:** a pull request (from a fork or a bot branch, the only kind there is) with code or non-documentation changes runs `ci.yml` only (build, test, lint, coverage, secret scan, workflow policy); markdown-only/documentation-only PRs are filtered and start no workflow — it never publishes an image or a release, and a fork PR receives no secrets. Merging into `main` is simply a push to that branch, so code-changing merges trigger `ci.yml`, `devel.yml` (the rolling `devel` release) and `docker.yml` (the `{commit_id}` image and the `:devel` image). A beta is a pushed tag `YYYYMMDDHHMMSS-beta` (created by the maintainer), a stable release is a pushed `v*` tag, and neither is ever a merge. A PR and its target branch have different refs, so their concurrency groups never cancel each other.
 
-**Markdown-only changes never build.** The branch triggers of `ci.yml`, `devel.yml`, `docker.yml` and `docker-aio.yml` carry `paths-ignore` for `**.md`, `docs/**` and `.claude/**`, so a spec, TODO or README commit starts no run; tag pushes, `workflow_dispatch` and the schedule are never filtered, and a commit that also changes code still builds. GitLab CI and Jenkins have no negated path filter, so the message of a markdown-only commit ends with `[skip ci]`, which GitHub, Gitea, Forgejo and GitLab honor natively and Jenkins honors through the SCM Skip plugin. A project that syncs its spec from a template therefore adds no CI load.
+**Markdown-only changes start no branch workflow.** The branch triggers of `ci.yml`, `devel.yml`, `docker.yml` and `docker-aio.yml` carry `paths-ignore` for `**.md`, `docs/**` and `.claude/**`; therefore markdown-only/documentation-only pushes and pull requests skip the entire workflow, including build, test, workflow-policy and secret-scan jobs. Tag pushes, `workflow_dispatch` and scheduled runs are not filtered, so the weekly full-history secret scan remains the backstop; a commit that also changes code still runs CI. GitLab CI and Jenkins have no negated path filter, so markdown-only commit messages end with `[skip ci]`, which GitHub, Gitea, Forgejo and GitLab honor natively and Jenkins honors through the SCM Skip plugin. A project that syncs its spec from a template therefore adds no CI load.
 
 ## Build Info Variables
 
@@ -45519,8 +45556,8 @@ jobs:
       - name: Enforce coverage threshold
         run: |
           THRESHOLD=60
-          mkdir -p "${TMPDIR:-/tmp}/${{ github.repository_owner }}"
-          COVDIR=$(mktemp -d "${TMPDIR:-/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}-XXXXXX")
+          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
+          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
           cargo llvm-cov --lcov --output-path "$COVDIR/coverage.lcov"
           PCT=$(lcov --summary "$COVDIR/coverage.lcov" 2>&1 | awk '/lines/ {gsub("%","",$2); print int($2)}')
           if [ "$PCT" -lt "$THRESHOLD" ]; then
@@ -45579,7 +45616,7 @@ jobs:
           extra_args: --results=${{ steps.scope.outputs.results }} --exclude-paths=.github/trufflehog-exclude.txt
 ```
 
-> **Note:** Security jobs (`secret-scan`, `workflow-policy`, `vuln-scan`, `image-scan`) are defined within `ci.yml`. They run on push, PR, and weekly schedule (`cron: '0 6 * * 1'`). Add `if: github.event_name != 'schedule'` to build/test/artifact jobs to skip non-security work on scheduled runs. Secret scanning is mandatory on every public repo via truffleHog (Apache-2.0). Use `github.event.before` / `github.event.after` for the scan range — never `default_branch`, which after a push resolves to the same commit as HEAD and silently skips the scan.
+> **Note:** Security jobs (`secret-scan`, `workflow-policy`, `vuln-scan`, `image-scan`) are defined within `ci.yml`. They run on eligible push/PR events and on the weekly schedule (`cron: '0 6 * * 1'`); markdown-only/documentation-only branch events are filtered before any job starts. Add `if: github.event_name != 'schedule'` to build/test/artifact jobs to skip non-security work on scheduled runs. Secret scanning is mandatory on every public repo via truffleHog (Apache-2.0). Use `github.event.before` / `github.event.after` for the scan range — never `default_branch`, which after a push resolves to the same commit as HEAD and silently skips the scan.
 
 > **Rust projects default to no build-toolchain workflow.** The `casjaysdev/rust:latest` image is a standard maintained image; the CI pattern uses `container: image: casjaysdev/rust:latest` directly in each job. A `docker/Dockerfile.build` + `build-toolchain.yml` is allowed only for a genuine custom need the image cannot satisfy, and then the build image MUST be `FROM casjaysdev/rust:latest` (extend, never replace).
 
@@ -46315,11 +46352,11 @@ jobs:
 
 | Trigger | Standard Tags | All-in-One Tags |
 |---------|---------------|-----------------|
-| **Any push to main** | `{commit_id}` | `{commit_id}-aio` |
+| **Eligible code-changing push to main** | `{commit_id}` | `{commit_id}-aio` |
 | Push of a `*-beta` tag | `beta`, `{commit_id}` | `beta-aio`, `{commit_id}-aio` |
 | Version tag (`v*`) | `{version}`, `latest`, `{yymm}` | `{version}-aio`, `latest-aio`, `{yymm}-aio` |
 
-**Note:** `:devel` is built by the `build-devel` job inside this same `docker.yml` workflow, from `docker/Dockerfile.dev`, on a daily schedule (`cron: '0 4 * * *'`) and on every push to `main`, plus `workflow_dispatch` on those branches. Standard image only — no `docker/Dockerfile.dev.aio` variant exists, so there is no `:devel-aio` tag.
+**Note:** `:devel` is built by the `build-devel` job inside this same `docker.yml` workflow, from `docker/Dockerfile.dev`, on a daily schedule (`cron: '0 4 * * *'`) and on eligible code-changing pushes to `main`, plus `workflow_dispatch` on those branches. Standard image only — no `docker/Dockerfile.dev.aio` variant exists, so there is no `:devel-aio` tag.
 
 **Notes:**
 - `{commit_id}` = short SHA (7 characters) from `git rev-parse --short=7 HEAD`
@@ -46781,12 +46818,12 @@ For self-hosted runners, change `runs-on: ubuntu-26.04` to your runner label.
 
 | File | Trigger | Purpose |
 |------|---------|---------|
-| `ci.yml` | Push and pull requests; weekly schedule for security jobs | Build, test, lint, coverage, security jobs |
+| `ci.yml` | Code pushes and pull requests; markdown-only/documentation-only branch events are filtered; weekly schedule for security jobs | Build, test, lint, coverage, security jobs |
 | `release.yml` | Tag push (`v*`) | Production releases |
 | `beta.yml` | Push of a `*-beta` tag | Beta releases |
-| `devel.yml` | Daily at 3am UTC + push to main | Devel builds |
-| `docker.yml` | Version tag, push to main/beta + daily at 4am UTC | Standard Docker image (`build-standard` job) + devel image (`build-devel` job, `:devel`, built from `docker/Dockerfile.dev`) |
-| `docker-aio.yml` | Version tag, push to main/beta | All-in-one Docker image (`-aio` tags) — the only image type with its own dedicated workflow file |
+| `devel.yml` | Daily at 3am UTC + eligible code-changing push to main (documentation-only pushes filtered) | Devel builds |
+| `docker.yml` | Version tag, eligible code-changing push to main/beta + daily at 4am UTC | Standard Docker image (`build-standard` job) + devel image (`build-devel` job, `:devel`, built from `docker/Dockerfile.dev`) |
+| `docker-aio.yml` | Version tag, eligible code-changing push to main/beta (documentation-only pushes filtered) | All-in-one Docker image (`-aio` tags) — the only image type with its own dedicated workflow file |
 
 > **Note:** Rust projects do not use a `build-toolchain.yml` on Gitea/Forgejo either. Use `container: image: casjaysdev/rust:latest` directly in each build job.
 
@@ -46847,8 +46884,8 @@ jobs:
       - name: Enforce coverage threshold
         run: |
           THRESHOLD=60
-          mkdir -p "${TMPDIR:-/tmp}/${{ gitea.repository_owner }}"
-          COVDIR=$(mktemp -d "${TMPDIR:-/tmp}/${{ gitea.repository_owner }}/${{ env.INTERNAL_NAME }}-XXXXXX")
+          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ gitea.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
+          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ gitea.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
           cargo llvm-cov --lcov --output-path "$COVDIR/coverage.lcov"
           PCT=$(lcov --summary "$COVDIR/coverage.lcov" 2>&1 | awk '/lines/ {gsub("%","",$2); print int($2)}')
           if [ "$PCT" -lt "$THRESHOLD" ]; then
@@ -48838,7 +48875,7 @@ docker:build-devel:
         --push \
         .
   rules:
-    # Every push to main plus the daily scheduled pipeline (the schedule targets the main branch)
+    # Eligible code-changing pushes to main plus the daily scheduled pipeline (the schedule targets the main branch)
     - if: $CI_COMMIT_TAG
       when: never
     - if: $CI_COMMIT_BRANCH == "main"
@@ -48880,7 +48917,7 @@ Create a second pipeline schedule so `docker:build-devel` also runs daily, indep
 | Target Branch | `main` |
 | Activated | Yes |
 
-This schedule, combined with the `docker:build-devel` job's push rule, gives `:devel` the same "main push + daily" cadence as GitHub/Gitea's `docker.yml` `build-devel` job.
+This schedule, combined with the `docker:build-devel` job's push rule, gives `:devel` the same "eligible code-changing push to main + daily" cadence as GitHub/Gitea's `docker.yml` `build-devel` job.
 
 ## Variable Mapping
 
@@ -48922,10 +48959,10 @@ Jenkins provides equivalent functionality to GitHub Actions, Gitea Actions, and 
 |---------|----------------|---------------|
 | Tag push | `when { buildingTag() }` | `release.yml` |
 | Beta tag | `when { tag '*-beta' }` | `beta.yml` |
-| Main | `when { branch 'main' }` | `devel.yml` |
+| Main | `when { branch 'main' }` | `devel.yml` (eligible code-changing pushes; documentation-only pushes are skipped) |
 | Scheduled | `triggers { cron('0 3 * * *') }` | `devel.yml` schedule |
-| Docker stages | `when { anyOf { branch 'main'; buildingTag() } }` | `docker.yml` (main pushes and version/beta tags; never other branches) |
-| Devel image | `triggers { cron('0 4 * * *') }` + `when { branch 'main' }`; it runs in every `main` build (push, 3am and 4am) | `docker.yml` `build-devel` job |
+| Docker stages | `when { anyOf { branch 'main'; buildingTag() } }` | `docker.yml` (eligible code-changing pushes to `main` and version/beta tags; documentation-only pushes are skipped) |
+| Devel image | `triggers { cron('0 4 * * *') }` + `when { branch 'main' }`; it runs for each eligible code-changing `main` push and scheduled main build (3am and 4am); documentation-only pushes are skipped | `docker.yml` `build-devel` job |
 
 ## Jenkinsfile
 
@@ -48948,10 +48985,10 @@ pipeline {
         RELDIR = 'releases'
         INTERNAL_NAME = '{internal_name}'
         // Jenkins-native Rust caches: persistent directories on the agent under JENKINS_HOME, never user home paths
-        CARGO_CACHE = "${JENKINS_HOME}/cache/${PROJECT_ORG}/${PROJECT_NAME}/cargo"
-        RUSTUP_CACHE = "${JENKINS_HOME}/cache/${PROJECT_ORG}/${PROJECT_NAME}/rustup"
-        SCCACHE_CACHE = "${JENKINS_HOME}/cache/${PROJECT_ORG}/${PROJECT_NAME}/sccache"
-        CARGO_TARGET = "${JENKINS_HOME}/cache/${PROJECT_ORG}/${PROJECT_NAME}/target"
+        CARGO_CACHE = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo"
+        RUSTUP_CACHE = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup"
+        SCCACHE_CACHE = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache"
+        CARGO_TARGET = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target"
 
         // =========================================================================
         // GIT PROVIDER CONFIGURATION
@@ -49717,7 +49754,7 @@ pipeline {
             }
         }
 
-        // Docker - matches docker.yml (main, version tags and *-beta tags)
+        // Docker - matches docker.yml (eligible code-changing pushes to main, version tags and *-beta tags; documentation-only pushes are skipped)
         stage('Docker') {
             agent { label 'amd64' }
             when {
@@ -49791,7 +49828,7 @@ pipeline {
             }
         }
 
-        // Docker All-in-One - matches docker.yml build-aio (main, version tags and *-beta tags)
+        // Docker All-in-One - matches docker.yml build-aio (eligible code-changing pushes to main, version tags and *-beta tags; documentation-only pushes are skipped)
         // AIO uses same repo with -aio tag suffix: {repo}:{tag}-aio
         stage('Docker AIO') {
             agent { label 'amd64' }
@@ -49863,7 +49900,7 @@ pipeline {
             }
         }
 
-        // Docker Devel - matches docker.yml build-devel job (main push + daily 4am UTC schedule)
+        // Docker Devel - matches docker.yml build-devel job (eligible code-changing push to main + daily 4am UTC schedule)
         // Never folded into the 'Docker' stage above. Builds from docker/Dockerfile.dev.
         stage('Docker Devel') {
             agent { label 'amd64' }
@@ -49938,7 +49975,7 @@ pipeline {
 | Agent labels | `amd64` and `arm64` MUST be available |
 | Docker | Required on all agents (builds use casjaysdev/rust:latest) |
 | Docker buildx | Required on amd64 agent for multi-arch builds |
-| Rust caches | `CARGO_CACHE`, `RUSTUP_CACHE`, `SCCACHE_CACHE` and `CARGO_TARGET`, directories under `${JENKINS_HOME}/cache/{project_org}/{project_name}/` (created by the Setup stage) |
+| Rust caches | `CARGO_CACHE`, `RUSTUP_CACHE`, `SCCACHE_CACHE` and `CARGO_TARGET`, directories under `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/rust/` |
 
 ### Credentials Setup (Jenkins → Credentials → Add Credentials)
 
@@ -49989,9 +50026,8 @@ REGISTRY = "ghcr.io/${PROJECT_ORG}/${INTERNAL_NAME}"
 | Stable | `release.yml` (tag push) | `BUILD_TYPE == 'release'` (tag) |
 | Beta | `beta.yml` (`*-beta` tag) | `BUILD_TYPE == 'beta'` (`*-beta` tag) |
 | Devel | `devel.yml` (schedule + main) | `BUILD_TYPE == 'devel'` (cron + main) |
-| Docker | `docker.yml` (main, version and beta tags) | Docker stage (main and tags) |
-| Docker devel | `docker.yml` `build-devel` job (`main` + daily schedule) | "Docker: Devel" stage (`main` only) + 4am cron |
-| Docker Devel | `docker.yml` `build-devel` job (`main` + daily schedule) | Docker Devel stage (`main` only) + `cron('0 4 * * *')` |
+| Docker | `docker.yml` (eligible code-changing pushes to `main`, version and beta tags; documentation-only pushes skipped) | Docker stage (eligible code-changing pushes and tags; documentation-only pushes skipped) |
+| Docker devel | `docker.yml` `build-devel` job (eligible code-changing `main` pushes + daily schedule) | "Docker: Devel" stage (eligible main builds; documentation-only pushes skipped) + 4am cron |
 
 ---
 
@@ -50047,13 +50083,13 @@ When a test or debug step requires `reboot`, `systemctl`, `iptables`, `mount`, p
 
 | REQUIRED | Example |
 |----------|---------|
-| Temp directory | `/tmp/{project_org}/{internal_name}-XXXXXX/` |
-| Volume mounts | `/tmp/{project_org}/{internal_name}-XXXXXX/volumes/` |
+| Temp directory | `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{run-id}/` |
+| Volume mounts | `$PROJECT_TMP_DIR/runs/{run-id}/volumes/` |
 | Test databases | In temp directory, never project |
 
 **The project directory is for SOURCE CODE ONLY. All runtime/test data goes to the OS temp directory.**
 
-**Build artifacts are not runtime or test data.** `make` writes them to `binaries/` and `releases/` in the project root (the Makefile's `BINDIR` and `RELDIR`, both gitignored), and the test scripts read the binaries from there; each script takes the directory from `BINDIR` (default `binaries`) and builds its host-platform binary into it directly (the scripts never call `make`), so a project that overrides it stays consistent. Everything a test or a running binary WRITES (configs, databases, logs, volumes) stays in the temp directory. The toolchain container mounts the project at `/app` as SOURCE (written only for the build output under `binaries/` and `releases/` and for the generated Swagger source); the prohibition on project-directory mounts covers runtime and test DATA, never that source mount. `make test` regenerates the Swagger source (`src/swagger/operations_generated.go` and `src/swagger/swagger.json`) before testing: those generated files are committed source and the one stated exception to "no project files during tests".
+**The checkout contains source, not generated artifacts.** Local Make targets write build binaries and release outputs to the single stable language output paths under `$PROJECT_TMP_DIR` (`go/bin` and `go/release`, or `rust/bin` and `rust/release`). Test coverage, logs, runtime data, and disposable output use a run directory under `$PROJECT_TMP_DIR/runs/`. Bind-mount these paths into build containers; do not write generated output into the checkout. CI may create artifacts in its ephemeral job workspace only when the provider's artifact uploader requires workspace-relative paths. `make test` may regenerate declared generated source files only when the template explicitly identifies them as committed source.
 
 ## AI Docker Compose Rules
 
@@ -50081,8 +50117,8 @@ When a test or debug step requires `reboot`, `systemctl`, `iptables`, `mount`, p
 **AI testing workflow (fallback, when no `tests/` script exists yet):**
 ```bash
 # 1. Create temp directory (REQUIRED)
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+TEMP_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 
 # 2. Copy ONLY docker-compose.test.yml to temp dir
@@ -50105,8 +50141,8 @@ rm -rf "$TEMP_DIR"
 | `./volumes/` | NEVER in the source repo | Pollutes project directory |
 | `./docker/rootfs/` | NEVER for runtime | Build-time overlay only |
 | `$TEMP_DIR/volumes/` | ALWAYS | Proper temp directory isolation |
-| `/tmp/{org}/{project}-XXXXXX/volumes/` | ALWAYS | Full path equivalent |
-| `binaries/`, `releases/` | ✅ Build output only | The one exception: gitignored artifacts written by `make build` and the test scripts, and nothing else in the project tree |
+| `$PROJECT_TMP_DIR/runs/{run-id}/volumes/` | ALWAYS | Runtime volume data under the stable project root |
+| `binaries/`, `releases/`, `target/` | ❌ Do not create | Local outputs belong under `$PROJECT_TMP_DIR/rust/`; CI may use its ephemeral workspace for uploaded artifacts |
 
 ### Summary
 
@@ -50151,117 +50187,92 @@ Config files are NEVER in the repository. They are generated at RUNTIME:
 
 ## Temporary Directory Structure
 
-**CRITICAL: NEVER use `/tmp` root directory directly. ALWAYS use `/tmp/{project_org}/{internal_name}-XXXXXX` structure.**
+Every project uses ONE stable temporary root. Do not create a new project root for each build, test, or E2E run:
 
-**FORBIDDEN:**
-- `/tmp/myfile` - Root tmp directory
-- `/tmp/{project_name}` - Missing org prefix
-- `mktemp -d` - No org/project structure
-- `/tmp/test-data` - Generic paths
+```text
+${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/
+├── go/{mod,build,bin,release}/ # Go module/build caches and local outputs
+├── rust/{cargo,rustup,sccache,target,bin,release}/ # Rust caches and local outputs
+├── android/{gradle,build}/ # Gradle user cache and Android build outputs
+└── runs/{run-id}/        # disposable runtime, test, coverage, and build outputs
+```
 
-**REQUIRED:**
-- `/tmp/{project_org}/{internal_name}-XXXXXX/` - Full structure
-- `/tmp/cloudops/echoip-aB3xY9/` - Org + project + random
-- `mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX"` - Proper command
+Only create the language-specific cache paths the project uses. `{internal_name}` is stable; never add a random suffix to the project root. The single root is `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}`. `$TMPDIR` wins when set; otherwise use `$HOME/.local/tmp` on every platform. Never fall back to `/tmp` directly.
 
-**See "Inferring Variables from Path" section for how to detect `ORG` and `PROJECT`.**
-
-### Creating Temp Directories
-
-**Always use `{project_org}/{internal_name}-` structure for identifiable temp dirs:**
-
-| Language | How to Create Prefixed Temp Dir |
-|----------|--------------------------------|
-| Shell | `mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}" && mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX"` |
-| Rust | `std::fs::create_dir_all(std::env::temp_dir().join(project_org))?; tempfile::Builder::new().prefix(&format!("{}-", project_name)).tempdir_in(std::env::temp_dir().join(project_org))?` |
-| Python | `os.makedirs(f"{tempfile.gettempdir()}/{project_org}", exist_ok=True); tempfile.mkdtemp(prefix=f"{project_name}-", dir=f"{tempfile.gettempdir()}/{project_org}")` |
-
-**Result:** `/tmp/cloudops/echoip-aB3xY9` or `/tmp/netutils/pastebin-k9mN2p` (identifiable by org and project)
-
-### Directory Structure
-
-| Purpose | Path Pattern | Example |
-|---------|--------------|---------|
-| Dev/Test runtime | `{tempdir}/{project_org}/{internal_name}-XXXXXX/` | `/tmp/{project_org}/{internal_name}-aB3xY9/` |
-| Config volume | `{tempdir}/{project_org}/{internal_name}-XXXXXX/volumes/config/` | `/tmp/{project_org}/{internal_name}-aB3xY9/volumes/config/` |
-| Data volume | `{tempdir}/{project_org}/{internal_name}-XXXXXX/volumes/data/` | `/tmp/{project_org}/{internal_name}-aB3xY9/volumes/data/` |
-
-### OS Temp Directories
-
-| OS | Default Temp Dir | Env Var |
-|----|------------------|---------|
-| Linux | `/tmp` | `$TMPDIR` |
-| macOS | `/var/folders/.../T/` | `$TMPDIR` |
-| Windows | `C:\Users\{user}\AppData\Local\Temp` | `%TEMP%` |
-| FreeBSD | `/tmp` | `$TMPDIR` |
-
-### Rules
-
-| Rule | Description |
-|------|-------------|
-| **NEVER** | Use project directory for test/runtime data |
-| **NEVER** | Hardcode `/tmp` - use `std::env::temp_dir()` or `mktemp` |
-| **NEVER** | Use bare `mktemp -d` without org prefix |
-| **ALWAYS** | Let `mktemp` fill the six trailing `X` of `{internal_name}-XXXXXX` itself; the 8-character `/dev/urandom` suffix is for container, instance and VM names (`--name`), never for directories |
-| **ALWAYS** | Use `{project_org}/{internal_name}-` structure for all temp dirs |
-| **ALWAYS** | Detect org from git remote or directory path |
-
-### Cleanup
-
-Remove ONLY the directory this run created, by the exact path saved when it was made. The org directory is shared by every project and every session of the organization: listing it is fine, deleting it or any other entry in it never is. `make clean` removes `BINDIR` and `RELDIR` only and never touches the temp directory. Directories left by other runs expire with the OS temp cleaner.
+### Shared project root and per-run isolation
 
 ```bash
-# List what exists for this org (read-only)
-ls -la "${TMPDIR:-/tmp}/${PROJECT_ORG}/"
-
-# Remove the directory THIS run created (the path saved from mktemp)
-rm -rf "$TEST_DIR"
+TMP_ROOT="${TMPDIR:-$HOME/.local/tmp}"
+PROJECT_TMP_DIR="$TMP_ROOT/$PROJECT_ORG/$INTERNAL_NAME"
+mkdir -p "$PROJECT_TMP_DIR/runs"
+RUN_DIR=$(mktemp -d "$PROJECT_TMP_DIR/runs/$INTERNAL_NAME-XXXXXX")
+trap 'rm -rf "$RUN_DIR"' EXIT INT TERM
 ```
 
-### Correct vs Incorrect
+`mktemp` is allowed only for a disposable child under this one root when concurrent runs need isolation. Save its exact path and clean only that run directory. Never make run-specific copies of a language cache (`cargo-cache-fresh`, `test-cargo-cache`, `build-cargo-cache`, or similar); every build and test uses the same cache path for that project and language.
 
-| WRONG | RIGHT | Why |
-|-------|-------|-----|
-| `/tmp/` | `/tmp/{project_org}/{internal_name}-XXXXXX/` | NEVER use root tmp |
-| `/tmp/myfile` | `/tmp/cloudops/echoip-aB3xY9/myfile` | Always use org/project structure |
-| `/tmp/echoip` | `/tmp/cloudops/echoip-kL9mN2/` | Missing org, missing random suffix |
-| `/tmp/test-data/` | `/tmp/devtools/quotesvc-Qw5rT1/test-data/` | Generic path not allowed |
-| `mktemp -d` | `mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX"` | Must include org/project |
-| `std::env::temp_dir()` alone | `tempfile::Builder::new().prefix(...).tempdir_in(std::env::temp_dir().join(project_org))?` | Must nest under org |
-| Hardcoded org name | Detect from git remote or path | Auto-detect, never hardcode |
+### Runtime code uses the same stable root
 
-**Rule: ALL temp directories MUST be under `{temp_root}/{project_org}/{internal_name}-XXXXXX/` - no exceptions. `{temp_root}` is the OS temp root: `$TMPDIR` when set, else `/tmp` on Linux and BSD, the per-user temp directory on macOS and `%TEMP%` on Windows; the org/project prefix applies under it on every platform, and `/tmp` in the examples stands for it.**
-
-### Summary: Temp Directory Rules
-
-**The ONLY acceptable temp directory pattern:**
+**Go:**
+```go
+func projectTempRoot(projectOrg, internalName string) (string, error) {
+    base := os.Getenv("TMPDIR")
+    if base == "" {
+        home, err := os.UserHomeDir()
+        if err != nil {
+            return "", fmt.Errorf("resolve home directory for temp root: %w", err)
+        }
+        base = filepath.Join(home, ".local", "tmp")
+    }
+    root := filepath.Join(base, projectOrg, internalName)
+    if err := os.MkdirAll(root, 0o700); err != nil {
+        return "", fmt.Errorf("create project temp root: %w", err)
+    }
+    return root, nil
+}
 ```
-/tmp/{project_org}/{internal_name}-XXXXXX/
+
+**Rust:**
+```rust
+fn project_temp_root(project_org: &str, internal_name: &str) -> std::io::Result<std::path::PathBuf> {
+    if let Some(root) = std::env::var_os("PROJECT_TMP_DIR").filter(|value| !value.is_empty()) {
+        let root = std::path::PathBuf::from(root);
+        std::fs::create_dir_all(&root)?;
+        return Ok(root);
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "home directory is unavailable"))?;
+    let base = std::env::var_os("TMPDIR")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".local").join("tmp"));
+    let root = base.join(project_org).join(internal_name);
+    std::fs::create_dir_all(&root)?;
+    Ok(root)
+}
 ```
 
-**Breaking it down:**
-- `/tmp/` or `$TMPDIR` - the OS temp root (`$TMPDIR`, else `/tmp`; the per-user temp directory on macOS; `%TEMP%` on Windows); the prefix below applies under it on every platform
-- `{project_org}/` - Organization directory (cloudops, acmesoft, etc.)
-- `{internal_name}-XXXXXX` - Project directory with random suffix
+Create run directories only under `project_temp_root(...).join("runs")`; never call `os.TempDir()` or `std::env::temp_dir()` alone for project-owned data.
 
-**Examples of CORRECT paths:**
-- `/tmp/cloudops/echoip-aB3xY9/`
-- `/tmp/netutils/pastebin-k9mN2p/`
-- `/tmp/apimgr/jokes-Qw5rT1/`
+### Language cache locations
 
-**Examples of WRONG paths:**
-- `/tmp/echoip/` (missing org)
-- `/tmp/myfile` (no structure at all)
-- `/tmp/test-data/` (generic path)
-- `/tmp/cloudops/` (no project directory)
+| Language | Canonical project cache paths | Tool settings |
+|----------|-------------------------------|---------------|
+| Go | `$PROJECT_TMP_DIR/go/{mod,build,bin,release}` | Set `GOMODCACHE` and `GOCACHE` to `go/mod` and `go/build`; local binaries and release outputs go in `go/bin` and `go/release`. |
+| Rust | `$PROJECT_TMP_DIR/rust/{cargo,rustup,sccache,target,bin,release}` | Set `CARGO_HOME`, `RUSTUP_HOME`, `SCCACHE_DIR`, and `CARGO_TARGET_DIR` to their matching paths; local binaries and release outputs go in `rust/bin` and `rust/release`. |
+| Android/Kotlin/Java | `$PROJECT_TMP_DIR/android/gradle` and `$PROJECT_TMP_DIR/android/build` | Set `GRADLE_USER_HOME`; configure every module's Gradle build directory under `android/build`. |
 
-**Why this structure:**
-- Prevents conflicts between projects
-- Makes cleanup exact: each run removes the one directory it created
-- Identifies which project created temp files
-- Prevents pollution of root `/tmp` directory
-- Multiple projects can run simultaneously
+Do not put caches or generated outputs in the source checkout, a container workspace, `$HOME/go`, `$HOME/.cache`, `$HOME/.cargo`, `$HOME/.gradle`, or a provider-specific alternate cache path. In containers, bind-mount the canonical host cache directories and set the corresponding tool variables inside the container. CI may use its native cache service only to persist these same canonical paths; it must not create a second cache tree.
 
+### Output and cleanup rules
+
+Persistent local build outputs go in the language-specific `bin`, `release`, or `target` paths listed above. Run-specific test data, coverage files, logs, E2E data, compose files, and runtime volumes go under `$PROJECT_TMP_DIR/runs/{run-id}/`. The repository contains source and intentional project files only. Do not create `binaries/`, `releases/`, `target/`, `.gradle/`, `.cache/`, `coverage.out`, or test logs in the checkout.
+
+Clean the current run directory with its saved exact path when the run ends. At least weekly, inspect `$PROJECT_TMP_DIR/runs/` and remove only run directories older than 7 days after confirming no process or container is using them. At least monthly, inspect the sizes of the project's language caches and outputs. Keep one cache per language; never create `fresh`, test-specific, or build-specific cache copies. Go's build cache is managed by the Go tool; `go clean -cache` clears it, while `go clean -modcache` removes the entire module cache and should be used only when reclaiming space justifies downloading dependencies again. `cargo clean` removes the project's Cargo build artifacts; Cargo manages its global registry cache automatically on supported versions. Gradle manages unused cache entries automatically, and `./gradlew clean` removes project build outputs. Stop active builds before cleanup and follow each tool version's documented cache behavior. Never delete the project root or caches as part of ordinary run cleanup.
+
+Use mode `0700` for the project root and run directories when they may hold credentials, test secrets, or private runtime data. Keep credentials out of build caches and logs.
 ## Container Usage
 
 **NEVER RUN BINARIES DIRECTLY ON THE LOCAL MACHINE. ALWAYS USE CONTAINERS.**
@@ -50276,7 +50287,7 @@ rm -rf "$TEST_DIR"
 | **NEVER run binaries locally** | All binaries run inside containers, never directly. This includes EVERY invocation: `--help`, `--version`, `--status` and any other flag. There is no harmless command |
 | **NEVER** | Run `cargo build` directly on local machine |
 | **NEVER** | Run `cargo test` directly on local machine |
-| **NEVER** | Run `binaries/{project_name}` on local machine |
+| **NEVER** | Run `$PROJECT_TMP_DIR/rust/bin/{project_name}` on local machine |
 | **NEVER** | Run `$BUILD_DIR/{project_name}` on local machine |
 | **ALWAYS** | Build inside container, run inside container |
 
@@ -50300,7 +50311,7 @@ rm -rf "$TEST_DIR"
 | **Shared run prefix** | Ad-hoc runs reuse the Makefile prefix flags: `--rm --no-healthcheck`, `--memory`, `--cpus`, `--cpu-shares` and the cache mounts. `--no-healthcheck` stops the toolchain image's service `HEALTHCHECK` from polling a one-shot container. Examples in this specification may show a shortened `docker run` (without `--name` or the shared prefix) to keep one subject visible; the rule governs every command a project ships (Makefile, scripts, docs, CI), where the full flags are written out |
 | **One container per phase** | Steps that belong together run in ONE `docker run ... sh -c "a && b && c"`, never a container per step (`cargo fetch`, then `cargo fmt --check`, then `cargo clippy`, then one crate's tests). Checks a Makefile target does not cover are batched into one container as well. The Makefile targets follow the same rule: `build`, `test` and `release` each run in ONE container, the cross-compile loop over every platform included |
 | **Gate once per change set** | `make test` runs ONCE, after the edits for a change are finished. A failure is fixed, then the full gate runs again; no container per hypothesis, per file or per formatting fix |
-| **Capture once** | Every long-running command an AI session runs (`make test`, `make build`, an image build, a `tests/*.sh` script, a sync) is captured to a log from its FIRST run, never rerun just to see its output. The log is a project-scoped temp file under `${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX/` (never in the project tree), written with `cmd 2>&1 | tee "$LOG" | tail -n 40` so the terminal shows only a short tail; the exit status is the command's own (`set -o pipefail`). After a failure the log is read with `grep` or `tail`, and the command is rerun only after a change that could alter the result. The log is removed when the task is done |
+| **Capture once** | Every long-running command an AI session runs (`make test`, `make build`, an image build, a `tests/*.sh` script, a sync) is captured to a log from its FIRST run, never rerun just to see its output. The log is a project-scoped temp file under `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX/` (never in the project tree), written with `cmd 2>&1 | tee "$LOG" | tail -n 40` so the terminal shows only a short tail; the exit status is the command's own (`set -o pipefail`). After a failure the log is read with `grep` or `tail`, and the command is rerun only after a change that could alter the result. The log is removed when the task is done |
 | **One at a time** | At most ONE toolchain container (a `make` target, a `tests/*.sh` script or an ad-hoc run) per repository at any moment; a second one never starts while the first is running. Sub-agents and forks never start containers: the main session runs the gate |
 | **Bounded** | Every container run has a time ceiling: the Makefile prefix wraps `docker run` in `timeout -k 30 $(DOCKER_TIMEOUT)` (default `3600`), and a script or an ad-hoc run does the same. A hung `go vet`, test or build is stopped by the ceiling instead of holding a container, CPU and memory for hours; a run that hits it is diagnosed, never retried with the same value. The signal is forwarded to the container's PID 1, and anything that survives is removed by exact name (Docker Container Rules) |
 | **Teardown even on failure** | A script that starts a container, sidecar, network or volume removes it in a `trap cleanup EXIT INT TERM` handler registered BEFORE the first one starts (see "Test Scripts (tests/ directory)") - a failed or interrupted run leaves nothing behind |
@@ -50353,7 +50364,7 @@ rm -rf "$TEST_DIR"
 | **Same rules** | Every backend follows "Incus Discipline" in its own terms: VM names `{project_name}-XXXXXXXX-{init}`, `trap cleanup EXIT INT TERM` before the first create (removing by exact name), caps (`VIRT_CPUS=2`, `VIRT_MEM_MB=4096`, `VIRT_DISK_GB=10`), a low CPU priority where the backend has one ("CPU priority of a VM" below), a ceiling on every wait and every hypervisor call (`VM_BOOT_WAIT`, default `180`; `VIRT_OP_TIMEOUT`, default `600`), one VM at a time, and an end-of-task check that lists nothing |
 | **Secure Boot** | Platform specific: each hypervisor has its own default and its own switch (table below). `VIRT_SECUREBOOT=default` (the default) leaves the hypervisor's setting untouched; `VIRT_SECUREBOOT=off` turns Secure Boot off for an image whose bootloader is not signed and fails to boot. Nothing is ever turned on or off silently, and `off` is never the default |
 | **Images** | Incus pulls `images:debian/trixie` and `images:alpine/{latest_stable}` itself. libvirt and VirtualBox have no image server: the caller points `VIRT_IMAGE_SYSTEMD` and `VIRT_IMAGE_OPENRC` at a cloud-init capable qcow2 (libvirt) or an OVA (VirtualBox). A missing or unreadable image exits `69` and names the variable |
-| **Guest access** | Incus uses its agent. libvirt and VirtualBox use SSH with a throwaway key pair generated under `{tempdir}/{project_org}/{internal_name}-XXXXXX/` and removed by the trap; the public key is injected through cloud-init, and host key checking is off because the VM is disposable |
+| **Guest access** | Incus uses its agent. libvirt and VirtualBox use SSH with a throwaway key pair generated under `$PROJECT_TMP_DIR/runs/{run-id}/` and removed by the trap; the public key is injected through cloud-init, and host key checking is off because the VM is disposable |
 
 **Backend operations (the six functions every backend implements):**
 
@@ -50721,7 +50732,7 @@ make test
 
 ### Coverage Enforcement
 
-**In CI/CD Pipeline (REQUIRED):** `PROJECT_NAME` and `INTERNAL_NAME` below come from the workflow's top-level `env:` block (PART 28; `INTERNAL_NAME` is the IDEA.md `internal_name`). A provider runs the toolchain either as a job container (`container: image: casjaysdev/go:latest`, where the same commands run directly and `COVDIR` is created inside that container under `/tmp/{project_org}/{internal_name}-XXXXXX`) or, as shown here, through an explicit `docker run` of the same image from a host-runner job; both are valid, and the example shows the `docker run` form because the coverage directory lives outside the workspace and is mounted in.
+**In CI/CD Pipeline (REQUIRED):** `PROJECT_NAME` and `INTERNAL_NAME` below come from the workflow's top-level `env:` block (PART 28; `INTERNAL_NAME` is the IDEA.md `internal_name`). A provider runs the toolchain either as a job container (`container: image: casjaysdev/go:latest`, where the same commands run directly and `COVDIR` is created inside that container under `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{run-id}`) or, as shown here, through an explicit `docker run` of the same image from a host-runner job; both are valid, and the example shows the `docker run` form because the coverage directory lives outside the workspace and is mounted in.
 
 ```yaml
 # .github/workflows/ci.yml (coverage job; the top-level env block sits above `jobs:` and every step sees it as a shell variable too)
@@ -50739,8 +50750,8 @@ test:
 
     - name: Run tests with coverage
       run: |
-        mkdir -p "${TMPDIR:-/tmp}/${{ github.repository_owner }}"
-        COVDIR=$(mktemp -d "${TMPDIR:-/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}-XXXXXX")
+        mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
+        COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
         echo "COVDIR=$COVDIR" >> "$GITHUB_ENV"
         cargo llvm-cov --workspace --lcov --output-path "$COVDIR/coverage.lcov"
 
@@ -50936,12 +50947,12 @@ This strategy is the developer's explicit full-app check (`tests/incus.sh`, or `
 
 ```bash
 # 1. Build in Docker (always use Docker for builds)
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-SCCACHE_CACHE="${SCCACHE_CACHE:-$HOME/.cache/sccache}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+BUILD_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
 mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v $PWD:/app \
@@ -51038,20 +51049,20 @@ set -eo pipefail
 PROJECT_NAME=$(basename "$PWD")
 PROJECT_ORG=$(basename "$(dirname "$PWD")")
 INTERNAL_NAME="${INTERNAL_NAME:-$PROJECT_NAME}"
-# make build writes to the Makefile's BINDIR (default binaries); the musl build is then staged in BUILD_DIR below
-MAKE_BINDIR="${BINDIR:-binaries}"
+# make build writes to the Makefile BINDIR (default $PROJECT_TMP_DIR/rust/bin); the musl build is then staged in BUILD_DIR below
+MAKE_BINDIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/bin}"
 
 # Create temp directory for build
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+BUILD_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 trap "rm -rf $BUILD_DIR" EXIT INT TERM
 
 # Rust cache directories (same as Makefile)
 # Cargo cache bind-mounted from host: CARGO_CACHE, RUSTUP_CACHE, SCCACHE_CACHE, and CARGO_TARGET (build artifacts)
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
-mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "${SCCACHE_CACHE:-$HOME/.cache/sccache}" "$CARGO_TARGET"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
+mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}" "$CARGO_TARGET"
 
 # Common docker run for Rust builds
 RUST_DOCKER="docker run --rm \
@@ -51059,7 +51070,7 @@ RUST_DOCKER="docker run --rm \
   -v $PWD:/app \
   -v $CARGO_CACHE:/usr/local/share/cargo \
   -v $RUSTUP_CACHE:/usr/local/share/rustup \
-  -v "${SCCACHE_CACHE:-$HOME/.cache/sccache}":/root/.cache/sccache \
+  -v "${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}":/root/.cache/sccache \
   -v $CARGO_TARGET:/app/target \
   -w /app \
   casjaysdev/rust:latest"
@@ -51304,8 +51315,8 @@ esac
 # Detect project info
 PROJECT_NAME=$(basename "$PWD")
 PROJECT_ORG=$(basename "$(dirname "$PWD")")
-# make build writes to the Makefile's BINDIR (default binaries); the musl build is then staged in BUILD_DIR below
-MAKE_BINDIR="${BINDIR:-binaries}"
+# make build writes to the Makefile BINDIR (default $PROJECT_TMP_DIR/rust/bin); the musl build is then staged in BUILD_DIR below
+MAKE_BINDIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/bin}"
 INTERNAL_NAME="${INTERNAL_NAME:-$PROJECT_NAME}"
 INTERNAL_ORG="${INTERNAL_ORG:-$PROJECT_ORG}"
 CONTAINER_PREFIX="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
@@ -51329,8 +51340,8 @@ INCUS_INSTALL_TIMEOUT="${INCUS_INSTALL_TIMEOUT:-900}"
 INCUS_RUN_TIMEOUT="${INCUS_RUN_TIMEOUT:-3600}"
 
 # Create temp directory for build
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+BUILD_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 cleanup() {
     local c
     for c in "${CONTAINERS[@]}"; do incus delete "$c" --force 2>/dev/null || true; done
@@ -51339,10 +51350,10 @@ trap 'rm -rf "$BUILD_DIR"; cleanup' EXIT INT TERM
 
 # Rust cache directories (same as Makefile)
 # Cargo cache bind-mounted from host: CARGO_CACHE, RUSTUP_CACHE, SCCACHE_CACHE, and CARGO_TARGET (build artifacts)
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
-mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "${SCCACHE_CACHE:-$HOME/.cache/sccache}" "$CARGO_TARGET"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
+mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}" "$CARGO_TARGET"
 
 # Common docker run for Rust builds
 RUST_DOCKER="docker run --rm \
@@ -51350,7 +51361,7 @@ RUST_DOCKER="docker run --rm \
   -v $PWD:/app \
   -v $CARGO_CACHE:/usr/local/share/cargo \
   -v $RUSTUP_CACHE:/usr/local/share/rustup \
-  -v "${SCCACHE_CACHE:-$HOME/.cache/sccache}":/root/.cache/sccache \
+  -v "${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}":/root/.cache/sccache \
   -v $CARGO_TARGET:/app/target \
   -w /app \
   casjaysdev/rust:latest"
@@ -51820,11 +51831,11 @@ detect_backend
 
 # Detect project info
 PROJECT_NAME=$(basename "$PWD")
-# The build output directory is the Makefile's BINDIR (default binaries)
-BIN_DIR="${BINDIR:-binaries}"
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
+# The build output directory is the Makefile BINDIR (default $PROJECT_TMP_DIR/rust/bin)
+BIN_DIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/bin}"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
 mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$CARGO_TARGET" "$BIN_DIR"
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v "$PWD:/app" -v "$CARGO_CACHE:/usr/local/share/cargo" -v "$RUSTUP_CACHE:/usr/local/share/rustup" -v "$CARGO_TARGET:/app/target" \
@@ -52018,9 +52029,9 @@ set -eo pipefail
 
 echo '=== Admin Authentication Tests ==='
 
-# Create temp dir using the mandated /tmp/{project_org}/{internal_name}-XXXXXX/ structure
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-TEST_TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+# Create temp dir using the mandated ${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{run-id}/ structure
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+TEST_TMPDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 
 # Start server normally (authentication required), capturing logs for token extraction
 /app/${PROJECT_NAME} --port 64580 > "${TEST_TMPDIR}/server.log" 2>&1 &
@@ -52195,10 +52206,10 @@ PROJECT_PATH="/root/Projects/github/apimgr/{project_name}"
 
 # Rust cache directories (same as Makefile - speeds up builds significantly)
 # Cargo cache bind-mounted from host: CARGO_CACHE, RUSTUP_CACHE, SCCACHE_CACHE, and CARGO_TARGET (build artifacts)
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
-mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "${SCCACHE_CACHE:-$HOME/.cache/sccache}" "$CARGO_TARGET"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
+mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}" "$CARGO_TARGET"
 
 # Common docker run for Rust commands
 RUST_DOCKER="docker run --rm \
@@ -52206,7 +52217,7 @@ RUST_DOCKER="docker run --rm \
   -v $PROJECT_PATH:/app \
   -v $CARGO_CACHE:/usr/local/share/cargo \
   -v $RUSTUP_CACHE:/usr/local/share/rustup \
-  -v "${SCCACHE_CACHE:-$HOME/.cache/sccache}":/root/.cache/sccache \
+  -v "${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}":/root/.cache/sccache \
   -v $CARGO_TARGET:/app/target \
   -w /app"
 
@@ -52312,7 +52323,7 @@ The table is illustrative — the rule is universal: enumerate IDEA.md's feature
 - Fixture data seeded into a fresh test database before the suite; never depends on prior runs
 - **Zero external network**: every outbound dependency (search providers, webhooks, GeoIP downloads, update checks) is stubbed with local mock HTTP servers (e.g. `wiremock` or a hand-rolled hyper listener) — the whole suite MUST pass offline
 - Server under test starts once per suite on a random free `64xxx` port, PID captured, killed and cleaned in teardown
-- Failure artifacts (screenshots, page HTML, server log) go to the `/tmp/{project_org}/{internal_name}-XXXXXX/` tempdir structure — never the project tree
+- Failure artifacts (screenshots, page HTML, server log) go to the `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{run-id}/` tempdir structure — never the project tree
 
 ### Invocation & CI
 
@@ -52333,15 +52344,15 @@ In addition to the committed suite, AI-driven exploratory testing with a real br
 
 ## Build and Test
 
-**Build outputs to `target/x86_64-unknown-linux-musl/release/`, copy to `binaries/`, test by running in container. Host cache dirs (`CARGO_CACHE`/`RUSTUP_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET`) keep builds fast.**
+**Build outputs to `$PROJECT_TMP_DIR/rust/target/` and `$PROJECT_TMP_DIR/rust/bin/`, test by running in container. Host cache dirs (`CARGO_CACHE`/`RUSTUP_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET`) keep builds fast.**
 
 ```bash
 # Rust cache directories (same as Makefile)
 # Cargo cache bind-mounted from host: CARGO_CACHE, RUSTUP_CACHE, SCCACHE_CACHE, and CARGO_TARGET (build artifacts)
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
-mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "${SCCACHE_CACHE:-$HOME/.cache/sccache}" "$CARGO_TARGET"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
+mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}" "$CARGO_TARGET"
 
 # Build (with caching)
 docker run --rm \
@@ -52349,12 +52360,12 @@ docker run --rm \
   -v $PWD:/app \
   -v $CARGO_CACHE:/usr/local/share/cargo \
   -v $RUSTUP_CACHE:/usr/local/share/rustup \
-  -v "${SCCACHE_CACHE:-$HOME/.cache/sccache}":/root/.cache/sccache \
+  -v "${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}":/root/.cache/sccache \
   -v $CARGO_TARGET:/app/target \
   -w /app \
   casjaysdev/rust:latest cargo build --release --target x86_64-unknown-linux-musl
 mkdir -p binaries
-cp "$CARGO_TARGET"/x86_64-unknown-linux-musl/release/{project_name} binaries/
+cp "$CARGO_TARGET"/x86_64-unknown-linux-musl/release/{project_name} "$PROJECT_TMP_DIR/rust/bin/"
 
 # Test in Docker (quick) - install tools first
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD/binaries:/app alpine:latest sh -c "
@@ -52367,13 +52378,13 @@ docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | 
 INSTANCE="{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
 trap 'for i in "$INSTANCE" "${INSTANCE}-openrc"; do incus delete --force "$i" 2>/dev/null || true; done' EXIT INT TERM
 incus launch images:debian/trixie "$INSTANCE" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
-incus file push binaries/{project_name} ${INSTANCE}/usr/local/bin/
+incus file push $PROJECT_TMP_DIR/rust/bin/{project_name} ${INSTANCE}/usr/local/bin/
 incus exec ${INSTANCE} -- {project_name} --help
 incus delete ${INSTANCE} --force
 
 # Test in Incus (full OS with OpenRC) - PREFERRED, newest numbered Alpine release
 incus launch images:alpine/3.24 "${INSTANCE}-openrc" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
-incus file push binaries/{project_name} ${INSTANCE}-openrc/usr/local/bin/
+incus file push $PROJECT_TMP_DIR/rust/bin/{project_name} ${INSTANCE}-openrc/usr/local/bin/
 incus exec ${INSTANCE}-openrc -- {project_name} --help
 incus delete ${INSTANCE}-openrc --force
 ```
@@ -52383,14 +52394,14 @@ incus delete ${INSTANCE}-openrc --force
 ```bash
 # Rust cache directories (same as Makefile)
 # Cargo cache bind-mounted from host: CARGO_CACHE, RUSTUP_CACHE, SCCACHE_CACHE, and CARGO_TARGET (build artifacts)
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
-mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "${SCCACHE_CACHE:-$HOME/.cache/sccache}" "$CARGO_TARGET"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
+mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}" "$CARGO_TARGET"
 
 # Create prefixed temp dir for test data
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-TEST_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+TEST_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 mkdir -p $TEST_DIR/{config,data,logs}
 
 # Build to binaries/ (with caching)
@@ -52399,12 +52410,12 @@ docker run --rm \
   -v $PWD:/app \
   -v $CARGO_CACHE:/usr/local/share/cargo \
   -v $RUSTUP_CACHE:/usr/local/share/rustup \
-  -v "${SCCACHE_CACHE:-$HOME/.cache/sccache}":/root/.cache/sccache \
+  -v "${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}":/root/.cache/sccache \
   -v $CARGO_TARGET:/app/target \
   -w /app \
   casjaysdev/rust:latest cargo build --release --target x86_64-unknown-linux-musl
 mkdir -p binaries
-cp "$CARGO_TARGET"/x86_64-unknown-linux-musl/release/{project_name} binaries/
+cp "$CARGO_TARGET"/x86_64-unknown-linux-musl/release/{project_name} "$PROJECT_TMP_DIR/rust/bin/"
 
 # Quick test in Docker (install tools first)
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD/binaries:/app alpine:latest sh -c "
@@ -52433,15 +52444,15 @@ rm -rf $TEST_DIR
 
 ```bash
 # Create prefixed temp dir
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-TEST_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
+TEST_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 mkdir -p $TEST_DIR/{config,data,logs}
 
 # Build
-CARGO_CACHE="${CARGO_CACHE:-$HOME/.cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-$HOME/.rustup}"
-SCCACHE_CACHE="${SCCACHE_CACHE:-$HOME/.cache/sccache}"
-CARGO_TARGET="${CARGO_TARGET:-$HOME/.cache/cargo-target/${PROJECT_NAME}}"
+CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
+RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
+SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
+CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
 mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v $PWD:/app \
@@ -52452,7 +52463,7 @@ docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | 
   -w /app \
   casjaysdev/rust:latest cargo build --release --target x86_64-unknown-linux-musl
 mkdir -p binaries
-cp "$CARGO_TARGET"/x86_64-unknown-linux-musl/release/{project_name} binaries/
+cp "$CARGO_TARGET"/x86_64-unknown-linux-musl/release/{project_name} "$PROJECT_TMP_DIR/rust/bin/"
 
 # Launch Incus container (use latest Debian stable)
 INSTANCE="{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
@@ -52460,7 +52471,7 @@ trap 'incus delete --force "$INSTANCE" 2>/dev/null || true' EXIT INT TERM
 incus launch images:debian/trixie "$INSTANCE" -c limits.cpu=2 -c limits.memory=4GiB -c limits.cpu.priority=2
 
 # Push binary and test data
-incus file push binaries/{project_name} ${INSTANCE}/usr/local/bin/
+incus file push $PROJECT_TMP_DIR/rust/bin/{project_name} ${INSTANCE}/usr/local/bin/
 incus exec ${INSTANCE} -- mkdir -p /etc/{internal_org}/{internal_name} /var/lib/{internal_org}/{internal_name}
 
 # Test
@@ -52596,11 +52607,11 @@ rm -rf $TEST_DIR
 |---------|---------|
 | Temp build dir | `rm -rf $BUILD_DIR` (saved from mktemp) |
 | Temp test dir | `rm -rf $TEST_DIR` (saved from mktemp) |
-| All mktemp dirs | Cleaned automatically on reboot |
-| Project binaries | `rm -rf binaries/{project_name}*` |
-| Project releases | `rm -rf releases/{project_name}*` |
+| Run output | Remove this run on exit; weekly prune completed runs older than 7 days after confirming no process or container uses them |
+| Project binaries | `rm -f "$PROJECT_TMP_DIR/rust/bin/"{project_name}*` |
+| Project releases | `rm -f "$PROJECT_TMP_DIR/rust/release/"{project_name}*` |
 
-**Note:** Always use `mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX"` and save the path to a variable for cleanup. Temp dirs are auto-cleaned on reboot.
+**Note:** Always use `mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX"` and save the path to a variable for cleanup. The project temp root persists; remove the current run on exit and inspect stale run directories at least weekly.
 
 ### NEVER Delete Without Confirmation
 
@@ -57033,7 +57044,7 @@ pub fn enforce_private(_path: &std::path::Path, _mode: u32) -> Result<(), AppErr
 | Tor Status | Indicator | ● Connected / ○ Not Installed / ⚠ Error |
 | Binary Path | Read-only text | Detected Tor binary location |
 | Binary Version | Read-only text | Tor version (e.g., "0.4.8.9") |
-| .onion Address | Read-only text | Full address with copy button |
+| .onion Address | Read-only text | Full address with copy button; this authenticated admin view remains available when public exposure is off |
 | Uptime | Read-only text | Time since Tor started |
 | Circuits Active | Read-only text | Number of active circuits |
 
@@ -57383,7 +57394,7 @@ make
 | 9+ chars | Months to years | Weeks to months |
 
 **Security Notes:**
-- .onion address shown only after admin authentication
+- Admin Tor page always requires authentication. Public surfaces (footer, `/server/help`, health `hostname`, and `/api/autodiscover`) publish the address without authentication only when `server.tor.expose` is `true`; with exposure off, it remains visible only in the authenticated admin page.
 - "Regenerate Address" requires confirmation modal (destructive - old address stops working)
 - Address regeneration logged to audit log
 - Imported keys should be generated on a trusted machine
@@ -57410,27 +57421,30 @@ make
 
 ```json
 {
-  "status": {
-    "state": "connected",
-    "binary_path": "/usr/bin/tor",
-    "binary_version": "0.4.8.9",
-    "onion_address": "exampleonionaddressv3fordemoabcdefghijklmnopqrstuvwxyz23.onion",
-    "uptime_seconds": 192600,
-    "circuits_active": 12
-  },
-  "config": {
-    "use_network": false,
-    "allow_user_preference": true,
-    "max_circuits": 32,
-    "circuit_timeout": 60,
-    "bootstrap_timeout": 180,
-    "safe_logging": true,
-    "max_streams_per_circuit": 100,
-    "close_circuit_on_stream_limit": true,
-    "bandwidth_rate": "1 MB",
-    "bandwidth_burst": "2 MB",
-    "num_intro_points": 3,
-    "virtual_port": 80
+  "ok": true,
+  "data": {
+    "status": {
+      "state": "connected",
+      "binary_path": "/usr/bin/tor",
+      "binary_version": "0.4.8.9",
+      "onion_address": "exampleonionaddressv3fordemoabcdefghijklmnopqrstuvwxyz23.onion",
+      "uptime_seconds": 192600,
+      "circuits_active": 12
+    },
+    "config": {
+      "use_network": false,
+      "allow_user_preference": true,
+      "max_circuits": 32,
+      "circuit_timeout": 60,
+      "bootstrap_timeout": 180,
+      "safe_logging": true,
+      "max_streams_per_circuit": 100,
+      "close_circuit_on_stream_limit": true,
+      "bandwidth_rate": "1 MB",
+      "bandwidth_burst": "2 MB",
+      "num_intro_points": 3,
+      "virtual_port": 80
+    }
   }
 }
 ```
@@ -57439,17 +57453,20 @@ make
 
 ```json
 {
-  "valid": false,
-  "errors": [
-    {
-      "field": "max_circuits",
-      "message": "Must be between 1 and 128"
-    },
-    {
-      "field": "bandwidth_burst",
-      "message": "Must be greater than or equal to bandwidth_rate"
-    }
-  ]
+  "ok": true,
+  "data": {
+    "valid": false,
+    "errors": [
+      {
+        "field": "max_circuits",
+        "message": "Must be between 1 and 128"
+      },
+      {
+        "field": "bandwidth_burst",
+        "message": "Must be greater than or equal to bandwidth_rate"
+      }
+    ]
+  }
 }
 ```
 
@@ -57457,10 +57474,13 @@ make
 
 ```json
 {
-  "success": true,
-  "message": "Configuration saved. Tor restarting...",
-  "status": {
-    "state": "restarting"
+  "ok": true,
+  "data": {
+    "success": true,
+    "message": "Configuration saved. Tor restarting...",
+    "status": {
+      "state": "restarting"
+    }
   }
 }
 ```
@@ -58689,25 +58709,28 @@ pub fn validate_i2p_config(config: &I2PConfig) -> Vec<ValidationError> {
 
 ```json
 {
-  "status": {
-    "state": "running",
-    "provider": "i2pd",
-    "binary_path": "/usr/bin/i2pd",
-    "sam_address": "127.0.0.1:7656",
-    "eepsite_address": "examplei2paddressbase32fordemoabcdefghijklmnopqrstuv.b32.i2p",
-    "uptime_seconds": 192600
-  },
-  "config": {
-    "enabled": true,
-    "binary": "",
-    "sam_address": "127.0.0.1:7656",
-    "virtual_port": 80,
-    "inbound_length": 3,
-    "outbound_length": 3,
-    "inbound_quantity": 5,
-    "outbound_quantity": 5,
-    "signature_type": 7,
-    "bootstrap_timeout": 300
+  "ok": true,
+  "data": {
+    "status": {
+      "state": "running",
+      "provider": "i2pd",
+      "binary_path": "/usr/bin/i2pd",
+      "sam_address": "127.0.0.1:7656",
+      "eepsite_address": "examplei2paddressbase32fordemoabcdefghijklmnopqrstuv.b32.i2p",
+      "uptime_seconds": 192600
+    },
+    "config": {
+      "enabled": true,
+      "binary": "",
+      "sam_address": "127.0.0.1:7656",
+      "virtual_port": 80,
+      "inbound_length": 3,
+      "outbound_length": 3,
+      "inbound_quantity": 5,
+      "outbound_quantity": 5,
+      "signature_type": 7,
+      "bootstrap_timeout": 300
+    }
   }
 }
 ```
@@ -58925,7 +58948,7 @@ The CLI never adds URLs that weren't in the health response's `cluster.nodes` �
 |------|--------|
 | 1. Discover | CLI's `/api/autodiscover` response includes `cli_versions: { "linux-amd64": {"version": "1.2.3", "sha256": "..."}, ... }` and `cli_min_version` (the value of `server.update.cli_min_version`; omitted or empty means no minimum is enforced). CLI checks on every start (it's short-lived; no separate poll loop needed) and additionally on `{project_name}-cli --update check`. |
 | 2. Decide | If `current_version < cli_versions[os-arch].version`: prompt the user (interactive) OR auto-update silently (when `update.auto: true` AND the run is non-interactive; `update.auto` is the consent and nothing earlier is required). If `current_version < cli_min_version`: refuse to make further requests until updated; print "this CLI is too old; the server requires {min_version} — run '{project_name}-cli --update yes' to upgrade." |
-| 3. Download | Fetch `{base}/cli/binaries/{project_name}-cli-{os}-{arch}` over HTTPS (with bearer token if logged in; without if `--update` is run pre-login). Save to a tmp path (`/tmp/{project_org}/{internal_name}-XXXXXX/cli.update.tmp` per the spec's tmp-dir rules). |
+| 3. Download | Fetch `{base}/cli/binaries/{project_name}-cli-{os}-{arch}` over HTTPS (with bearer token if logged in; without if `--update` is run pre-login). Save to a tmp path (`${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{run-id}/cli.update.tmp` per the spec's tmp-dir rules). |
 | 4. Verify SHA-256 | Same `verify_checksum()` from PART 23 — match against the `sha256` from autodiscover. Mismatch → delete temp, abort with stderr error. |
 | 5. Atomic swap | Same platform-specific `replace_binary()` from PART 23. The CLI is user-installed (typically `/usr/local/bin/` or `~/bin/`) — if the user lacks write permission to the install path, CLI prints "you do not have permission to update {binary_path}; ask your admin or move the binary to a writable path" and exits cleanly. |
 | 6. Re-exec | After successful replace, CLI calls `exec` via `std::os::unix::process::CommandExt::exec` with the original argv to continue the in-progress command. (Server / agent restart via service manager; CLI just re-execs since it's foreground.) |
@@ -62090,13 +62113,13 @@ pub fn detect_input(args: &[String]) -> InputSource {
 ### Local Development (Makefile + Docker)
 
 ```bash
-# Debug binaries (symbols kept) to binaries/
+# Debug binaries (symbols kept) to $PROJECT_TMP_DIR/rust/bin/
 make build
-# Output: binaries/{project_name}, binaries/{project_name}-cli (debug)
+# Output: $PROJECT_TMP_DIR/rust/bin/{project_name}, $PROJECT_TMP_DIR/rust/bin/{project_name}-cli (debug)
 
-# Production binaries (stripped) to releases/
+# Production binaries (stripped) to $PROJECT_TMP_DIR/rust/release/
 make release
-# Output: releases/{project_name}-{os}-{arch}, checksums and the source archive
+# Output: $PROJECT_TMP_DIR/rust/release/{project_name}-{os}-{arch}, checksums and the source archive
 ```
 
 ### CI/CD (Direct cargo build - NOT Makefile)
@@ -62501,7 +62524,7 @@ Server: https://{project_name}.example.com
 Server Version: {project_version} (compatible)
 ```
 
-**Version compatibility check:** CLI reads the `version` field of the server's `/api/autodiscover` response and warns if versions differ significantly.
+**Version compatibility check:** CLI reads the `version` field of the server's `/api/autodiscover` response and warns when the CLI and server major versions differ. Minor and patch differences do not trigger a warning.
 
 ## CLI Is Required for All Projects
 
@@ -62932,7 +62955,7 @@ Flags:
 --status                               - Show agent health
 
 --service CMD                          - Service management (start|restart|stop|reload|--install|--uninstall|--disable); `status` is the top-level `--status`, not a service subcommand
---update [CMD]                         - Check/perform self-update
+--update [CMD]                         - Check/perform self-update; client follows the connected server channel
 
 Shells: completions for bash, zsh, fish, powershell, pwsh; init for those and also sh, dash, ksh (sh, dash and ksh have no programmable completion, so `completions` with them is a usage error, exit 2)
 ```
@@ -63214,6 +63237,10 @@ mode: ""
 {PROJECT_NAME}_DEBUG=true
 ```
 
+### Agent Binary Distribution
+
+**The server does not build or download agent binaries.** The operator, container image or package provisions release files in `{data_dir}/agent/`: `{project_name}-agent-{os}-{arch}[.exe]`, one `version.txt` shared by that release, and `sha256.txt` in standard `sha256sum` format. The supported platform keys are the same `{os}-{arch}` values used by the agent release matrix. On startup and whenever this directory changes, the server reads the version, parses the manifest and recomputes each binary's SHA-256. It publishes only files with a matching manifest entry and checksum in `agent_versions`; invalid or missing files are omitted and logged by filename without exposing their contents. The authenticated `{base}/agent/binaries/{project_name}-agent-{os}-{arch}` route streams only a published binary and returns `404 NOT_FOUND` for missing or invalid assets. An empty or missing directory publishes `agent_versions: {}`. `agent_min_version` remains the independent server-side minimum from `server.update.agent_min_version`.
+
 ### Agent Auto-Update
 
 **The agent follows the same flow as the CLI ("CLI Auto-Update") and the server's self-update (PART 23), adapted for a long-running daemon: it never prompts, installs nothing unless `update.auto` is true, and restarts through its service manager.**
@@ -63222,7 +63249,7 @@ mode: ""
 |------|--------|
 | 1. Discover | `/api/autodiscover` returns `agent_versions: { "linux-amd64": {"version": "1.2.3", "sha256": "..."}, ... }` and `agent_min_version` (the value of `server.update.agent_min_version`; empty means no minimum). The agent checks on every (re)connect and every `update.check_interval` (default `6h`). |
 | 2. Decide | If `current_version < agent_versions[os-arch].version`: with `update.auto: false` (default) the agent installs nothing and reports `update_available: {version}` in its next health payload so the server shows it to admins; with `update.auto: true` it continues. If `current_version < agent_min_version`: the agent stops collecting (the offline buffer is kept), keeps health reporting, reports `update_required`, and waits; it installs only when `update.auto: true` or `--update yes` is run. |
-| 3. Download | Fetch `{base}/agent/binaries/{project_name}-agent-{os}-{arch}` over HTTPS with the agent token (always authenticated). Save to a tmp path (`/tmp/{project_org}/{internal_name}-XXXXXX/agent.update.tmp` per the spec's tmp-dir rules). |
+| 3. Download | Fetch `{base}/agent/binaries/{project_name}-agent-{os}-{arch}` over HTTPS with the agent token (always authenticated). Save to a tmp path (`${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{run-id}/agent.update.tmp` per the spec's tmp-dir rules). |
 | 4. Verify SHA-256 | Same `verifyChecksum()` from PART 23 — match against the `sha256` from autodiscover. Mismatch → delete temp, emit `agent.update_checksum_invalid`, keep running the current version. |
 | 5. Flush | Flush the offline buffer to the server, bounded by `server.timeout`, so no collected items are lost to the restart. |
 | 6. Atomic swap | Same platform-specific `replaceBinary()` from PART 23. If the agent lacks write permission to its install path, emit `agent.update_failed` with the path and keep running. |
@@ -63591,7 +63618,7 @@ src/
 **`make build` automatically builds all components if their source directories exist:**
 
 ```
-binaries/
+$PROJECT_TMP_DIR/rust/bin/
 ├── {project_name}                         # Local server binary - for testing
 ├── {project_name}-cli                     # Local CLI binary (if src/client/ exists)
 ├── {project_name}-agent                   # Local agent binary (if src/agent/ exists)
@@ -63933,7 +63960,7 @@ Admin clicks "Invite New User"
 
 ### Scoped Notification Preferences
 
-**Users choose per event and channel, never per category.** The page `/users/settings/notifications` is generated from the PART 17 Preference Schema ("Notification Settings"): required Security events are locked On and every other event has its own WebUI and Email toggles (an event without an email template is WebUI-only). There are no category switches and no mentions, followers, marketing or newsletter keys; the Email column needs SMTP.
+**Users choose per event and channel, never per category.** The page `/users/settings/notifications` is generated from the PART 17 Preference Schema ("Notification Settings"): required Security events are locked On and every other event has per-channel WebUI and Email toggles plus Web Push when that feature is enabled (an event without an email template is WebUI-only). There are no category switches and no mentions, followers, marketing or newsletter keys; the Email column needs SMTP.
 
 **SMTP Requirement:**
 - All email notifications require working SMTP configuration
@@ -64862,8 +64889,8 @@ server:
           client_id: "{client_id}"
           client_secret: "{client_secret}"
           scopes: ["openid", "profile", "email", "groups"]
-          # Auto-create regular user on first login (ONLY if multi-user is enabled)
-          auto_register: true
+          # Require explicit provisioning by default; set true only when automatic account creation is intended (ONLY if multi-user is enabled)
+          auto_register: false
           # Map OIDC claims to user fields
           claims_mapping:
             username: "preferred_username"
@@ -64923,8 +64950,8 @@ server:
           bind_password: "{ldap_password}"
           base_dn: "dc=example,dc=com"
           user_filter: "(uid={username})"
-          # Auto-create regular user on first login (ONLY if multi-user is enabled)
-          auto_register: true
+          # Require explicit provisioning by default; set true only when automatic account creation is intended (ONLY if multi-user is enabled)
+          auto_register: false
           # Map LDAP attributes to user fields
           attributes:
             username: "uid"
@@ -65015,8 +65042,8 @@ server:
           sign_requests: true
           # Allowed clock skew when validating assertion NotBefore/NotOnOrAfter
           clock_skew: 2m
-          # Auto-create regular user on first login (ONLY if multi-user enabled)
-          auto_register: true
+          # Require explicit provisioning by default; set true only when automatic account creation is intended (ONLY if multi-user enabled)
+          auto_register: false
           # Map SAML assertion attributes to user fields
           attribute_mapping:
             username: "urn:oid:0.9.2342.19200300.100.1.1"
@@ -65245,7 +65272,7 @@ server:
 
 **First-login rule for regular users:**
 - If external authentication is creating a new local user record, complete external authentication first, store the identity in a short-lived pre-auth session, then send the user to `/server/auth/external/username`
-- The form MUST be prefilled with a normalized candidate derived from the mapped username claim first, then email localpart or another documented stable claim if needed
+- The browser POST is bound to the short-lived pre-auth session and CSRF token; there is no API mirror for this step. The form MUST be prefilled with a normalized candidate derived from the mapped username claim first, then email localpart or another documented stable claim if needed
 - Normalization MUST strip a leading `@`; if the candidate is an email address, use only the localpart before `@`
 - If the normalized candidate is blocked or collides, the server MUST generate an available suggestion by appending random numeric digits, but MUST still show the final suggestion to the user before account creation
 - The username-selection step MUST use the same global namespace validation as local registration (`reserved` + existing user + existing org collision)
@@ -65268,7 +65295,7 @@ server:
 
 **First-login rule for Server Admins:**
 - If external authentication is creating a new local admin record, complete external authentication first, store the identity in a short-lived pre-auth session, then send the admin to `/server/auth/external/username`
-- The form MUST be prefilled with a normalized candidate derived from the mapped username claim first, then email localpart or another documented stable claim if needed
+- The browser POST is bound to the short-lived pre-auth session and CSRF token; there is no API mirror for this step. The form MUST be prefilled with a normalized candidate derived from the mapped username claim first, then email localpart or another documented stable claim if needed
 - Normalization MUST strip a leading `@`; if the candidate is an email address, use only the localpart before `@`
 - If the normalized candidate is blocked or collides, the server MUST generate an available suggestion by appending random numeric digits, but MUST still show the final suggestion to the admin before account creation
 - The username-selection step MUST validate:
@@ -65346,7 +65373,7 @@ server:
 **Sane Defaults:**
 - `admin_groups`: Empty (no external groups granted admin by default)
 - `role_mapping`: Empty (users get default role unless mapped)
-- `auto_register`: `false` (users must be pre-created unless enabled)
+- `auto_register`: `false` for OIDC, LDAP and SAML (users must be pre-created unless an administrator explicitly enables registration)
 - Group membership checked on every login (not cached)
 
 ### Why This Separation?
@@ -65745,24 +65772,24 @@ Privacy Settings (/users/settings/privacy)
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| One row per event of the "Preference Schema" (PART 17) | Two toggles: WebUI and Email | The event's default | The page is generated from the schema and grouped by the event's category; the choice is per event and channel and is stored in the `notifications` JSON document of the user row (`notifications.webui.{event}`, `notifications.email.{event}`) |
+| One row per event of the "Preference Schema" (PART 17) | WebUI, Email (when an email template exists), and Web Push toggles | The event's default | Rows are grouped under presentation-only category headings; no category toggle or key exists. Per-event choices are stored in the user row as `notifications.webui.{event}`, `notifications.email.{event}`, and `notifications.webpush.{event}` |
 | Security events | Locked toggles (On) | On | Required events (password changes, new logins, 2FA changes) cannot be disabled and are never stored |
-| Browser push | Subscribe button | Off | Subscribing through the browser permission prompt creates the push subscription ("Push" in PART 16); there is no stored on/off column, and an unsubscribed browser receives nothing |
+| Browser push | Subscribe / Unsubscribe | Off | Browser permission and an active subscription are separate from event preferences; the subscription is stored in `push_subscriptions`, and `push_enabled` is derived from whether an active subscription exists |
 
-There are no other notification columns or keys: no per-category toggle, no digest frequency and no mentions or product-update flags outside the schema.
+There is no per-category preference key, digest frequency, mentions preference or product-update flag outside the schema. Web Push preferences are event-level and exist only when closed-app notifications are enabled; subscription state is stored separately.
 
 **Notification Settings Form Example:**
 ```
 Notification Settings (/users/settings/notifications)
 ┌─────────────────────────────────────────────────────────────┐
-│  Event                                      WebUI    Email  │
+│  Event                                      WebUI    Email   Web Push │
 │  ─────────────────────────────────────────────────────────  │
-│  Security (required) 🔒                     [ON ]   [ON ]   │
+│  Security (required) 🔒                     [ON ]   [ON ]   [ON ]    │
 │  Password changes, new logins, 2FA changes. Cannot be off.  │
 │                                                             │
 │  {Category}                                                 │
-│  {Event label}                              [ON ]   [OFF]   │
-│  {Event label}                              [ON ]   [ON ]   │
+│  {Event label}                              [ON ]   [OFF]   [OFF]     │
+│  {Event label}                              [ON ]   [ON ]   [OFF]     │
 │                                                             │
 │  Browser push                       [Subscribe in browser]  │
 │                                                             │
@@ -65866,7 +65893,8 @@ GET /api/{api_version}/users/settings
     },
     "notifications": {
         "webui": { "{event}": true },
-        "email": { "{event}": false }
+        "email": { "{event}": false },
+        "webpush": { "{event}": false }
     },
     "appearance": {
         "theme": "dark",
@@ -66054,7 +66082,7 @@ PATCH /api/{api_version}/users/settings
 | `/api/mcp`, `/mcp`, `/api/{api_version}/server/mcp` | POST | Bearer REQUIRED on every MCP request (`401` without one); what the token may do is the API's own scope and per-operation rules | MCP endpoint — see "MCP Endpoint"; the credential is the API's Bearer token |
 | `/api/autodiscover` | GET | None | Discovery document: `name`, `version`, `api.current_version`, `urls`, the exposed `onion` and `i2p`, and the CLI/agent update versions; no settings or schema. On a Tor request `urls` is empty and only `onion` is set ("Autodiscover response") |
 | `/api/{api_version}/server/healthz` | GET | None | Public JSON health |
-| `/api/{api_version}/server/reports/{type}` | POST | None | Public reports sink (CSP, NEL, deprecation, intervention, crash, error, default). See PART 34 → "Public Reports Scope". Browsers cannot present credentials when emitting these reports. Rate-limited per-IP. |
+| `/api/{api_version}/server/reports/{name}` | POST | None | Public reports sink (CSP, NEL, deprecation, intervention, crash, error, default). See PART 34 → "Public Reports Scope". Browsers cannot present credentials when emitting these reports. Rate-limited per-IP. |
 | `/server/security` | GET | None | Security overview page (HTML) — human-readable security.txt + reporting instructions. See PART 11 → "Security Reports". |
 | `/server/security/policy` | GET | None | Disclosure policy page (HTML). See PART 11 → "Security Reports". |
 | `/server/security/thanks` | GET | None | Acknowledgments / hall-of-fame (HTML). See PART 11. |
@@ -66604,7 +66632,6 @@ Organizations - only for projects with multi-user collaboration.
 | `/api/{api_version}/server/auth/saml` | GET | List enabled SAML providers and their display names for login UI/client selection |
 | `/api/{api_version}/server/auth/saml/{provider}` | GET | Begin SAML login: returns `{ redirect_url, request_id }` for the native client to open in a system browser |
 | `/api/{api_version}/server/auth/saml/{provider}/exchange` | POST | Exchange `request_id` (+ one-time `code`) for a session token once the browser ACS callback has completed; returns `202 pending` until then |
-| `/api/{api_version}/server/auth/external/username` | POST | Complete external user/admin account creation after the first-login username confirmation step |
 
 **OIDC API-mode (native/JSON client) flow:** the OIDC redirect lands in a browser, so the native client never holds the OAuth state or the PKCE verifier; the server does, in a short-lived transaction.
 
@@ -67051,7 +67078,7 @@ mysql://[username[:password]@]host[:port]/database[?params]
 ```yaml
 # All tables go in same database with prefixes:
 # - srv_* tables (config, admin_sessions, rate_limits, audit_log, scheduler_*, backups)
-# - usr_* tables (admins, users, tokens, password_resets, email_verifications, totp_secrets, passkeys, trusted_devices, user_sessions)
+# - usr_* tables (admins, users, tokens, password_resets, password_history, email_verifications, totp_secrets, passkeys, trusted_devices, user_sessions)
 ```
 
 ### Table Prefixes in Shared Database
@@ -67059,7 +67086,7 @@ mysql://[username[:password]@]host[:port]/database[?params]
 | Prefix | Tables |
 |--------|--------|
 | `srv_` | `srv_config`, `srv_config_meta`, `srv_admin_sessions`, `srv_rate_limits`, `srv_audit_log`, `srv_scheduler_tasks`, `srv_scheduler_history`, `srv_backups` |
-| `usr_` | `usr_admins`, `usr_users`, `usr_tokens`, `usr_password_resets`, `usr_email_verifications`, `usr_totp_secrets`, `usr_passkeys`, `usr_trusted_devices`, `usr_user_sessions` |
+| `usr_` | `usr_admins`, `usr_users`, `usr_tokens`, `usr_password_resets`, `usr_password_history`, `usr_email_verifications`, `usr_totp_secrets`, `usr_passkeys`, `usr_trusted_devices`, `usr_user_sessions` |
 
 ### Cluster Requirements
 
@@ -70223,6 +70250,12 @@ maintainer_email: jane@example.com
 - [ ] Use TODO.AI.md for tasks when 3+ items
 - [ ] Use PLAN.AI.md for implementation planning
 
+### Temporary Artifacts and Caches
+
+- [ ] One stable temp root is `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/`; only disposable run children are unique
+- [ ] Build, test, E2E, and CI reuse the same per-project Rust caches; no fresh, test-specific, or build-specific cache copies exist
+- [ ] Generated outputs stay under the language paths in the temp root, run data is removed after use, and stale runs are pruned only after checking for active processes
+
 ### Rule Files (.claude/rules/)
 
 - [ ] **All 14 rule files exist** - ai-rules, project-rules, config-rules, binary-rules, backend-rules, api-rules, frontend-rules, features-rules, service-rules, makefile-rules, docker-rules, cicd-rules, testing-rules, optional-rules
@@ -70315,32 +70348,31 @@ maintainer_email: jane@example.com
 | `cargo build` locally | `make build` |
 | `cargo test` locally | `make test` (includes coverage enforcement) |
 | `cargo fetch` locally | Handled by `make build` and `make release` automatically |
-| `./binaries/{project_name}` locally | Run binary inside Docker/Incus container |
+| `$PROJECT_TMP_DIR/rust/bin/{project_name}` locally | Run binary inside Docker/Incus container |
 | Rust installed locally | Use Makefile targets (they use Docker internally) |
 
-**Rust Cache (Host Bind-Mounts):**
-```bash
-# Rust cache bind-mounted from host: CARGO_CACHE, RUSTUP_CACHE, SCCACHE_CACHE, and CARGO_TARGET (build cache)
-# Defaults: CARGO_CACHE=$HOME/.cargo, RUSTUP_CACHE=$HOME/.rustup, SCCACHE_CACHE=$HOME/.cache/sccache, CARGO_TARGET=$HOME/.cache/cargo-target/${PROJECT_NAME}
-# Mount in Docker: -v $CARGO_CACHE:/usr/local/share/cargo -v $RUSTUP_CACHE:/usr/local/share/rustup -v $SCCACHE_CACHE:/root/.cache/sccache -v $CARGO_TARGET:/app/target
+**Rust Cache (one shared cache per project):**
+```makefile
+TMP_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.local/tmp)
+PROJECT_TMP_DIR := $(TMP_ROOT)/$(PROJECTORG)/$(INTERNAL_NAME)
+CARGO_HOME_DIR ?= $(PROJECT_TMP_DIR)/rust/cargo
+CARGO_TARGET ?= $(PROJECT_TMP_DIR)/rust/target
 ```
+Set `CARGO_HOME=$(CARGO_HOME_DIR)` and `CARGO_TARGET_DIR=$(CARGO_TARGET)` in every Cargo container. Bind-mount these same paths for build, test, E2E, and CI jobs; never create per-run or `fresh` copies of the Cargo or target cache.
 
 **Temp Directory Workflow:**
-| NEVER | ALWAYS |
-|-------|--------|
-| `docker compose up` in project dir | Use temp directory workflow |
-| Runtime data in project directory | `/tmp/{project_org}/{internal_name}-XXXXXX/` |
-| `mktemp -d` (bare) | `mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX"` |
-| `/tmp/myfile` | `/tmp/{project_org}/{internal_name}-XXXXXX/myfile` |
-
 ```bash
-# Temp dir workflow
-mkdir -p "${TMPDIR:-/tmp}/${PROJECT_ORG}"
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}-XXXXXX")
-mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
-cp docker/docker-compose.test.yml "$TEMP_DIR/docker-compose.yml"
-cd "$TEMP_DIR" && docker compose up -d
+TMP_ROOT="${TMPDIR:-$HOME/.local/tmp}"
+PROJECT_TMP_DIR="$TMP_ROOT/$PROJECT_ORG/$INTERNAL_NAME"
+mkdir -p "$PROJECT_TMP_DIR/runs"
+RUN_DIR=$(mktemp -d "$PROJECT_TMP_DIR/runs/$INTERNAL_NAME-XXXXXX")
+trap 'rm -rf "$RUN_DIR"' EXIT INT TERM
+mkdir -p "$RUN_DIR/volumes/config" "$RUN_DIR/volumes/data"
+cp docker/docker-compose.test.yml "$RUN_DIR/docker-compose.yml"
+cd "$RUN_DIR" && docker compose up -d
 ```
+
+The project root is stable and shared by every run. Only disposable run data gets a unique child directory. Test data, coverage files, logs, runtime data, and compose volumes belong under `RUN_DIR`; local binaries and release outputs stay in the single stable language output directory under `PROJECT_TMP_DIR`, never in the repository checkout.
 
 **Project Directory Rules:**
 | NEVER Create | Reason |
@@ -70365,9 +70397,9 @@ cd "$TEMP_DIR" && docker compose up -d
 
 **Makefile Targets:**
 ```bash
-# Debug binaries (symbols kept) to binaries/
+# Debug binaries (symbols kept) to $PROJECT_TMP_DIR/rust/bin/
 make build
-# Output: binaries/{project_name}, binaries/{project_name}-cli (debug)
+# Output: $PROJECT_TMP_DIR/rust/bin/{project_name}, $PROJECT_TMP_DIR/rust/bin/{project_name}-cli (debug)
 # Run tests in container
 make test
 # Build Docker image
@@ -70385,9 +70417,9 @@ make docker
 **File Locations:**
 | Type | Development/Test | Production |
 |------|------------------|------------|
-| Config | `/tmp/{org}/{proj}-XXX/volumes/config/` | `/etc/{org}/{proj}/` (Linux) |
-| Data | `/tmp/{org}/{proj}-XXX/volumes/data/` | `/var/lib/{org}/{proj}/` (Linux) |
-| Binary | `binaries/{project_name}` | `/usr/local/bin/{project_name}` |
+| Config | `$PROJECT_TMP_DIR/runs/{run-id}/volumes/config/` | `/etc/{org}/{proj}/` (Linux) |
+| Data | `$PROJECT_TMP_DIR/runs/{run-id}/volumes/data/` | `/var/lib/{org}/{proj}/` (Linux) |
+| Binary | `$PROJECT_TMP_DIR/rust/bin/{project_name}` | `/usr/local/bin/{project_name}` |
 
 ---
 
@@ -70616,7 +70648,7 @@ make docker
 - [ ] Backup: 02:00 daily (configurable)
 - [ ] SSL renewal: 03:00 daily
 - [ ] GeoIP update: 03:00 Sunday
-- [ ] Session cleanup: hourly
+- [ ] Session cleanup: every 15 minutes
 - [ ] Cluster-aware task locking
 - [ ] Scheduler status in admin panel
 - [ ] Manual task trigger option
@@ -70655,7 +70687,7 @@ make docker
 **PART 23: Update Command**
 - [ ] `--update check` - Check for updates
 - [ ] `--update yes` - Perform update
-- [ ] `--update branch {name}` - Switch branch
+- [ ] Server mode: `--update branch {name}` sets the server update channel; client mode follows its connected server
 - [ ] Update channels: stable, beta, devel
 - [ ] Rollback capability
 - [ ] Update notifications in admin
@@ -71255,7 +71287,7 @@ make docker
 ### Quality Gates
 
 - [ ] Tests pass before release (`cargo test`)
-- [ ] License check passes (`cargo deny check licenses` — no GPL/AGPL)
+- [ ] Code-dependency license check passes (`cargo deny check licenses`); bundled content has item-level license and provenance review
 - [ ] Build succeeds on all platforms
 - [ ] Docker image builds successfully
 
@@ -71328,7 +71360,7 @@ make docker
 - [ ] `--color=yes` forces colors ON (overrides NO_COLOR)
 - [ ] `--color=no` forces colors OFF
 - [ ] `--color=auto` (default) uses priority detection
-- [ ] Priority order: CLI flag > config file > NO_COLOR env > auto-detect
+- [ ] Priority order: CLI flag > TERM=dumb guard > explicit color settings > NO_COLOR env > TTY auto-detect
 - [ ] Uses shared `color_enabled()` and `emoji_enabled()` functions (PART 8)
 - [ ] Plain mode: no emojis, no box drawing (╭╮╰╯│─), no ANSI colors
 
