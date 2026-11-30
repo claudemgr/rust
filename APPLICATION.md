@@ -1415,16 +1415,17 @@ logging:
 | `--help` | `-h` | — | Show help and exit 0 |
 | `--version` | `-v` | — | Show version and exit 0 |
 | `--debug` | — | — | Enable debug output |
-| `--color` | — | `auto` (default) / `yes` / `no` | Color output — `auto`: TTY detect; `yes`: force on; `no`: force off and remove emojis |
+| `--color` | — | `auto` (default) / `yes` / `no` | ANSI output — `auto`: TTY detection; `yes`: force ANSI (including under `TERM=dumb`); `no`: disable ANSI and emojis |
 
 - `--color auto` and `--color=auto` (space and `=` forms) must both work — `clap` handles this natively; no extra parsing needed.
 - **No escalation** — `--help` and `--version` must never be gated behind privilege checks; never call `nix::unistd::getuid()` or any capability check before help/version output.
 
 ## Output Rules
 
-- Respect `NO_COLOR`
-- Respect `TERM=dumb`
-- Respect non-TTY stdout/stderr
+- Automatic ANSI color and emoji output requires stdout to be a TTY. A non-empty `NO_COLOR` disables automatic ANSI color and emoji output; explicit output settings may override `NO_COLOR` as defined below.
+- `--color=no` always disables ANSI color and emojis. `--color=yes` explicitly forces ANSI color and is the only override for `TERM=dumb`; it does not enable emojis or override other plain-output restrictions.
+- `TERM=dumb` disables automatic and configured color and all emoji output. Explicit `--color=yes` may force ANSI sequences, but configured color and emoji settings cannot override `TERM=dumb`.
+- Respect non-TTY stdout/stderr for automatic output; explicit output flags may force ANSI only.
 - Provide machine-readable output when the app advertises it (`--json`, `--plain`, etc.)
 - Help/version output must show the **actual invoked binary name**
 - **No escalation** — help at every level (main, subcommand, nested) must never call `sudo`, require root/admin, or check privilege state; exit immediately with the help text.
@@ -1449,7 +1450,7 @@ logging:
 
 ## NO_COLOR Support
 
-When `NO_COLOR` is set and non-empty, disable ANSI color output. If the TUI depends on richer formatting, fall back to CLI/plain output instead of forcing a degraded pseudo-TUI.
+When `NO_COLOR` is set and non-empty, disable automatic ANSI color and emoji output. Explicit `--color=yes` or configured `output.color: true` may override `NO_COLOR` for ANSI color. `TERM=dumb` still blocks configured color; only `--color=yes` overrides it. `--color=no` always wins. If the TUI depends on richer formatting, fall back to CLI/plain output instead of forcing a degraded pseudo-TUI.
 
 | Condition | GUI | TUI | CLI |
 |-----------|-----|-----|-----|
@@ -1464,37 +1465,35 @@ When `NO_COLOR` is set and non-empty, disable ANSI color output. If the TUI depe
 ```rust
 /// Return true if color output should be used
 pub fn color_enabled(force_color: Option<bool>) -> bool {
-    // 1. CLI flag overrides everything
+    if force_color == Some(false) {
+        return false;
+    }
+    // TERM=dumb blocks configured and automatic color; an explicit CLI yes is the sole override.
+    if std::env::var("TERM").map(|v| v == "dumb").unwrap_or(false) {
+        return force_color == Some(true);
+    }
     if let Some(forced) = force_color {
         return forced;
     }
-    // 2. Config file (if applicable)
     if let Some(cfg) = get_config() {
         if cfg.output.color_set {
             return cfg.output.color;
         }
     }
-    // 3. NO_COLOR env var (non-empty = disable)
     if std::env::var("NO_COLOR").map(|v| !v.is_empty()).unwrap_or(false) {
         return false;
     }
-    // 4. Auto-detect: TTY + TERM support
-    if !atty::is(atty::Stream::Stdout) {
-        return false;
-    }
-    if std::env::var("TERM").map(|v| v == "dumb").unwrap_or(false) {
-        return false;
-    }
-    true
+    atty::is(atty::Stream::Stdout)
 }
 ```
 
-CLI and TUI output MUST gate on `color_enabled(None)` — never a separate
-ad hoc `NO_COLOR` check. `ratatui`/`crossterm` do NOT auto-detect
-`NO_COLOR` — check `color_enabled(None)` before constructing styles and
-fall back to `Style::default()` (no `fg`/`bg`) when it returns `false`.
-Raw ANSI escapes in the CLI path are likewise not NO_COLOR-aware by
-themselves and must check `color_enabled()` explicitly.
+CLI and TUI output MUST gate on `color_enabled(force_color)`, where
+`force_color` is the parsed `--color=yes|no` override or `None` for `auto` —
+never a separate ad hoc `NO_COLOR` check. `ratatui`/`crossterm` do NOT
+auto-detect `NO_COLOR` — check the resolved `color_enabled` result before
+constructing styles and fall back to `Style::default()` (no `fg`/`bg`) when
+it returns `false`. Raw ANSI escapes in the CLI path must use the same
+resolved result.
 
 ## Theme System (GUI / TUI / CLI)
 
@@ -1512,7 +1511,7 @@ Rules:
 - The user's choice always wins over OS detection and persists across restarts.
 - `auto` resolves through OS theme detection (see "Theme detection") and re-resolves on live OS changes without a restart where the OS API supports it. Where no preference can be read (most terminals, BSD without a GUI), `auto` resolves to dark.
 - The mode is resolved once into a single `Theme` value that is passed down the UI tree. Widgets never read the OS theme and never hold color values themselves.
-- `NO_COLOR`, `TERM=dumb`, `--color no` or a non-TTY stream strip all color: output is plain text, the theme has no visual effect, and the `theme` setting is left untouched.
+- Automatic color is disabled by non-empty `NO_COLOR`, `TERM=dumb`, or non-TTY stdout. `--color=no` always disables color; `--color=yes` forces ANSI, including under `TERM=dumb`; configured `output.color: true` overrides `NO_COLOR` but not `TERM=dumb`. These output choices never change the stored `theme` setting.
 - Colors come only from the design tokens (`~/.claude/memory/ui_ux_conventions.md` → Design Token System) and only in the pre-checked token pairings (WCAG 2.1 AA, 4.5:1 minimum). The OS or toolkit high-contrast mode is honored where it exposes one.
 
 ### Theme struct (GUI and true-color TUI)
