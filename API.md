@@ -8220,7 +8220,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | `server.admin.password`, `.token`, `.username`, `.two_factor.*` | removed (the operator token is `server.token`; there are no admin passwords) |
 | `server.https_port` | when `server.port` is a single number and `https_port` is greater than 0, folded into `server.port` as the quoted string `"{port},{https_port}"` ("Dual Port Support"); otherwise removed. An already-dual `server.port` is kept as written, and `server.ssl.enabled` is never changed by the migration |
 | `server.ssl.dns01.provider`, `server.ssl.letsencrypt.provider` | `server.ssl.letsencrypt.dns_provider` (canonical provider ID) |
-| `server.ssl.dns01.credentials_encrypted`, `server.ssl.letsencrypt.credentials_encrypted` | decrypt `enc:v1:` using the existing `server.security.encryption_key`, parse a JSON object of string credential fields, and store its JSON serialization under the canonical provider key in `server.ssl.letsencrypt.dns_credentials`; never write plaintext to disk or logs. If provider, decryption, or JSON validation fails, preserve the legacy value in the original source file and `server.yml.bak`, leave that path unmigrated, log an error, and mark configuration health degraded; never write plaintext or silently delete the value. |
+| `server.ssl.dns01.credentials_encrypted`, `server.ssl.letsencrypt.credentials_encrypted` | decrypt `enc:v1:` using the existing `server.security.encryption_key`, parse a JSON object whose keys are lego environment-variable names and values are strings, then merge those fields into the single flat `server.ssl.letsencrypt.dns_credentials` map. Store the provider separately in `dns_provider`; never nest credentials under a provider key. Reject collisions with existing credential names. Never write plaintext to disk or logs. If provider, decryption, JSON validation, or merge validation fails, preserve the legacy value in the original source file and `server.yml.bak`, leave that path unmigrated, log an error, and mark configuration health degraded; never write plaintext or silently delete the value. |
 | `server.security.installation_secret`, `.installation_secret_previous`, `.installation_secret_previous_expires`, `.encryption_key_previous`, `.encryption_key_previous_expires` | imported into the database `app_secrets` row of the same name when that row is missing (the legacy `..._previous_expires` keys become the canonical `{name}_previous_until` rows), then removed from the file (PART 11 → "Rotation contract") |
 | Settings that no longer exist | removed: `web.llms.enabled`, `server.privacy.content.*`, `server.mcp`, `server.rate_limit.enabled`, `server.rate_limit.requests`, `server.rate_limit.window`, `server.scheduler.enabled`, `server.maintenance_mode`, `server.i18n.auto_detect`, `.rtl_languages`, `.show_selector`, `.translations_dir`, `server.geoip.enabled`, `server.geoip.dir`, `.databases`, `.country_mode`, `server.database.sqlite`, `server.metrics.endpoint`, `server.notifications.email_enabled`, `.webhook_enabled`, `server.secret_key`, `web.permissions_policy`, `web.honor_dnt`, `web.robots.ai_bots` |
 
@@ -13778,7 +13778,7 @@ The resolved client IP feeds access logs, rate limiting, blocklists, and GeoIP �
 | GeoIP / ASN lookup | The normalized address (an IPv4-mapped address is already unmapped) |
 | Access and audit logs | The canonical string, full address, never masked or truncated |
 
-**Expiry rule:** every limiter uses one shared retention horizon equal to twice the longest configured rate-limit window (the configured maximum is 24 hours, so the maximum retention is 48 hours), which covers the weighted current and previous windows. Because the HMAC key intentionally hides endpoint class, persisted rows are deleted only when `window_start + shared_max_window <= now`; never infer a class-specific expiry from the hash. A config reduction retains old rows only until the previous shared maximum expires.
+**Expiry rule:** every limiter uses one shared retention horizon equal to `max(48 hours, twice the longest configured rate-limit window)`. Since configured windows are capped at 24 hours, this horizon is at least 48 hours and covers the weighted current and previous windows. Because the HMAC key intentionally hides endpoint class, persisted rows are deleted only when `window_start + shared_retention_horizon <= now`; never infer a class-specific expiry from the hash. A config reduction retains old rows until their original shared retention horizon expires.
 
 **Memory bound:** the IPv6 address space is effectively unbounded, so per-IP rate-limit state MUST be a bounded, expiring structure (a fixed-size LRU or a time-windowed map) whose entries are dropped when their window ends. A host that holds a large IPv6 prefix can rotate source addresses; the defense is the per-identifier and global limits plus explicit operator CIDR bans, never silent prefix grouping.
 
@@ -16046,7 +16046,7 @@ The steps below run on the `confirm` call; the first call only returns the revie
 2. Allocates a `tracking_id` — `sec_` prefix + 16 random hex chars. Stored in the `security_reports` table (see "Security Report Storage & Operator Workflow").
 3. **Encryption at rest:** the report body is encrypted with the project's PGP key if one exists; otherwise AES-256-GCM with `server.security.encryption_key` (the spec's canonical at-rest AES key — see PART 11 → "Cryptographic Keys"). Plaintext is NEVER persisted to disk.
 4. **Maintainer notification:** PGP-encrypted email to the configured operator contact (see `server.security.contact_email`); falls back to AES-encrypted attachment + warning if no PGP key is configured. Without working SMTP the notification is skipped: the report is still stored and the form still succeeds, and the maintainer takes the same encrypted message with `--maintenance security export TRACKING_ID --output FILE`.
-5. **Researcher acknowledgment:** render the `security_report_ack` template with `{tracking_id}` and `{status_url}`, then email it to the researcher's submitted address. `{status_url}` is the absolute URL for `/server/security/report/{tracking_id}` carrying the one-shot status token; it works once per UTC day and never reveals report content. If the researcher submitted a pubkey, the email is PGP-encrypted to it. If not, it is sent unencrypted: it carries no vulnerability details, and the status page it links to shows only the triage state. A pubkey is never required, and the project key is never used for this email (the researcher cannot decrypt it). Without working SMTP the acknowledgment is skipped and the `tracking_id` appears only in the form response. If the researcher submitted a pubkey, the email is PGP-encrypted to it. If not, it is sent unencrypted: it carries no vulnerability details, and the status page it links to shows only the triage state. A pubkey is never required, and the project key is never used for this email (the researcher cannot decrypt it). Without working SMTP the acknowledgment is skipped and the `tracking_id` appears only in the form response.
+5. **Researcher acknowledgment:** render the `security_report_ack` template with `{tracking_id}` and `{status_url}`, then email it to the researcher's submitted address. `{status_url}` is the absolute URL for `/server/security/report/{tracking_id}` carrying the one-shot status token; it works once per UTC day and never reveals report content. If the researcher submitted a pubkey, the email is PGP-encrypted to it. If not, it is sent unencrypted: it carries no vulnerability details, and the status page it links to shows only the triage state. A pubkey is never required, and the project key is never used for this email (the researcher cannot decrypt it). Without working SMTP the acknowledgment is skipped and the `tracking_id` appears only in the form response.
 6. **Response to the form POST:** canonical success body — `{"ok": true, "data": {"tracking_id": "sec_..."}}` — with a clear message rendered server-side: "We received your report. Your tracking ID is {tracking_id}." The sentence "A confirmation email is on its way" is added only when step 5 handed the acknowledgment to the mail transport; when step 5 was skipped or failed the message says nothing about email, so the response never promises a message that was not sent. The `tracking_id` in the response is the submitter's one guaranteed record.
 7. **Logging:** one entry to `security.log` as `security.report_received` — `tracking_id`, `notified` (`true` or `false`), severity, sanitized affected-component, NO researcher PII, NO vulnerability content. Maintainers see full content only through the encrypted message, by email or, without SMTP, from `security export` (no web tracker — there is no admin web UI).
 
@@ -28103,17 +28103,17 @@ pub fn dark_palette() -> ThemePalette {
     ThemePalette {
         background: "#282a36".into(),
         foreground: "#f8f8f2".into(),
-        primary: "#bd93f9".into(),
+        primary: "#e0c7ff".into(),
         secondary: "#50fa7b".into(),
-        accent: "#ff79c6".into(),
+        accent: "#ffb3d9".into(),
         success: "#50fa7b".into(),
         warning: "#ffb86c".into(),
-        error: "#ff5555".into(),
+        error: "#ffb3b3".into(),
         info: "#8be9fd".into(),
         surface: "#2b2d3a".into(),
         surface_alt: "#21222c".into(),
-        border: "#44475a".into(),
-        muted: "#939fcc".into(),
+        border: "#959bad".into(),
+        muted: "#b8c0e0".into(),
     }
 }
 
@@ -28130,7 +28130,7 @@ pub fn light_palette() -> ThemePalette {
         info: "#0969da".into(),
         surface: "#ffffff".into(),
         surface_alt: "#f6f8fa".into(),
-        border: "#d1d9e0".into(),
+        border: "#818b98".into(),
         muted: "#59636e".into(),
     }
 }
@@ -53151,7 +53151,7 @@ make docker
 - [ ] `--color=auto` (default) uses priority detection
 - [ ] Priority: non-TTY always plain; then `--color=no`; then `TERM=dumb` (only CLI yes enables color, never controls/emojis); then CLI yes; then explicit config over `NO_COLOR` on non-dumb TTY; then `NO_COLOR`; then TTY auto-detect
 - [ ] Uses shared `ColorEnabled()` and `EmojiEnabled()` functions (PART 8)
-- [ ] Plain mode: no emojis, no box drawing (╭╮╰╯│─), no ANSI colors
+- [ ] Plain color/emoji mode: no emojis and no ANSI colors; box drawing follows the Unicode capability rules
 
 ### First-Run Config Generation
 
@@ -53207,7 +53207,7 @@ make docker
 - [ ] Layout recalculates on terminal resize
 - [ ] Minimum usable width enforced (shows error if too narrow)
 - [ ] Mouse support respects terminal capabilities
-- [ ] Unicode box drawing respects `TERM` and `NO_COLOR`
+- [ ] Unicode box drawing follows the Unicode capability rules: `TERM=dumb` selects ASCII; `NO_COLOR` affects color only and does not change symbol selection
 
 ### Console Output Rules
 
