@@ -395,7 +395,28 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 | **7 platforms required** | linux, darwin, windows × amd64, arm64; freebsd × amd64 (freebsd/arm64 is Go-only — Rust Tier 3; darwin is pure-Rust/bundled-C only — no Apple SDK in the build image, so macOS-framework-linking crates cannot build) |
 | **Binary naming** | `{project_name}-{os}-{arch}` (windows adds `.exe`) |
 | **NEVER use -musl suffix** | Alpine builds are NOT musl-specific |
-| **Build source** | ALWAYS `src/` directory via `cargo build --release` |
+| **Build source** | ALWAYS `src/` directory via `cargo --config .cargo/release-paths.toml build --release` |
+| **Release path remapping** | Every release or CI artifact build passes the release-only Cargo path-remapping config shown below; debug and test builds omit it |
+
+**Release command pattern:** load `.cargo/release-paths.toml` with Cargo `--config` before `build` or `zigbuild`. Keep static-link settings in `.cargo/config.toml`; Cargo merges the release remapping with target-specific rustflags. Do not use the `RUSTFLAGS` environment variable for remapping because it overrides configured target flags.
+
+```bash
+cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl
+```
+
+Required `.cargo/release-paths.toml` (release builds only):
+
+```toml
+[target.'cfg(all())']
+rustflags = [
+  "--remap-path-prefix=/app=/workspace/project",
+  "--remap-path-prefix=/work=/workspace/project",
+  "--remap-path-prefix=src/=/workspace/project/src",
+  "--remap-path-prefix=./=/workspace/project/",
+]
+```
+
+Use the same `--config` argument with `zigbuild` for cross-target release builds. Debug and test builds omit it.
 
 ## Container-Only Development
 
@@ -4436,7 +4457,7 @@ make test
 ./tests/incus.sh
 
 # WRONG - Never run cargo directly on local machine
-cargo build --release -o binary/{project_name} ./src
+cargo --config .cargo/release-paths.toml build --release -o binary/{project_name} ./src
 ```
 
 **See PART 28: TESTING & DEVELOPMENT for full containerized build/test procedures.**
@@ -36165,7 +36186,7 @@ build: clean
 # RELEASE - Production binaries for all platforms, source archive and checksums
 # =============================================================================
 # Builds only: it never tags, pushes or publishes (CI/CD tags, builds and publishes the release)
-# Production build: the release profile (optimized, stripped, LTO per Cargo.toml), version info embedded
+# Production build: the release profile (optimized, stripped, LTO per Cargo.toml), release-only source path remapping, version info embedded
 release:
 	@mkdir -p $(RELDIR) $(CARGO_CACHE) $(RUSTUP_CACHE) $(SCCACHE_CACHE) $(CARGO_TARGET)
 	@rm -rf $(RELDIR)/*
@@ -36191,7 +36212,7 @@ release:
 			EXT=""; \
 			if [ "$$OS" = "windows" ]; then EXT=".exe"; fi; \
 			echo "Building $$OS/$$ARCH..."; \
-			cargo zigbuild --release --target $$TARGET; \
+			cargo --config .cargo/release-paths.toml zigbuild --release --target $$TARGET; \
 			cp target/$$TARGET/release/$(PROJECT_NAME)$$EXT $(RELDIR)/$(PROJECT_NAME)-$$OS-$$ARCH$$EXT; \
 			if [ -d src/client ]; then \
 				cp target/$$TARGET/release/$(PROJECT_NAME)-cli$$EXT $(RELDIR)/$(PROJECT_NAME)-cli-$$OS-$$ARCH$$EXT; \
@@ -36382,7 +36403,7 @@ All Docker builds use persistent Rust crate caching to avoid re-downloading depe
 
 1. Empties `$PROJECT_TMP_DIR/rust/release/` first and does not run `clean`
 2. Builds the PRODUCTION binaries for every platform into `$PROJECT_TMP_DIR/rust/release/{project_name}-{os}-{arch}` (7 platforms; the CLI and agent binaries too when they exist)
-3. Production build: the `release` cargo profile from `Cargo.toml` (optimized, stripped, LTO), static musl binaries for Linux, version info embedded via `build.rs` and env vars
+3. Production build: the `release` cargo profile from `Cargo.toml` (optimized, stripped, LTO), release-only source path remapping, static musl binaries for Linux, version info embedded via `build.rs` and env vars
 4. Writes `$PROJECT_TMP_DIR/rust/release/version.txt` with the current version (unprefixed)
 5. Creates the source archive (excludes `.git`, `.github`, `.gitea`, `.forgejo`, `binaries/`, `releases/`) and generates `sha256.txt` / `sha512.txt` for every other staged release asset; neither manifest includes itself or the other manifest
 6. **Builds only: it never tags, pushes or creates a release.** CI/CD tags, builds and publishes (`v{version}` for a stable release), so `$PROJECT_TMP_DIR/rust/release/` is for checking the production artifacts locally
@@ -36894,7 +36915,7 @@ RUN mkdir src && echo 'fn main() {}' > src/main.rs && \
 
 # Copy full source and build
 COPY . .
-RUN cargo build --release --locked \
+RUN cargo --config .cargo/release-paths.toml build --release --locked \
     --target "$([ "$TARGETARCH" = "arm64" ] && echo "aarch64-unknown-linux-musl" || echo "x86_64-unknown-linux-musl")" && \
     cp target/*/release/{project_name} /app/binary/{project_name}
 
@@ -37650,12 +37671,12 @@ rm -rf "$TEMP_DIR"
 |--------|-------------------|-----------------|
 | **Rust installation** | Docker `casjaysdev/rust:latest` | Docker `casjaysdev/rust:latest` |
 | **Caching** | Canonical host cache dirs (`CARGO_CACHE`/`RUSTUP_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET`) bind-mounted into local toolchain containers | Use the canonical cache paths inside each isolated job container. Provider-managed persistence is optional; GitLab needs workspace-local `.ci-tmp` paths because its cache paths are relative to `CI_PROJECT_DIR` |
-| **Build command** | `make build`, `make release` | Direct `cargo build --release` with explicit flags |
+| **Build command** | `make build`, `make release` | Direct `cargo --config .cargo/release-paths.toml build --release` with explicit flags |
 | **Testing** | Docker/Incus containers | `casjaysdev/rust:latest` job container or explicit `docker run` |
 | **Makefile** | ALWAYS use Makefile targets | NEVER use Makefile (explicit commands) |
 
 **CI/CD workflows MUST:**
-- Use explicit `cargo build --release` commands with all flags visible
+- Use explicit `cargo --config .cargo/release-paths.toml build --release` commands with all flags visible
 - Never bind or refer to runner-host cache paths in CI. Use the same canonical cache paths inside each job container; provider-native persistence between jobs or runs is optional. When configured, restore and save only those canonical paths (GitLab uses `.ci-tmp` because cache paths must be workspace-relative). Builds must succeed with a cold cache.
 - Set VERSION, COMMIT_ID, BUILD_EPOCH explicitly
 - Build all platforms in matrix: the Release, Beta and Devel workflows build every target; the CI workflow's `build` job is a compile gate for the container's own platform
@@ -37849,7 +37870,7 @@ jobs:
       options: "--user 0:0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - run: cargo build --release
+      - run: cargo --config .cargo/release-paths.toml build --release
 
   vuln-scan:
     runs-on: ubuntu-26.04
@@ -37981,7 +38002,7 @@ jobs:
           BUILD_EPOCH: ${{ env.BUILD_EPOCH }}
           OFFICIAL_SITE: ${{ env.OFFICIAL_SITE }}
         run: |
-          cargo zigbuild --release --target ${{ matrix.target }}
+          cargo --config .cargo/release-paths.toml zigbuild --release --target ${{ matrix.target }}
           cp target/${{ matrix.target }}/release/${{ env.PROJECT_NAME }}${{ matrix.ext }} \
             ${{ env.PROJECT_NAME }}-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
 
@@ -37994,7 +38015,7 @@ jobs:
           BUILD_EPOCH: ${{ env.BUILD_EPOCH }}
           OFFICIAL_SITE: ${{ env.OFFICIAL_SITE }}
         run: |
-          cargo zigbuild --release --target ${{ matrix.target }} --bin ${{ env.PROJECT_NAME }}-cli
+          cargo --config .cargo/release-paths.toml zigbuild --release --target ${{ matrix.target }} --bin ${{ env.PROJECT_NAME }}-cli
           cp target/${{ matrix.target }}/release/${{ env.PROJECT_NAME }}-cli${{ matrix.ext }} \
             ${{ env.PROJECT_NAME }}-cli-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
 
@@ -38181,7 +38202,7 @@ jobs:
           BUILD_EPOCH: ${{ env.BUILD_EPOCH }}
           OFFICIAL_SITE: ${{ env.OFFICIAL_SITE }}
         run: |
-          cargo zigbuild --release --target ${{ matrix.target }}
+          cargo --config .cargo/release-paths.toml zigbuild --release --target ${{ matrix.target }}
           cp target/${{ matrix.target }}/release/${{ env.PROJECT_NAME }}${{ matrix.ext }} \
             ${{ env.PROJECT_NAME }}-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
 
@@ -38194,7 +38215,7 @@ jobs:
           BUILD_EPOCH: ${{ env.BUILD_EPOCH }}
           OFFICIAL_SITE: ${{ env.OFFICIAL_SITE }}
         run: |
-          cargo zigbuild --release --target ${{ matrix.target }} --bin ${{ env.PROJECT_NAME }}-cli
+          cargo --config .cargo/release-paths.toml zigbuild --release --target ${{ matrix.target }} --bin ${{ env.PROJECT_NAME }}-cli
           cp target/${{ matrix.target }}/release/${{ env.PROJECT_NAME }}-cli${{ matrix.ext }} \
             ${{ env.PROJECT_NAME }}-cli-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
 
@@ -38377,7 +38398,7 @@ jobs:
           BUILD_EPOCH: ${{ env.BUILD_EPOCH }}
           OFFICIAL_SITE: ${{ env.OFFICIAL_SITE }}
         run: |
-          cargo zigbuild --release --target ${{ matrix.target }}
+          cargo --config .cargo/release-paths.toml zigbuild --release --target ${{ matrix.target }}
           cp target/${{ matrix.target }}/release/${{ env.PROJECT_NAME }}${{ matrix.ext }} \
             ${{ env.PROJECT_NAME }}-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
 
@@ -38390,7 +38411,7 @@ jobs:
           BUILD_EPOCH: ${{ env.BUILD_EPOCH }}
           OFFICIAL_SITE: ${{ env.OFFICIAL_SITE }}
         run: |
-          cargo zigbuild --release --target ${{ matrix.target }} --bin ${{ env.PROJECT_NAME }}-cli
+          cargo --config .cargo/release-paths.toml zigbuild --release --target ${{ matrix.target }} --bin ${{ env.PROJECT_NAME }}-cli
           cp target/${{ matrix.target }}/release/${{ env.PROJECT_NAME }}-cli${{ matrix.ext }} \
             ${{ env.PROJECT_NAME }}-cli-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
 
@@ -38924,7 +38945,7 @@ jobs:
       options: "--user 0:0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - run: cargo build --release
+      - run: cargo --config .cargo/release-paths.toml build --release
 
   vuln-scan:
     runs-on: ubuntu-26.04
@@ -39036,7 +39057,7 @@ jobs:
           BUILD_EPOCH: ${{ env.BUILD_EPOCH }}
           OFFICIAL_SITE: ${{ env.OFFICIAL_SITE }}
         run: |
-          cargo zigbuild --release --target ${{ matrix.target }}
+          cargo --config .cargo/release-paths.toml zigbuild --release --target ${{ matrix.target }}
           cp target/${{ matrix.target }}/release/${{ env.PROJECT_NAME }}${{ matrix.ext }} \
             ${{ env.PROJECT_NAME }}-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
 
@@ -39049,7 +39070,7 @@ jobs:
           BUILD_EPOCH: ${{ env.BUILD_EPOCH }}
           OFFICIAL_SITE: ${{ env.OFFICIAL_SITE }}
         run: |
-          cargo zigbuild --release --target ${{ matrix.target }} --bin ${{ env.PROJECT_NAME }}-cli
+          cargo --config .cargo/release-paths.toml zigbuild --release --target ${{ matrix.target }} --bin ${{ env.PROJECT_NAME }}-cli
           cp target/${{ matrix.target }}/release/${{ env.PROJECT_NAME }}-cli${{ matrix.ext }} \
             ${{ env.PROJECT_NAME }}-cli-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
 
@@ -39226,7 +39247,7 @@ jobs:
           BUILD_EPOCH: ${{ env.BUILD_EPOCH }}
           OFFICIAL_SITE: ${{ env.OFFICIAL_SITE }}
         run: |
-          cargo zigbuild --release --target ${{ matrix.target }}
+          cargo --config .cargo/release-paths.toml zigbuild --release --target ${{ matrix.target }}
           cp target/${{ matrix.target }}/release/${{ env.PROJECT_NAME }}${{ matrix.ext }} \
             ${{ env.PROJECT_NAME }}-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
 
@@ -39239,7 +39260,7 @@ jobs:
           BUILD_EPOCH: ${{ env.BUILD_EPOCH }}
           OFFICIAL_SITE: ${{ env.OFFICIAL_SITE }}
         run: |
-          cargo zigbuild --release --target ${{ matrix.target }} --bin ${{ env.PROJECT_NAME }}-cli
+          cargo --config .cargo/release-paths.toml zigbuild --release --target ${{ matrix.target }} --bin ${{ env.PROJECT_NAME }}-cli
           cp target/${{ matrix.target }}/release/${{ env.PROJECT_NAME }}-cli${{ matrix.ext }} \
             ${{ env.PROJECT_NAME }}-cli-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
 
@@ -39413,7 +39434,7 @@ jobs:
           BUILD_EPOCH: ${{ env.BUILD_EPOCH }}
           OFFICIAL_SITE: ${{ env.OFFICIAL_SITE }}
         run: |
-          cargo zigbuild --release --target ${{ matrix.target }}
+          cargo --config .cargo/release-paths.toml zigbuild --release --target ${{ matrix.target }}
           cp target/${{ matrix.target }}/release/${{ env.PROJECT_NAME }}${{ matrix.ext }} \
             ${{ env.PROJECT_NAME }}-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
 
@@ -39426,7 +39447,7 @@ jobs:
           BUILD_EPOCH: ${{ env.BUILD_EPOCH }}
           OFFICIAL_SITE: ${{ env.OFFICIAL_SITE }}
         run: |
-          cargo zigbuild --release --target ${{ matrix.target }} --bin ${{ env.PROJECT_NAME }}-cli
+          cargo --config .cargo/release-paths.toml zigbuild --release --target ${{ matrix.target }} --bin ${{ env.PROJECT_NAME }}-cli
           cp target/${{ matrix.target }}/release/${{ env.PROJECT_NAME }}-cli${{ matrix.ext }} \
             ${{ env.PROJECT_NAME }}-cli-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
 
@@ -39961,9 +39982,9 @@ build:linux-amd64:
   <<: *rust-build
   stage: build
   script:
-    - cargo zigbuild --release --target x86_64-unknown-linux-musl
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl
     - cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-amd64
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-amd64; fi
     # SBOM is release-level - generate once on the linux/amd64 leg (cargo-cyclonedx
     # is pre-installed in casjaysdev/rust:latest)
     - cargo cyclonedx --format json --override-filename ${PROJECT_NAME}-${CI_COMMIT_TAG#v}-sbom
@@ -39986,9 +40007,9 @@ build:linux-arm64:
   <<: *rust-build
   stage: build
   script:
-    - cargo zigbuild --release --target aarch64-unknown-linux-musl
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl
     - cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-arm64
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-arm64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-arm64; fi
   artifacts:
     paths:
       - ${PROJECT_NAME}-linux-arm64*
@@ -40000,9 +40021,9 @@ build:darwin-amd64:
   <<: *rust-build
   stage: build
   script:
-    - cargo zigbuild --release --target x86_64-apple-darwin
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin
     - cp target/x86_64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-amd64
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-amd64; fi
   artifacts:
     paths:
       - ${PROJECT_NAME}-darwin-amd64*
@@ -40014,9 +40035,9 @@ build:darwin-arm64:
   <<: *rust-build
   stage: build
   script:
-    - cargo zigbuild --release --target aarch64-apple-darwin
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin
     - cp target/aarch64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-arm64
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-arm64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-arm64; fi
   artifacts:
     paths:
       - ${PROJECT_NAME}-darwin-arm64*
@@ -40028,9 +40049,9 @@ build:windows-amd64:
   <<: *rust-build
   stage: build
   script:
-    - cargo zigbuild --release --target x86_64-pc-windows-gnu
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu
     - cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-amd64.exe
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-amd64.exe; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-amd64.exe; fi
   artifacts:
     paths:
       - ${PROJECT_NAME}-windows-amd64*.exe
@@ -40042,9 +40063,9 @@ build:windows-arm64:
   <<: *rust-build
   stage: build
   script:
-    - cargo zigbuild --release --target aarch64-pc-windows-gnullvm
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm
     - cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-arm64.exe
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
   artifacts:
     paths:
       - ${PROJECT_NAME}-windows-arm64*.exe
@@ -40056,9 +40077,9 @@ build:freebsd-amd64:
   <<: *rust-build
   stage: build
   script:
-    - cargo zigbuild --release --target x86_64-unknown-freebsd
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd
     - cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} ${PROJECT_NAME}-freebsd-amd64
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-freebsd-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-freebsd-amd64; fi
   artifacts:
     paths:
       - ${PROJECT_NAME}-freebsd-amd64*
@@ -40179,21 +40200,21 @@ build:beta:
     - export BUILD_EPOCH="$(date -u +%s)"
   script:
     # Build all 7 platforms via cargo zigbuild
-    - cargo zigbuild --release --target x86_64-unknown-linux-musl && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-amd64
-    - cargo zigbuild --release --target aarch64-unknown-linux-musl && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-arm64
-    - cargo zigbuild --release --target x86_64-apple-darwin && cp target/x86_64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-amd64
-    - cargo zigbuild --release --target aarch64-apple-darwin && cp target/aarch64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-arm64
-    - cargo zigbuild --release --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-amd64.exe
-    - cargo zigbuild --release --target aarch64-pc-windows-gnullvm && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-arm64.exe
-    - cargo zigbuild --release --target x86_64-unknown-freebsd && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} ${PROJECT_NAME}-freebsd-amd64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-amd64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-arm64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin && cp target/x86_64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-amd64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin && cp target/aarch64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-arm64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-amd64.exe
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-arm64.exe
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} ${PROJECT_NAME}-freebsd-amd64
     # Build CLI if exists
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-amd64; fi
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-arm64; fi
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-amd64; fi
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-arm64; fi
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-amd64.exe; fi
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-freebsd-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-arm64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-arm64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-amd64.exe; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-freebsd-amd64; fi
     # SBOM ships in every channel (cargo-cyclonedx is pre-installed in casjaysdev/rust:latest)
     - cargo cyclonedx --format json --override-filename ${PROJECT_NAME}-${VERSION}-sbom
     - echo "${VERSION}" > version.txt
@@ -40280,21 +40301,21 @@ build:devel:
     - export BUILD_EPOCH="$(date -u +%s)"
   script:
     # Build all 7 platforms via cargo zigbuild
-    - cargo zigbuild --release --target x86_64-unknown-linux-musl && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-amd64
-    - cargo zigbuild --release --target aarch64-unknown-linux-musl && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-arm64
-    - cargo zigbuild --release --target x86_64-apple-darwin && cp target/x86_64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-amd64
-    - cargo zigbuild --release --target aarch64-apple-darwin && cp target/aarch64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-arm64
-    - cargo zigbuild --release --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-amd64.exe
-    - cargo zigbuild --release --target aarch64-pc-windows-gnullvm && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-arm64.exe
-    - cargo zigbuild --release --target x86_64-unknown-freebsd && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} ${PROJECT_NAME}-freebsd-amd64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-amd64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-arm64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin && cp target/x86_64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-amd64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin && cp target/aarch64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-arm64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-amd64.exe
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-arm64.exe
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} ${PROJECT_NAME}-freebsd-amd64
     # Build CLI if exists
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-amd64; fi
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-arm64; fi
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-amd64; fi
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-arm64; fi
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-amd64.exe; fi
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
-    - if [ -d "src/client" ]; then cargo zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-freebsd-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-arm64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-arm64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-amd64.exe; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-freebsd-amd64; fi
     # SBOM ships in every channel (cargo-cyclonedx is pre-installed in casjaysdev/rust:latest)
     - cargo cyclonedx --format json --override-filename ${PROJECT_NAME}-${VERSION}-sbom
     - echo "${VERSION}" > version.txt
@@ -40699,7 +40720,7 @@ pipeline {
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
                                 casjaysdev/rust:latest \
-                                cargo zigbuild --release --target x86_64-unknown-linux-musl
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl
                             cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} ${BINDIR}/${PROJECT_NAME}-linux-amd64
                         '''
                     }
@@ -40718,7 +40739,7 @@ pipeline {
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
                                 casjaysdev/rust:latest \
-                                cargo zigbuild --release --target aarch64-unknown-linux-musl
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl
                             cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} ${BINDIR}/${PROJECT_NAME}-linux-arm64
                         '''
                     }
@@ -40738,7 +40759,7 @@ pipeline {
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
                                 casjaysdev/rust:latest \
-                                cargo zigbuild --release --target x86_64-apple-darwin
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin
                             cp target/x86_64-apple-darwin/release/${PROJECT_NAME} ${BINDIR}/${PROJECT_NAME}-darwin-amd64
                         '''
                     }
@@ -40757,7 +40778,7 @@ pipeline {
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
                                 casjaysdev/rust:latest \
-                                cargo zigbuild --release --target aarch64-apple-darwin
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin
                             cp target/aarch64-apple-darwin/release/${PROJECT_NAME} ${BINDIR}/${PROJECT_NAME}-darwin-arm64
                         '''
                     }
@@ -40777,7 +40798,7 @@ pipeline {
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
                                 casjaysdev/rust:latest \
-                                cargo zigbuild --release --target x86_64-pc-windows-gnu
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu
                             cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe ${BINDIR}/${PROJECT_NAME}-windows-amd64.exe
                         '''
                     }
@@ -40796,7 +40817,7 @@ pipeline {
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
                                 casjaysdev/rust:latest \
-                                cargo zigbuild --release --target aarch64-pc-windows-gnullvm
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm
                             cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${BINDIR}/${PROJECT_NAME}-windows-arm64.exe
                         '''
                     }
@@ -40816,7 +40837,7 @@ pipeline {
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
                                 casjaysdev/rust:latest \
-                                cargo zigbuild --release --target x86_64-unknown-freebsd
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd
                             cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} ${BINDIR}/${PROJECT_NAME}-freebsd-amd64
                         '''
                     }
@@ -40844,7 +40865,7 @@ pipeline {
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
                                 casjaysdev/rust:latest \
-                                cargo zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli
                             cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${BINDIR}/${PROJECT_NAME}-cli-linux-amd64
                         '''
                     }
@@ -40863,7 +40884,7 @@ pipeline {
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
                                 casjaysdev/rust:latest \
-                                cargo zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-cli
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-cli
                             cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${BINDIR}/${PROJECT_NAME}-cli-linux-arm64
                         '''
                     }
@@ -40882,7 +40903,7 @@ pipeline {
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
                                 casjaysdev/rust:latest \
-                                cargo zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli
                             cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli ${BINDIR}/${PROJECT_NAME}-cli-darwin-amd64
                         '''
                     }
@@ -40901,7 +40922,7 @@ pipeline {
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
                                 casjaysdev/rust:latest \
-                                cargo zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli
                             cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli ${BINDIR}/${PROJECT_NAME}-cli-darwin-arm64
                         '''
                     }
@@ -40920,7 +40941,7 @@ pipeline {
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
                                 casjaysdev/rust:latest \
-                                cargo zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli
                             cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe ${BINDIR}/${PROJECT_NAME}-cli-windows-amd64.exe
                         '''
                     }
@@ -40939,7 +40960,7 @@ pipeline {
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
                                 casjaysdev/rust:latest \
-                                cargo zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli
                             cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${BINDIR}/${PROJECT_NAME}-cli-windows-arm64.exe
                         '''
                     }
@@ -40958,7 +40979,7 @@ pipeline {
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
                                 casjaysdev/rust:latest \
-                                cargo zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli
                             cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli ${BINDIR}/${PROJECT_NAME}-cli-freebsd-amd64
                         '''
                     }
@@ -41670,7 +41691,7 @@ Use mode `0700` for the project root and run directories when they may hold cred
 |------|-------------|
 | **Local machine has NO Rust** | Rust is NOT installed on the local machine - don't even try |
 | **NEVER run binaries locally** | All binaries run inside containers, never directly. This includes EVERY invocation: `--help`, `--version`, `--status` and any other flag. There is no harmless command |
-| **NEVER** | Run `cargo build --release` directly on local machine |
+| **NEVER** | Run `cargo --config .cargo/release-paths.toml build --release` directly on local machine |
 | **NEVER** | Run `cargo test` directly on local machine |
 | **NEVER** | Run `$PROJECT_TMP_DIR/rust/bin/{project_name}` on local machine |
 | **NEVER** | Run `$BUILD_DIR/{project_name}` on local machine |
@@ -42331,7 +42352,7 @@ docker run --rm \
   -v $SCCACHE_CACHE:/root/.cache/sccache \
   -v $CARGO_TARGET:/app/target \
   -w /app \
-  casjaysdev/rust:latest cargo build --release
+  casjaysdev/rust:latest cargo --config .cargo/release-paths.toml build --release
 mkdir -p binaries
 cp "$CARGO_TARGET/release/${PROJECT_NAME}" "$PROJECT_TMP_DIR/rust/bin/${PROJECT_NAME}"
 
@@ -43496,7 +43517,7 @@ RUST_DOCKER="docker run --rm \
   -w /app"
 
 # Build (outputs to target/release/ then copy to binaries/)
-$RUST_DOCKER casjaysdev/rust:latest cargo build --release
+$RUST_DOCKER casjaysdev/rust:latest cargo --config .cargo/release-paths.toml build --release
 
 # Run tests
 $RUST_DOCKER casjaysdev/rust:latest cargo test
@@ -43555,7 +43576,7 @@ docker run --rm \
   -v $SCCACHE_CACHE:/root/.cache/sccache \
   -v $CARGO_TARGET:/app/target \
   -w /app \
-  casjaysdev/rust:latest cargo build --release
+  casjaysdev/rust:latest cargo --config .cargo/release-paths.toml build --release
 cp "$CARGO_TARGET"/release/{project_name} "$PROJECT_TMP_DIR/rust/bin/{project_name}"
 
 # Test in Docker (quick) - install tools first
@@ -49402,7 +49423,7 @@ pub async fn ensure_configured() -> Result<()> {
 ```rust
 // src/client/gui/mod.rs
 // GUI is conditionally compiled
-// Build with: cargo build --release --features gui
+// Build with: cargo --config .cargo/release-paths.toml build --release --features gui
 
 pub fn is_gui_available() -> bool {
     let env = display::detect_display_env();
@@ -51076,7 +51097,7 @@ pub fn get_binary_name() -> String {
 **Build command (CI/CD injects version from git tag):**
 ```bash
 # VERSION comes from git tag (see PART 25/28 for version handling)
-cargo build --release --target x86_64-unknown-linux-musl
+cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl
 ```
 
 ### Server-Side Client Detection
@@ -51428,7 +51449,7 @@ make release
 ```bash
 # CI/CD runs inside `casjaysdev/rust:latest` (or uses `docker run ... casjaysdev/rust:latest`), NOT `actions/setup-rust`
 # See PART 27: CI/CD WORKFLOWS for complete examples
-cargo build --release --target x86_64-unknown-linux-musl
+cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl
 ```
 
 ### Directory Structure
@@ -52262,7 +52283,7 @@ maintainer_email: jane@example.com
 ### Container Rules
 
 **Building (ALWAYS Docker):**
-- [ ] **NEVER run `cargo build --release` locally** - ALWAYS use Docker `casjaysdev/rust:latest`
+- [ ] **NEVER run `cargo --config .cargo/release-paths.toml build --release` locally** - ALWAYS use Docker `casjaysdev/rust:latest`
 - [ ] **NEVER run `cargo test` locally** - ALWAYS use Docker `casjaysdev/rust:latest`
 - [ ] **NEVER run `cargo run` locally** - ALWAYS use Docker `casjaysdev/rust:latest`
 
@@ -52309,7 +52330,7 @@ maintainer_email: jane@example.com
 **Container-Only (NO LOCAL EXECUTION):**
 | NEVER | ALWAYS |
 |-------|--------|
-| `cargo build --release` locally | `make build` |
+| `cargo --config .cargo/release-paths.toml build --release` locally | `make build` |
 | `cargo test` locally | `make test` (includes coverage enforcement) |
 | `cargo update` locally | Handled by `make build` and `make release` automatically |
 | `$PROJECT_TMP_DIR/rust/bin/{project_name}` locally | Run binary inside Docker/Incus container |
@@ -53881,6 +53902,7 @@ Implement the required client, then any project-specific optional features:
 - [ ] AI.md present as the read-only spec, and IDEA.md created/updated with project variables and business logic
 - [ ] If `CLAUDE.md` or `.claude/CLAUDE.md` existed, IDEA.md was created/migrated before other work
 - [ ] Cargo.toml initialized
+- [ ] `.cargo/release-paths.toml` contains the release-only path-remapping flags shown above
 - [ ] .gitignore created with proper rules
 - [ ] Basic src/main.rs exists
 - [ ] src/config/mod.rs exists
