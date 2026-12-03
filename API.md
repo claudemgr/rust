@@ -990,6 +990,10 @@ src/models/                 # Data models
 src/models/mod.rs
 src/db/                     # Database access layer
 src/db/mod.rs
+src/mode/                   # Run modes (REQUIRED)
+src/signal/                 # Signal handling (REQUIRED)
+src/svcmgr/                 # OS service management (REQUIRED)
+src/service/                 # Project business logic (domain services; add per domain as needed)
 src/security/               # Security utilities
 src/security/mod.rs
 src/scheduler/              # Background task scheduler
