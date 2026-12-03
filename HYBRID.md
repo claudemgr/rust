@@ -17498,6 +17498,9 @@ When GDPR/CCPA (right to erasure) conflicts with HIPAA/SOC2 (retention requireme
 |-------|--------|-------------|
 | `/server/privacy` | GET | Privacy policy |
 | `/server/dpo` | GET | Data Protection Officer contact (GDPR) |
+| `/server/consent` | POST | The cookie-consent banner choice (CSRF-protected form; field `choice`: `accept`, `decline` or `save`); sets the `cookie_consent` cookie and answers `303` back to the originating page |
+| `/server/ccpa` | POST | The CCPA "Do Not Sell" opt-out form on the privacy page (CSRF-protected; rendered only when `server.privacy.data.sold` is `true`); sets the `ccpa_opt_out` cookie and redirects back |
+| `/server/announcements/dismiss` | POST | Dismiss an announcement banner (CSRF-protected form; field `id`); appends the id to the `dismissed_announcements` cookie and redirects back |
 
 **DPO contact source:** `server.contact.dpo.email` (with optional `server.contact.dpo.name`), part of the Contact Configuration tree (PART 12). When `dpo.email` is empty the page shows `server.contact.general.email`; when that is empty too it renders only a link to `/server/security` (the form is never linked from this page). It never invents an address and never shows the admin address. The JSON mirror is `GET /api/{api_version}/server/dpo` (`name`, `email`, `privacy_url`) and follows the same fallback chain for `email`; when no address resolves it still answers `200` with `email` = `""` (and `name` = `""` when unset), never `404`; `privacy_url` is always present: an absolute URL, the request's resolved base URL (PART 8 → "Resolution Order", never a cached value) + `/server/privacy`, so on an onion or I2P request it carries that address, or `null` only when no origin resolves at all (the `{fqdn}` order including its machine-hostname fallbacks yields nothing), because an origin is never invented; the HTML page itself links with the root-relative path `/server/privacy`. The HTML page shows the DPO name when set, the address as a `mailto:` link when one resolves, always links to `/server/privacy`, and links to `/server/security` (never `/server/contact`) when no address resolves.
 
@@ -17576,7 +17579,7 @@ The application does **not** implement database-level encryption. This is intent
 | **Request Flood** | 10x rate limit in short burst from same IP | Medium | Block IP, alert via email |
 | **API Abuse** | API rate exceeded 10x normal | Medium | Throttle, alert |
 | **Database Anomaly** | Unusual query patterns (injection attempts) | Critical | Block request |
-| **Config Tampering** | Unauthorized config file modification | Critical | Rollback |
+| **Invalid Config Change** | A watched config edit cannot be parsed, or a key has the wrong container type, during hot reload (a bad scalar value is not this event: it takes its default with one warning); a file edit carries no authenticated editor identity, so valid edits are not classified as tampering | Critical | Keep the active last-known-good in-memory configuration, reject the reload, leave the operator's file untouched, log `config.reload_rejected` and alert |
 
 **Detection Configuration:**
 
@@ -20479,6 +20482,8 @@ Before adding ANY route, verify:
 | `/api/{api_version}/posts` | `/api/{api_version}/post` |
 | `/api/{api_version}/posts/{id}/comments` | `/api/{api_version}/post/{id}/comments` |
 
+**A singleton is not a collection.** The plural rule covers resources of which there can be many. A resource that exists once per parent, and a wizard step, keeps its noun as the route inventories define it: `profile`, `settings`, `preferences`, the steps under `setup`, and the single token of a profile or of a guest owner. Every collection stays plural, and a token that can be issued many times is a collection (`tokens`).
+
 ### Route Scopes
 
 | Scope | Web Route | API Route | ID Required | Description |
@@ -22254,6 +22259,8 @@ Before proceeding, confirm you understand:
 | TLS-ALPN-01 | TLS-based challenge (requires port 443) |
 | DNS-01 | DNS TXT record challenge (wildcard certs, no port requirements) |
 
+**TLS-ALPN-01 requires rustls configuration that handles the ACME-TLS/1 protocol via rustls-acme.**
+
 **Challenge listeners:** the server never opens a socket of its own for a challenge. HTTP-01 is answered on the server's HTTP listener and TLS-ALPN-01 on its HTTPS listener, so both are bound by the startup steps that determine and bind the server's ports (the early read covers only `server.port`, `server.address`, `server.daemonize` and `server.pidfile`). The CA reaches them on ports 80 and 443, so the usual setup is `server.port: "80,443"` (the privileged ports are bound while root, before the drop), or a reverse proxy or port mapping that forwards 80 and 443 to the listener; on any other arrangement use DNS-01.
 
 ### DNS-01 Provider Configuration
@@ -22976,7 +22983,7 @@ format_url(host, 8443, true);
 
 | Network | Protocol | Certificate |
 |---------|----------|-------------|
-| Clearnet | HTTP/HTTPS (HTTPS-only on port 443) | Let's Encrypt or local |
+| Clearnet | HTTP/HTTPS (HTTPS-only on port 443) | rustls-acme or local |
 | Tor (.onion) | Always HTTP | None (TLS terminates in the Tor layer) |
 | I2P (.i2p) | Always HTTP | None (TLS terminates in the I2P layer) |
 
@@ -23308,7 +23315,7 @@ Startup (for configured FQDN)
    │   └─► Found? → Use it (no auto-renewal)
    │
    └─► Not found anywhere
-       ├─► server.ssl.letsencrypt.enabled is true → request a new cert via Let's Encrypt
+       ├─► server.ssl.letsencrypt.enabled is true → request a new cert via rustls-acme
        │   └─► Save to {config_dir}/ssl/letsencrypt/{fqdn}/ (app auto-renews)
        └─► letsencrypt.enabled is false → HTTPS listener fails to start with one ERROR naming the paths checked (no self-signed fallback, no downgrade to HTTP)
 ```
@@ -30321,7 +30328,7 @@ let message = cfg.privacy.get_consent_message();
      The banner is fully functional without JavaScript: Accept/Decline are
      plain POST forms. No hidden-by-default + JS-reveal pattern. -->
 <!-- {message} is dynamically selected based on server.privacy.data.sold -->
-{% if !consent_given %}
+{% if !consent_given && !is_preferences_page %}
 <div id="cookie-consent" class="cookie-banner" data-sold="{data_sold}">
   <div class="cookie-banner-content">
     <span class="cookie-message">
