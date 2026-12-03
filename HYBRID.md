@@ -17517,7 +17517,7 @@ In the audit events below, the subject field is one random opaque subject ID, ne
 
 ### Standard Settings, Scores, and Findings
 
-The authenticated server-admin control endpoint is `PATCH /api/{api_version}/server/{admin_path}/compliance/standards` with body `{"standard":"gdpr","enabled":true}`. It accepts exactly one supported standard and boolean value, requires server-admin authorization, and atomically updates that standard in the canonical compliance config source (`yaml.d/privacy.yml`; the merged `server.compliance` value follows PART 5 precedence). Unknown standards or malformed bodies return `422`; an idempotent update succeeds without emitting a change event. `GET .../compliance/standards` returns every supported standard and its enabled state. A successful state change emits exactly one `compliance.standard_enabled` or `compliance.standard_disabled` event with standard, prior/new state, and actor; it never logs credentials.
+The authenticated server-admin control endpoint is `PATCH /api/{api_version}/server/{admin_path}/compliance/standards` with body `{"standard":"gdpr","enabled":true}`. It accepts exactly one supported standard and boolean value, requires server-admin authorization, and atomically updates that standard in the canonical compliance config source (`yaml.d/privacy.yml`; the merged `server.compliance` value follows PART 5 precedence). Unknown standards or malformed bodies return `422`; an idempotent update succeeds without emitting a change event. `GET /api/{api_version}/server/{admin_path}/compliance/standards` returns every supported standard and its enabled state. A successful state change emits exactly one `compliance.standard_enabled` or `compliance.standard_disabled` event with standard, prior/new state, and actor; it never logs credentials.
 
 Compliance status is an implementation checklist, not a certification claim. Each standard uses the versioned requirement rows in the compliance matrix in this template as its control inventory; the stable control ID is `standard/` plus the normalized requirement label. A dash is not applicable; operator-only rows are labeled as operator responsibilities and excluded from the product score. Each remaining product-enforced control has status `pass`, `partial`, or `fail`. Only enabled standards are scored; disabled standards return `score: null` and no findings. The score is `round_half_up(100 * (pass_count + 0.5 * partial_count) / (pass_count + partial_count + fail_count))`; when the denominator is zero the score is `null`, never 100. Each `partial` or `fail` control yields one finding with its control ID, evidence reference, remediation, and deterministic severity (`high` for `fail`, `medium` for `partial`). Findings are ordered by severity, then control ID. The API and dashboard return the same control statuses, score, and finding set; they do not infer legal compliance or invent additional controls.
 
@@ -25456,7 +25456,7 @@ function showToast(message, type = 'info') {
     <span class="site-banner-icon" aria-hidden="true">⚠</span>
     <span class="site-banner-text">Scheduled maintenance: 2026-07-06 02:00–04:00 UTC</span>
     <!-- Dismissal works with zero JS - the server appends the id to the cookie and redirects back -->
-    <form method="post" action="/announcements/dismiss" class="site-banner-dismiss">
+    <form method="post" action="/server/announcements/dismiss" class="site-banner-dismiss">
       <input type="hidden" name="id" value="maintenance-2025-01">
       <button type="submit" class="site-banner-close" aria-label="Dismiss announcement">&times;</button>
     </form>
@@ -30280,16 +30280,16 @@ When the admin panel is enabled (PART 28) the footer HTML is also editable at `/
 | **Buttons (mobile)** | Centered below message, side-by-side |
 | **Decline button** | Text/outline style, no background |
 | **"I Agree" button** | Filled white background, purple text |
-| **Persistence** | Choice stored in the `cookieConsent` cookie (server-readable) — server skips rendering the banner on later requests |
+| **Persistence** | Choice stored in the `cookie_consent` cookie (server-readable) — server skips rendering the banner on later requests |
 | **Z-index** | `var(--z-banner)` (250): above all page content and the sticky header, below the overlay scrim, drawers and modals (a modal is never covered by a banner); toasts (`--z-toast`) stay above everything |
 
 ### Banner Behavior
 
 | Action | Result |
 |--------|--------|
-| **I Agree** | POST to `/consent` — server sets `cookieConsent` cookie (all categories true), redirects back, enables all cookies + tracking |
-| **Decline** | POST to `/consent` — server sets `cookieConsent` cookie (essential only), redirects back, essential cookies only |
-| **Already set** | Server does NOT render the banner when a valid `cookieConsent` cookie exists (`consent_middleware` parses it) |
+| **I Agree** | POST to `/server/consent` — server sets `cookie_consent` cookie (all categories true), redirects back, enables all cookies + tracking |
+| **Decline** | POST to `/server/consent` — server sets `cookie_consent` cookie (essential only), redirects back, essential cookies only |
+| **Already set** | Server does NOT render the banner when a valid `cookie_consent` cookie exists (`consent_middleware` parses it) |
 | **First visit** | No valid consent cookie — render only when `show_until_acknowledged` is true; non-essential categories remain off |
 
 ### Implementation
@@ -30314,7 +30314,7 @@ let message = cfg.privacy.get_consent_message();
 ```
 
 ```html
-<!-- Cookie Consent Banner - SERVER-RENDERED only when no valid cookieConsent
+<!-- Cookie Consent Banner - SERVER-RENDERED only when no valid cookie_consent
      cookie exists (consent_middleware parses it; get_consent_from_jar()).
      The banner is fully functional without JavaScript: Accept/Decline are
      plain POST forms. No hidden-by-default + JS-reveal pattern. -->
@@ -30326,12 +30326,12 @@ let message = cfg.privacy.get_consent_message();
       {message} - <a href="{policy_url}" class="policy-link">{policy_text}</a>
     </span>
     <div class="cookie-buttons">
-      <form method="post" action="/consent">
+      <form method="post" action="/server/consent">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="choice" value="decline">
         <button type="submit" class="btn-decline">{decline_text}</button>
       </form>
-      <form method="post" action="/consent">
+      <form method="post" action="/server/consent">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="choice" value="accept">
         <button type="submit" class="btn-accept">{accept_text}</button>
@@ -30342,15 +30342,15 @@ let message = cfg.privacy.get_consent_message();
 {% endif %}
 ```
 
-**Server handler (`POST /consent`) — the no-JS baseline:**
+**Server handler (`POST /server/consent`) — the no-JS baseline:**
 
 ```rust
-// POST /consent sets the cookieConsent cookie (JSON value, 1 year, SameSite=Lax)
+// POST /server/consent sets the cookie_consent cookie (JSON value, 1 year, SameSite=Lax)
 // and redirects back to the referring page (303 See Other).
 // choice=accept  -> {"essential":true,"preferences":true,"analytics":true,"timestamp":...}
 // choice=decline -> {"essential":true,"preferences":false,"analytics":false,"timestamp":...}
 // choice=custom  -> per-category values from the preferences form checkboxes
-// GET /consent renders the granular preferences page (server-rendered form) -
+// GET /server/consent renders the granular preferences page (server-rendered form) -
 // the no-JS target for every "Manage Preferences" link.
 ```
 
@@ -30372,7 +30372,7 @@ document.addEventListener('submit', async (e) => {
 });
 
 // Enhancement: open the native <dialog id="cookie-preferences-modal"> in place
-// instead of navigating to the server-rendered /consent page
+// instead of navigating to the server-rendered /server/consent page
 document.addEventListener('click', (e) => {
   const link = e.target.closest('[data-consent-preferences]');
   const dialog = document.getElementById('cookie-preferences-modal');
@@ -30389,7 +30389,7 @@ function loadTracking() {
 }
 ```
 
-**CCPA "Do Not Sell"** (only rendered when `server.privacy.data.sold = true`) is a plain POST form to `/consent/ccpa` — no JavaScript required. The server sets the `ccpa_opt_out` cookie (1 year), declines non-essential categories in `cookieConsent`, blocks third-party data sharing, and honors the GPC (Global Privacy Control) signal server-side. Nothing is stored in localStorage — the server must be able to read the opt-out on every request.
+**CCPA "Do Not Sell"** (only rendered when `server.privacy.data.sold = true`) is a plain POST form to `/server/ccpa` — no JavaScript required. The server sets the `ccpa_opt_out` cookie (1 year), declines non-essential categories in `cookie_consent`, blocks third-party data sharing, and honors the GPC (Global Privacy Control) signal server-side. Nothing is stored in localStorage — the server must be able to read the opt-out on every request.
 
 ```css
 /* Cookie Consent Banner - matches reference design.
@@ -30484,11 +30484,11 @@ function loadTracking() {
 
 ### Consent Logic (Granular)
 
-**Consent stored as JSON in the `cookieConsent` cookie (server-readable):** `{"essential":true,"preferences":true,"analytics":false,"timestamp":1704067200}`
+**Consent stored as JSON in the `cookie_consent` cookie (server-readable):** `{"essential":true,"preferences":true,"analytics":false,"timestamp":1704067200}`
 
 | Condition | Show Banner | Essential | Preferences | Analytics |
 |-----------|-------------|-----------|-------------|-----------|
-| No `cookieConsent` cookie (first visit) | **Yes** | Yes (always) | Wait | Wait |
+| No `cookie_consent` cookie (first visit) | **Yes** | Yes (always) | Wait | Wait |
 | Accept All clicked | No | Yes | **Yes** | **Yes** (if `server.tracking` configured) |
 | Decline clicked | No | Yes | No | No |
 | Custom preferences saved | No | Yes | User choice | User choice |
@@ -30512,7 +30512,7 @@ function loadTracking() {
 | **Analytics/Tracking** | **NEVER loaded** | No tracking scripts injected, no data sent to analytics providers |
 | **Preference cookies** | **NOT set** | Theme defaults to system/dark, language defaults to browser/en |
 | **Essential cookies** | **Still work** | The owner cookie, CSRF and token-view cookies required for the app to function |
-| **localStorage** | **Not used** | The decline is remembered in the `cookieConsent` cookie (essential category) so the server can skip the banner |
+| **localStorage** | **Not used** | The decline is remembered in the `cookie_consent` cookie (essential category) so the server can skip the banner |
 | **Third-party scripts** | **NOT loaded** | No Google Analytics, Matomo, etc. |
 | **Embedded content** | **Placeholder shown** | YouTube, social embeds show "Content blocked" placeholder |
 
@@ -30520,7 +30520,7 @@ function loadTracking() {
 ```
 ✓ Owner cookie (the token the owner created; required for owner management)
 ✓ CSRF token cookie (required for form security)
-✓ Remember decline choice (`cookieConsent` cookie — essential, stores the refusal)
+✓ Remember decline choice (`cookie_consent` cookie — essential, stores the refusal)
 ✓ Basic functionality (browse, view content)
 ```
 
@@ -30568,12 +30568,12 @@ pub fn tracking_script(headers: &HeaderMap, cfg: &Config) -> askama::MarkupDispl
 {% endif %}
 
 <!-- Show placeholder for blocked embeds -->
-<!-- The link targets the server-rendered /consent page (works without JS);
+<!-- The link targets the server-rendered /server/consent page (works without JS);
      app.js upgrades it to open the preferences <dialog> in place -->
 {% if !preferences_allowed %}
   <div class="embed-blocked">
     <p>External content blocked due to cookie preferences.</p>
-    <a href="/consent" class="btn" data-consent-preferences>Manage Preferences</a>
+    <a href="/server/consent" class="btn" data-consent-preferences>Manage Preferences</a>
   </div>
 {% else %}
   <!-- Actual embed -->
@@ -30911,9 +30911,9 @@ Language is detected automatically and changed in Preferences. It is never a hea
     {% endif %}
 
     <div class="manage-cookies">
-      <!-- No-JS baseline: navigates to the server-rendered /consent page;
+      <!-- No-JS baseline: navigates to the server-rendered /server/consent page;
            app.js upgrades it to open the preferences <dialog> in place -->
-      <a href="/consent" class="btn" data-consent-preferences>Manage Cookie Preferences</a>
+      <a href="/server/consent" class="btn" data-consent-preferences>Manage Cookie Preferences</a>
     </div>
   </section>
 
@@ -31007,7 +31007,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
       <li><strong>Deletion:</strong> Request permanent deletion of all data associated with you.</li>
       {% endif %}
       <li><strong>Correction:</strong> Update or correct your personal information anytime.</li>
-      <li><strong>Cookie Control:</strong> <a href="/consent" data-consent-preferences>Manage your cookie preferences</a></li>
+      <li><strong>Cookie Control:</strong> <a href="/server/consent" data-consent-preferences>Manage your cookie preferences</a></li>
     </ul>
   </section>
 
@@ -31033,13 +31033,13 @@ Language is detected automatically and changed in Preferences. It is never a hea
         <span class="status-icon">✓</span>
         <span>You have opted out of data sales.</span>
       </div>
-      <form method="post" action="/consent/ccpa">
+      <form method="post" action="/server/ccpa">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="opt_out" value="false">
         <button type="submit" class="btn-secondary">Opt Back In</button>
       </form>
       {% else %}
-      <form method="post" action="/consent/ccpa">
+      <form method="post" action="/server/ccpa">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="opt_out" value="true">
         <button type="submit" class="btn-primary btn-ccpa-opt-out">Do Not Sell My Personal Information</button>
@@ -47909,7 +47909,7 @@ On first run, a one-time setup token is generated and displayed once only to an 
 | 3 | User enters setup token |
 | 4 | The token form POSTs to `/server/{admin_path}/setup`; validate it and render the first wizard page with `200` at that same URL (do not redirect) |
 
-**Setup authorization.** The initial no-JavaScript form POSTs the entered token as `setup_token` to `/server/{admin_path}/setup`; the handler validates it and renders the first wizard page with `200` at that same URL, so no redirect or token handoff is needed. Every later server-rendered form includes the token in a hidden `setup_token` field and a CSRF field; each web handler checks the setup token on every call before invoking the same service function as its API counterpart. Native setup API requests, including `GET .../setup` and `POST .../setup/verify`, use only `Authorization: Bearer <setup-token>`; the token is never placed in a JSON body, cookie, server-side session, query parameter or browser storage. JavaScript is optional and, when used, sends the same Bearer header. There is no separate setup session.
+**Setup authorization.** The initial no-JavaScript form POSTs the entered token as `setup_token` to `/server/{admin_path}/setup`; the handler validates it and renders the first wizard page with `200` at that same URL, so no redirect or token handoff is needed. Every later server-rendered form includes the token in a hidden `setup_token` field and a CSRF field; each web handler checks the setup token on every call before invoking the same service function as its API counterpart. Native setup API requests, including `GET /api/{api_version}/server/{admin_path}/setup` and `POST /api/{api_version}/server/{admin_path}/setup/verify`, use only `Authorization: Bearer <setup-token>`; the token is never placed in a JSON body, cookie, server-side session, query parameter or browser storage. JavaScript is optional and, when used, sends the same Bearer header. There is no separate setup session.
 
 **The setup page works without JavaScript and calls ONLY the routes listed for it.** Each step is a plain server-rendered, CSRF-protected form that posts to a web route which calls the same service functions, token check and validation as the API step route of the same name, in the same order; JavaScript only enhances it. When it runs, its JavaScript verifies the token with `POST /api/{api_version}/server/{admin_path}/setup/verify`, sending `Authorization: Bearer <setup-token>`, and uses no other path: a `404` on a route such as `/server/admin/verify-token` means the page and the router disagree on the route or on `{admin_path}`. A test loads the setup page and asserts that every request target it makes exists in the router.
 
@@ -47941,7 +47941,7 @@ On first run, a one-time setup token is generated and displayed once only to an 
 | Setting | Default | Recommended | Description |
 |---------|---------|-------------|-------------|
 | Backup encryption password | (none) | **SET ONE** | Encrypts all backups (AES-256-GCM) |
-| Enable 2FA for this admin | No | Yes | Adds TOTP to the admin account. Choosing Yes opens the enrollment panel in the wizard, the same flow and routes as the profile security page: `POST .../{admin_username}/profile/security/totp/setup` returns the secret and QR payload; `POST .../totp/verify` verifies the 6-digit code and returns recovery keys ONCE plus an opaque `acknowledgement_id` while TOTP remains pending; the admin must acknowledge saving them with the checkbox, which posts to `.../profile/security/recovery-keys/ack` before TOTP becomes active and login enforcement begins. Unverified or unacknowledged enrollment leaves 2FA off |
+| Enable 2FA for this admin | No | Yes | Adds TOTP to the admin account. Choosing Yes opens the enrollment panel in the wizard, the same flow and routes as the profile security page: `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/setup` returns the secret and QR payload; `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/totp/verify` verifies the 6-digit code and returns recovery keys ONCE plus an opaque `acknowledgement_id` while TOTP remains pending; the admin must acknowledge saving them with the checkbox, which posts to `/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` before TOTP becomes active and login enforcement begins. Unverified or unacknowledged enrollment leaves 2FA off |
 
 **Step 5: Optional Services**
 | Setting | Description |
@@ -48019,10 +48019,10 @@ On first run, a one-time setup token is generated and displayed once only to an 
 | **Revocation** | Admin can revoke individual passkeys |
 | **Backup** | A fresh recovery-key set is returned once per new passkey registration and must be acknowledged before that passkey can log in |
 
-**Admin passkey ceremony:** `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/setup` verifies the current password, creates a single-use server-side WebAuthn challenge bound to the admin and expected origin/RP ID, and returns options plus an opaque challenge ID (five-minute expiry). `POST .../passkey/register` consumes that challenge, validates attestation, origin, RP ID, user verification and credential uniqueness, stores the credential as `pending_ack`, and returns a fresh recovery-key set and opaque `acknowledgement_id` ONCE. The passkey cannot authenticate until the admin acknowledges saving the keys at `POST .../profile/security/recovery-keys/ack` (CSRF-protected web form or Bearer-authenticated API); the pending credential expires after 15 minutes. Invalid, expired, replayed, or mismatched challenges fail closed.
+**Admin passkey ceremony:** `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/setup` verifies the current password, creates a single-use server-side WebAuthn challenge bound to the admin and expected origin/RP ID, and returns options plus an opaque challenge ID (five-minute expiry). `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/passkey/register` consumes that challenge, validates attestation, origin, RP ID, user verification and credential uniqueness, stores the credential as `pending_ack`, and returns a fresh recovery-key set and opaque `acknowledgement_id` ONCE. The passkey cannot authenticate until the admin acknowledges saving the keys at `POST /server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` (CSRF-protected web form) or `POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` (Bearer-authenticated API); the pending credential expires after 15 minutes. Invalid, expired, replayed, or mismatched challenges fail closed.
 
 
-**Pending credential acknowledgement contract:** Each account may have one pending MFA enrollment at a time; starting another invalidates the earlier pending ceremony. TOTP verification and passkey registration return recovery keys once plus a random, single-use `acknowledgement_id`. The server stores only its hash, bound to the account, the exact pending credential and a digest of that recovery-key set; it expires with the pending credential after 15 minutes. `POST .../recovery-keys/ack` accepts `{ "acknowledgement_id": "…", "acknowledged": true }`; it consumes the ID once and activates only the bound credential. Recovery keys are never sent back in the acknowledgment request. Invalid, expired, replayed, mismatched, or false acknowledgments fail closed and leave the credential inactive. Browser forms and Bearer API calls use the same server-side pending state and service operation; the browser includes the ID in a CSRF-protected hidden field, not a separate session or state machine.
+**Pending credential acknowledgement contract:** Each account may have one pending MFA enrollment at a time; starting another invalidates the earlier pending ceremony. TOTP verification and passkey registration return recovery keys once plus a random, single-use `acknowledgement_id`. The server stores only its hash, bound to the account, the exact pending credential and a digest of that recovery-key set; it expires with the pending credential after 15 minutes. The acknowledgement route of each flow (`POST /api/{api_version}/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack`, `POST /api/{api_version}/users/security/recovery-keys/ack` and `POST /api/{api_version}/server/{admin_path}/setup/totp/recovery-keys/ack` (setup)) accepts `{ "acknowledgement_id": "…", "acknowledged": true }`; it consumes the ID once and activates only the bound credential. Recovery keys are never sent back in the acknowledgment request. Invalid, expired, replayed, mismatched, or false acknowledgments fail closed and leave the credential inactive. Browser forms and Bearer API calls use the same server-side pending state and service operation; the browser includes the ID in a CSRF-protected hidden field, not a separate session or state machine.
 
 ### Admin MFA API Routes
 
@@ -48052,9 +48052,9 @@ These user routes exist only when the project implements Multi-User; each carrie
 | `/api/{api_version}/users/security/2fa/disable` | POST | Disable TOTP; current TOTP code or one unused recovery key required | Multi-User enabled |
 | `/api/{api_version}/users/security/passkeys/{passkey_id}` | DELETE | Revoke a passkey | Multi-User enabled |
 
-**User TOTP ceremony:** `POST /api/{api_version}/users/security/2fa/start` accepts the current password and creates a 15-minute `pending_setup` secret; it returns `{secret, qr_code}`. `POST .../2fa/verify` accepts the six-digit code, consumes the pending setup, and returns recovery keys ONCE plus an opaque `acknowledgement_id` in state `pending_ack`; it does not enable login enforcement. `POST /api/{api_version}/users/security/recovery-keys/ack` with `{ "acknowledgement_id": "…", "acknowledged": true }` activates TOTP and begins login enforcement. The web page performs the same sequence through CSRF-protected forms.
+**User TOTP ceremony:** `POST /api/{api_version}/users/security/2fa/start` accepts the current password and creates a 15-minute `pending_setup` secret; it returns `{secret, qr_code}`. `POST /api/{api_version}/users/security/2fa/verify` accepts the six-digit code, consumes the pending setup, and returns recovery keys ONCE plus an opaque `acknowledgement_id` in state `pending_ack`; it does not enable login enforcement. `POST /api/{api_version}/users/security/recovery-keys/ack` with `{ "acknowledgement_id": "…", "acknowledged": true }` activates TOTP and begins login enforcement. The web page performs the same sequence through CSRF-protected forms.
 
-**User passkey ceremony:** `POST /api/{api_version}/users/security/passkeys/registration/start` accepts the current password, creates a single-use server-side WebAuthn challenge bound to the user and expected origin/RP ID, and returns creation options plus an opaque `challenge_id`; the challenge expires after five minutes. `POST .../registration/complete` accepts `{ "challenge_id": "…", "credential": {…}, "name": "…" }`, consumes and validates the challenge, attestation, origin, RP ID, user verification and credential uniqueness, stores the passkey as `pending_ack`, rotates recovery keys and returns them ONCE with an opaque `acknowledgement_id`. The passkey cannot authenticate until the user acknowledges the keys at `/api/{api_version}/users/security/recovery-keys/ack`; the pending credential expires after 15 minutes. Invalid, expired, replayed, or mismatched ceremonies fail closed. The web page follows the same ceremony with CSRF-protected forms.
+**User passkey ceremony:** `POST /api/{api_version}/users/security/passkeys/registration/start` accepts the current password, creates a single-use server-side WebAuthn challenge bound to the user and expected origin/RP ID, and returns creation options plus an opaque `challenge_id`; the challenge expires after five minutes. `POST /api/{api_version}/users/security/passkeys/registration/complete` accepts `{ "challenge_id": "…", "credential": {…}, "name": "…" }`, consumes and validates the challenge, attestation, origin, RP ID, user verification and credential uniqueness, stores the passkey as `pending_ack`, rotates recovery keys and returns them ONCE with an opaque `acknowledgement_id`. The passkey cannot authenticate until the user acknowledges the keys at `/api/{api_version}/users/security/recovery-keys/ack`; the pending credential expires after 15 minutes. Invalid, expired, replayed, or mismatched ceremonies fail closed. The web page follows the same ceremony with CSRF-protected forms.
 
 #### TOTP Two-Factor Authentication
 
@@ -48297,7 +48297,7 @@ These user routes exist only when the project implements Multi-User; each carrie
 | `/server/{admin_path}/seo` | GET | SEO | Verification codes, sitemap and feed settings |
 | `/server/{admin_path}/announcements` | GET | Announcements | Manage site announcements |
 | `/server/{admin_path}/footer` | GET | Footer | Footer HTML with sanitized and rendered previews |
-| `/server/{admin_path}/web` | GET | Web Settings | Web section index (CORS preview, `/web/security`, `/web/robots`, `/web/well-known`) |
+| `/server/{admin_path}/web` | GET | Web Settings | Web section index (CORS preview, `/server/{admin_path}/web/security`, `/server/{admin_path}/web/robots`, `/server/{admin_path}/web/well-known`) |
 | `/server/{admin_path}/url` | GET | URL Detection | Resolved public origin and its sources |
 | `/server/{admin_path}/metrics` | GET | Metrics | Metrics dashboard |
 | `/server/{admin_path}/logs/audit` | GET | Audit Log | Searchable audit entries |
@@ -49278,7 +49278,7 @@ The admin panel MUST include a scheduler section with:
 | `/api/{api_version}/server/{admin_path}/setup/services` | POST | Configure services (Step 5) |
 | `/api/{api_version}/server/{admin_path}/setup/complete` | POST | Complete setup wizard (Step 6) |
 
-**Setup state and token acknowledgement.** Setup keeps no session. The setup Bearer token authenticates every call and each step writes its result durably as soon as it succeeds (the admin row, the hash of the generated token, the configuration values, the pending security choices), so the progress is derived from stored data: `GET .../setup` returns each step as `done` or `pending`, a step whose earlier steps are not done answers `409 SETUP_STEP_ORDER`, a completed `account` step is not repeated, the `token` step is the one intentional repeat (it may be called again until its token is acknowledged, below), and `config`, `security` and `services` may be saved again until `complete`. The generated token is disclosed once, in the response of `POST /api/{api_version}/server/{admin_path}/setup/token`; a lost response or a missing acknowledgement never shows the same value again: repeating `POST /api/{api_version}/server/{admin_path}/setup/token` revokes the unacknowledged token and returns a replacement (again once), so at most one unacknowledged setup token exists and acknowledgement is always possible.
+**Setup state and token acknowledgement.** Setup keeps no session. The setup Bearer token authenticates every call and each step writes its result durably as soon as it succeeds (the admin row, the hash of the generated token, the configuration values, the pending security choices), so the progress is derived from stored data: `GET /api/{api_version}/server/{admin_path}/setup` returns each step as `done` or `pending`, a step whose earlier steps are not done answers `409 SETUP_STEP_ORDER`, a completed `account` step is not repeated, the `token` step is the one intentional repeat (it may be called again until its token is acknowledged, below), and `config`, `security` and `services` may be saved again until `complete`. The generated token is disclosed once, in the response of `POST /api/{api_version}/server/{admin_path}/setup/token`; a lost response or a missing acknowledgement never shows the same value again: repeating `POST /api/{api_version}/server/{admin_path}/setup/token` revokes the unacknowledged token and returns a replacement (again once), so at most one unacknowledged setup token exists and acknowledgement is always possible.
 
 **Setup web actions (HTML, no JavaScript).** Every row except the first is a form `POST` (CSRF plus the hidden `setup_token`, form-encoded) that calls the same service as the API route of the same name and answers `200` with the next wizard page at the same URL (never a redirect, so no token travels in a URL). The first row, `POST /server/{admin_path}/setup`, is the explicit token-entry exception: its visible `setup_token` field carries the token the operator typed and it has no CSRF field, because the token is itself the credential and no cookie or hidden value exists yet; a missing or wrong token fails exactly like an invalid Bearer setup token.
 
@@ -49354,7 +49354,7 @@ Setup writes the server-node settings (Step 3) to `server.yml` and its branding 
 | `/api/{api_version}/server/{admin_path}/security/ratelimit` | GET | Get rate limit settings |
 | `/api/{api_version}/server/{admin_path}/security/ratelimit` | PATCH | Update rate limit settings |
 
-`GET /ssl` returns writable settings `enabled`, `letsencrypt.enabled`, `letsencrypt.email`, `letsencrypt.challenge`, `letsencrypt.dns_provider` (the canonical key; the lego provider name, meaningful only for the `dns-01` challenge; its `dns_credentials` are never readable or writable here and live in `secrets.yml`), and configured domains, plus read-only `certificate_source`, `expires_at`, `last_attempt_at`, and sanitized `last_error_code`. The read-only fields are derived, not configured: `certificate_source` is `app` (certificate under `{config_dir}/ssl/letsencrypt/{fqdn}/`), `system` (`/etc/letsencrypt`), `user` (local certificate files) or `none`, read from the active certificate path; `expires_at` is the active certificate's `NotAfter` in RFC 3339 (`null` when none); `last_attempt_at` (UTC) and `last_error_code` (the ACME error class, `null` after a success) are server-written values kept like `validated_at` in PART 15, never in YAML, set by every issuance or renewal attempt. It never returns private keys, DNS credentials, or certificate PEM. `PATCH` accepts only the writable fields; omitted fields are unchanged, unknown/read-only/secret fields return `400`, invalid domains/provider/challenge return `422`, and saving validates the complete merged configuration before atomic persistence. A change of `enabled` (the TLS listener) returns `202 { "saved": true, "restart_required": true }`; other changes return `200 { "saved": true, "restart_required": false }`. A failed save leaves active settings unchanged.
+`GET /api/{api_version}/server/{admin_path}/ssl` returns writable settings `enabled`, `letsencrypt.enabled`, `letsencrypt.email`, `letsencrypt.challenge`, `letsencrypt.dns_provider` (the canonical key; the lego provider name, meaningful only for the `dns-01` challenge; its `dns_credentials` are never readable or writable here and live in `secrets.yml`), and configured domains, plus read-only `certificate_source`, `expires_at`, `last_attempt_at`, and sanitized `last_error_code`. The read-only fields are derived, not configured: `certificate_source` is `app` (certificate under `{config_dir}/ssl/letsencrypt/{fqdn}/`), `system` (`/etc/letsencrypt`), `user` (local certificate files) or `none`, read from the active certificate path; `expires_at` is the active certificate's `NotAfter` in RFC 3339 (`null` when none); `last_attempt_at` (UTC) and `last_error_code` (the ACME error class, `null` after a success) are server-written values kept like `validated_at` in PART 15, never in YAML, set by every issuance or renewal attempt. It never returns private keys, DNS credentials, or certificate PEM. `PATCH` accepts only the writable fields; omitted fields are unchanged, unknown/read-only/secret fields return `400`, invalid domains/provider/challenge return `422`, and saving validates the complete merged configuration before atomic persistence. A change of `enabled` (the TLS listener) returns `202 { "saved": true, "restart_required": true }`; other changes return `200 { "saved": true, "restart_required": false }`. A failed save leaves active settings unchanged.
 
 SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` and the domains; read-only certificate fields); `ssl.cert`, `ssl.key` and `ssl.min_version` are file-managed and NOT writable through this API (a `PATCH` naming one is `400`). Rate-limit `GET` returns the current `server.rate_limit` values (the one canonical path; the keys of the Security settings table are relative to `server.`, so `rate_limit.read.requests` is `server.rate_limit.read.requests`); ``PATCH` accepts only declared numeric limits and windows, validates positive bounded values (counts 1 to 1,000,000, windows 1 to 86,400 seconds) before atomic persistence. Both PATCH handlers reject unknown fields, return the updated redacted resource, and use the canonical error envelope with `422` validation (`400` for a body that is not valid JSON), `401`, `403`, `404` and `500` outcomes as applicable.
 
@@ -49453,7 +49453,7 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 | `/api/{api_version}/server/{admin_path}/email/templates/{name}/preview` | POST | Preview template |
 | `/api/{api_version}/server/{admin_path}/email/templates/{name}/test` | POST | Send the template rendered with sample data to one address: body `to` (required, valid email), optional `subject` and `body` (unsaved content); the subject is prefixed `[TEST]`; `200` with `sent_to`, `template` and `subject`; `503` when SMTP is not available, `422` for an invalid value; audit `email.template_test` |
 
-`GET /email` returns `{ "smtp": { "host", "port", "username", "tls" }, "from": { "name", "email" }, "available": <boolean>, "password_configured": <boolean> }`; `available` is computed and read-only, and neither it nor `password_configured` is writable. The response never contains the SMTP password. `PATCH /email` accepts a partial JSON object with only `smtp.host` (string), `smtp.port` (integer 1–65535), `smtp.username` (string), `smtp.tls` (`auto|starttls|tls|none`), `smtp.password` (string or null), `from.name` (string), and `from.email` (valid email string). Unknown keys and invalid types/values return `422` without applying any field. Omitted fields remain unchanged; an empty or omitted password preserves the stored secret, a non-empty password replaces it, and explicit `null` clears it. SMTP credentials are written only to `secrets.yml` and never echoed. `POST /email/test` accepts optional `{ "recipient": "…" }`; absent recipient resolves to the authenticated admin's configured notification email, then primary email, and if neither exists returns `422 RECIPIENT_REQUIRED`. It returns `202 { "queued": true, "recipient": "masked" }` or `502 EMAIL_DELIVERY_FAILED` with a stable code and sanitized message. It never returns server credentials or SMTP response text.
+`GET /api/{api_version}/server/{admin_path}/email` returns `{ "smtp": { "host", "port", "username", "tls" }, "from": { "name", "email" }, "available": <boolean>, "password_configured": <boolean> }`; `available` is computed and read-only, and neither it nor `password_configured` is writable. The response never contains the SMTP password. `PATCH /api/{api_version}/server/{admin_path}/email` accepts a partial JSON object with only `smtp.host` (string), `smtp.port` (integer 1–65535), `smtp.username` (string), `smtp.tls` (`auto|starttls|tls|none`), `smtp.password` (string or null), `from.name` (string), and `from.email` (valid email string). Unknown keys and invalid types/values return `422` without applying any field. Omitted fields remain unchanged; an empty or omitted password preserves the stored secret, a non-empty password replaces it, and explicit `null` clears it. SMTP credentials are written only to `secrets.yml` and never echoed. `POST /api/{api_version}/server/{admin_path}/email/test` accepts optional `{ "recipient": "…" }`; absent recipient resolves to the authenticated admin's configured notification email, then primary email, and if neither exists returns `422 RECIPIENT_REQUIRED`. It returns `202 { "queued": true, "recipient": "masked" }` or `502 EMAIL_DELIVERY_FAILED` with a stable code and sanitized message. It never returns server credentials or SMTP response text.
 
 ### Admin - Scheduler (`/api/{api_version}/server/{admin_path}/scheduler/`)
 
