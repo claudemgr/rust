@@ -62167,7 +62167,7 @@ auth:
 output:
   # table, json or plain (the same set as the --output flag)
   format: table
-  # auto, yes, no (match terminal detection)
+  # auto, on, off (any truthy/falsey value; auto matches terminal detection)
   color: auto
   # true or false forces emojis (overriding NO_COLOR, never TERM=dumb); leave unset for automatic
   # emoji: true
@@ -62354,7 +62354,7 @@ For public-site metadata, use a URL explicitly supplied by the user. `site.txt` 
 |------|-------|-------------|
 | `--help` | `-h` | Show help |
 | `--version` | `-v` | Show version |
-| `--color {auto\|yes\|no}` | — | Color output (default: auto, respects `NO_COLOR`) |
+| `--color {auto\|on\|off}` | — | Color output (default: auto, respects `NO_COLOR`) |
 | `--lang CODE` | — | Language for output (default: auto-detect from `LANG` env) |
 
 **Only `-h` and `-v` have short forms. Everything else is long-form only.**
@@ -62697,7 +62697,7 @@ Options:
 --user <NAME>                          - Target user or org (auto-detect, @user, +org)
 --config <NAME>                        - Config profile name (default: cli.yml)
 --debug                                - Debug output
---color <auto|yes|no>                  - Color output (default: auto)
+--color <auto|on|off>                  - Color output (default: auto)
 --lang <CODE>                          - Language for output (default: auto)
 
 Administration (requires admin token):
@@ -64347,7 +64347,7 @@ update:
 
 # Terminal output when run in the foreground (PART 8 output policy)
 output:
-  # auto, yes, no (match terminal detection)
+  # auto, on, off (any truthy/falsey value; auto matches terminal detection)
   color: auto
   # true or false forces emojis (overriding NO_COLOR, never TERM=dumb); leave unset for automatic
   # emoji: true

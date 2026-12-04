@@ -50726,7 +50726,7 @@ auth:
 output:
   # table, json or plain (the same set as the --output flag)
   format: table
-  # auto, yes, no (match terminal detection)
+  # auto, on, off (any truthy/falsey value; auto matches terminal detection)
   color: auto
   # true or false forces emojis (overriding NO_COLOR, never TERM=dumb); leave unset for automatic
   # emoji: true
@@ -50867,7 +50867,7 @@ fn save_if_empty(
 |------|-------|-------------|
 | `--help` | `-h` | Show help |
 | `--version` | `-v` | Show version |
-| `--color {auto\|yes\|no}` | — | Color output (default: auto, respects `NO_COLOR`) |
+| `--color {auto\|on\|off}` | — | Color output (default: auto, respects `NO_COLOR`) |
 | `--lang CODE` | — | Language for output (default: auto-detect from `LANG` env) |
 
 **Only `-h` and `-v` have short forms. Everything else is long-form only.**

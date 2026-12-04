@@ -5527,7 +5527,7 @@ logging:
 | `--help` | `-h` | — | Show help and exit 0 |
 | `--version` | `-v` | — | Show version and exit 0 |
 | `--debug` | — | — | Enable debug output |
-| `--color` | — | `auto` (default) / `yes` / `no` | ANSI color output — `auto`: TTY detect; `yes`: force on only when stdout is a TTY; `no`: force ANSI off (emoji behavior is controlled separately) |
+| `--color` | — | `auto` (default) / `on` / `off` (any truthy/falsey value) | ANSI color output — `auto`: TTY detect; `on`: force on only when stdout is a TTY (never under a non-empty `NO_COLOR`); `off`: force ANSI off (emoji behavior is controlled separately) |
 
 - `--color auto` and `--color=auto` (space and `=` forms) must both work — `clap` handles this natively; no extra parsing needed.
 - **No escalation** — `--help` and `--version` must never be gated behind privilege checks; never call `nix::unistd::geteuid()` (Unix) or an admin-token check (Windows) before help/version output.
@@ -12909,7 +12909,7 @@ auth:
 output:
   # table, json or plain (the same set as the --output flag)
   format: table
-  # auto, yes, no (match terminal detection)
+  # auto, on, off (any truthy/falsey value; auto matches terminal detection)
   color: auto
   # true or false forces emojis (overriding NO_COLOR, never TERM=dumb); leave unset for automatic
   # emoji: true
@@ -13063,7 +13063,7 @@ For public-site metadata, use a URL explicitly supplied by the user. `site.txt` 
 |------|-------|-------------|
 | `--help` | `-h` | Show help |
 | `--version` | `-v` | Show version |
-| `--color {auto\|yes\|no}` | — | Color output (default: auto, respects `NO_COLOR`) |
+| `--color {auto\|on\|off}` | — | Color output (default: auto, respects `NO_COLOR`) |
 | `--lang CODE` | — | Language for output (default: auto-detect from `LANG` env) |
 
 **Only `-h` and `-v` have short forms. Everything else is long-form only.**
