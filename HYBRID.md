@@ -4355,8 +4355,8 @@ impl CreateResourceRequest {
 |----------|---------|-------------|
 | `{PROJECT_NAME}_BACKUP_PASSWORD` | `--maintenance restore` and `--maintenance backup test` | The archive password, for non-interactive use ("Restore Password Handling"); never logged |
 | `{PROJECT_NAME}_BACKUP_PASSWORD_NEW` | `--maintenance restore` | The new scheduled-backup password a restore of an encrypted archive requires ("Restore Password Handling"); never logged |
-| `{PROJECT_NAME}_OUTPUT_COLOR` | The binary's own terminal output | Loaded as `output.color` (PART 8 output policy) |
-| `{PROJECT_NAME}_OUTPUT_EMOJI` | The binary's own terminal output | Loaded as `output.emoji` (PART 8 output policy) |
+| `{PROJECT_NAME}_OUTPUT_COLOR` | Every binary (server, CLI client, agent), for its own terminal output | Loaded as `output.color` (PART 8 output policy) |
+| `{PROJECT_NAME}_OUTPUT_EMOJI` | Every binary (server, CLI client, agent), for its own terminal output | Loaded as `output.emoji` (PART 8 output policy) |
 | `{PROJECT_NAME}_UPDATE_ATTEMPT` | The re-executed update candidate only | INTERNAL marker, never an operator setting: set only by the elevated updater for the new binary it starts during a self-update, so that one attempt skips pending-update recovery ("Rollback After an Unhealthy Update"); any other value is ignored |
 
 ### Init-Only Variables (First Run Only)
@@ -4514,6 +4514,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | `libsql` (`turso`) | `libsql://`, `https://`, `http://` (a loopback or private-network host only) | `libsql://{database}-{org}.turso.io` (the token is the separate `token` key; a URL that arrives with `authToken` is normalized, "libSQL token in a URL") |
 | cache `valkey` | `valkey://`, `valkeys://` (TLS) | `valkey://:{password}@host:6379/0` |
 | cache `redis` | `redis://`, `rediss://` (TLS) | `rediss://{user}:{password}@host:6379/0` |
+| cache over a Unix socket (type `valkey`; the protocol is the same for Redis) | `unix://` | `unix:///run/valkey/valkey.sock?db=0` (a local socket: no TLS, optional password as `unix://:{password}@/path`) |
 
 **TLS ("the ssl equivalents").** There is NO default mode and no separate switch: TLS is on only when the connection string (or the fields) asks for it, and then it is enabled automatically and the certificate is NOT verified, so a self-signed certificate just works. Verification is opt-in. One meaning for every driver, written as the `tls` and `tls_skip_verify` keys (cache) or as the URL option in the table:
 
@@ -12872,6 +12873,8 @@ output:
   format: table
   # auto, yes, no (match terminal detection)
   color: auto
+  # true or false forces emojis (overriding NO_COLOR, never TERM=dumb); leave unset for automatic
+  # emoji: true
   # auto, always, never (use less/more for long output)
   pager: auto
   # Suppress non-essential output
@@ -12941,6 +12944,7 @@ defaults:
 | `{PROJECT_NAME}_TOKEN` | `auth.token` (never saved to `cli.yml`) |
 | `{PROJECT_NAME}_OUTPUT_FORMAT` | `output.format` |
 | `{PROJECT_NAME}_OUTPUT_COLOR` | `output.color` |
+| `{PROJECT_NAME}_OUTPUT_EMOJI` | `output.emoji` |
 | `{PROJECT_NAME}_DEBUG` | `debug` |
 
 #### Server Address Resolution
@@ -45085,7 +45089,7 @@ no separate Makefile target is needed.
 
 **Use Rust's `icu` or `chrono` crates for locale-aware formatting.**
 
-**Date and time layouts.** Each language's locale file provides `format.date`, `format.time` and `format.datetime` layouts (en `%m/%d/%Y`, `%-I:%M %p` and `%B %d, %Y at %H:%M:%S %Z`; de `%d.%m.%Y`, `%H:%M` and `%d.%m.%Y %H:%M:%S %Z`); every shipped language (every entry of the locale registry and its embedded locale file) sets all three, and the table below shows examples only.
+**Date and time layouts.** Each language's locale file provides `format.date`, `format.time` and `format.datetime` layouts (en `%m/%d/%Y`, `%-I:%M %p` and `%B %d, %Y at %H:%M:%S %Z`; de `%d.%m.%Y`, `%H:%M` and `%d.%m.%Y %H:%M:%S %Z`); every shipped language (every entry of the locale registry and its embedded locale file) sets all three, and the table below shows examples only. An admin account's `date_format` or `time_format` other than `auto` ("Admin Appearance Settings") replaces the date or time part of the layout for that admin; `auto`, the default, keeps the language's layout.
 
 **Time zone for formatting.** `zone` is a zone argument (a `chrono_tz::Tz`, or the equivalent IANA zone type of the chosen crate) that the caller resolves once per request, in this order: (1) a Tor request, `UTC` ("Tor Timestamp Normalization"); (2) the server timezone: this project has no account or preference that carries a timezone (`TZ`, default `America/New_York`). The zone is never read from global state and never from the request's `Accept-Language`. This order is the server's; the client binaries (CLI, TUI and the agent's own output) run on the user's machine and format in that machine's zone (`TZ` when set, else the operating-system zone). A stored zone that is not a valid IANA name is treated as unset. API bodies, logs and audit entries are not affected: they stay RFC 3339 UTC.
 
@@ -45177,7 +45181,7 @@ server:
 | **WCAG 2.1 AA** | Mandatory | Full compliance required |
 | **Keyboard navigation** | Mandatory | All functionality via keyboard |
 | **Screen readers** | Mandatory | Full support for NVDA, JAWS, VoiceOver on the WebUI and on the CLI output (plain, line-oriented text in reading order). The full-screen TUI redraws the screen and is not the screen-reader path; there is no separate accessible TUI mode or setting. The desktop GUI mode of the client is covered by the interim rule in the next row |
-| **Screen readers, GUI mode (interim rule)** | Mandatory while the GUI toolkit has no native accessibility bridge | A GUI toolkit that has no platform accessibility adapter (UI Automation, AT-SPI2, NSAccessibility) cannot expose its widgets to a screen reader, so the GUI mode is never the only way to do anything: every GUI and TUI function also exists as a CLI command, the client's help says that the CLI commands are the screen-reader path, and the GUI is never forced on a user (`display.mode: tui` in `cli.yml` avoids it). When the toolkit ships its adapters, the GUI meets the full requirement of the previous row and this row is removed |
+| **Screen readers, GUI mode (interim rule)** | Mandatory while the GUI toolkit has no native accessibility bridge | A GUI toolkit that has no platform accessibility adapter (UI Automation, AT-SPI2, NSAccessibility) cannot expose its widgets to a screen reader, so the GUI mode is never the only way to do anything: every GUI and TUI function also exists as a CLI command, the client's help says that the CLI commands are the screen-reader path, and the GUI is never forced on a user: a command always runs in CLI mode ("Automatic Mode Detection"), and for the launch without a command `display.mode: tui` in `cli.yml` opens the TUI instead of the GUI. That setting only avoids the GUI; the TUI is still not the screen-reader path, and there is no CLI or headless value for it because the CLI path is simply running a command. When the toolkit ships its adapters, the GUI meets the full requirement of the previous row and this row is removed |
 | **Color contrast** | 4.5:1 minimum | Text against background |
 | **Focus indicators** | Visible | Clear focus styles on all interactive elements |
 | **Touch targets** | 44x44px minimum | Mobile accessibility |
@@ -48342,7 +48346,7 @@ These user routes exist only when the project implements Multi-User; each carrie
 | `theme` | Select | `dark` | Theme (dark/light/auto) |
 | `font_size` | Select | `medium` | Font size (small/medium/large) |
 | `reduce_motion` | Toggle | Off | Reduce animations |
-| `date_format` | Select | `auto` | Date display format: `auto` (the language's layout, PART 31 → "Date/Time/Number Formatting", "Date and time layouts"), `YYYY-MM-DD`, `MM/DD/YYYY` or `DD/MM/YYYY` |
+| `date_format` | Select | `auto` | Date display format: `auto` (the language's layout, PART 26 → "Date/Time/Number Formatting", "Date and time layouts"), `YYYY-MM-DD`, `MM/DD/YYYY` or `DD/MM/YYYY` |
 | `time_format` | Select | `auto` | Time display format: `auto` (the language's layout), `12h` or `24h` |
 
 **Admin Appearance Settings UI:**
