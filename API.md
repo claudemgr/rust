@@ -8109,7 +8109,7 @@ impl CreateResourceRequest {
 |----------|-------|
 | `APPLICATION_NAME` | `server.branding.title` |
 | `APPLICATION_TAGLINE` | `server.branding.tagline` |
-| `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_TOKEN` | The separate database settings (`driver`, `host`, `port`, `name`, `username`, and the password or libSQL token, saved to `secrets.yml`) when `DATABASE_URL` is not set ("Connection Strings" → "Separate settings (`DB_*`)"). `DATABASE_DRIVER` is a deprecated alias of `DB_TYPE` |
+| `DB_TYPE`, `DB_HOST`, `DB_TOKEN` | The separate database settings (the driver, the URL built from `DB_HOST`, and the libSQL token, saved to `secrets.yml`) when `DATABASE_URL` is not set ("Connection Strings" → "Separate settings (`DB_*`)"). `DATABASE_DRIVER` is a deprecated alias of `DB_TYPE`; `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` are ignored with one warning (no supported driver uses them) |
 | `DATABASE_URL` | The full database connection string, saved to `secrets.yml` when it carries a credential, otherwise to `server.yml` ("Connection Strings") |
 | `CACHE_URL` | The full cache connection string (`valkey://`, `valkeys://`, `redis://`, `rediss://`, or a Unix socket as `unix://`), saved the same way |
 | `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | The separate cache settings (`type`, `host`, `port`, `db`, `username`, and the password, saved to `secrets.yml`) when `CACHE_URL` is not set ("Connection Strings" → "Separate settings (`CACHE_*`)") |
@@ -8237,19 +8237,15 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | Database | `server.database.url`, or the separate fields below | `DATABASE_URL` (first run only; the driver comes from the scheme), or the separate `DB_*` variables ("Separate settings (`DB_*`)" below) |
 | Cache | `server.cache.url`, or the separate fields below | `CACHE_URL` (first run only; the type comes from the scheme), or the separate `CACHE_*` variables ("Separate settings (`CACHE_*`)" below) |
 
-**Separate settings (`DB_*`).** Instead of one URL, the database may be given as separate values, in the files (the fields `driver`, `host`, `port`, `name`, `username`, `password`, `sslmode` under `server.database`) or as these INIT-ONLY variables, which seed those fields on the first run exactly like `DATABASE_URL` seeds the URL ("Precedence" below):
+**Separate settings (`DB_*`).** Instead of one URL, the database may be given as separate values: `server.database.driver` and `server.database.token` in the files (SQLite and libSQL have no host, port, name or user fields: a host or a file becomes `server.database.url`), or these INIT-ONLY variables, which seed them on the first run exactly like `DATABASE_URL` seeds the URL ("Precedence" below):
 
 | Variable | Field | Values |
 |----------|-------|--------|
 | `DB_TYPE` | `driver` | `sqlite` (`sqlite3`), `libsql` (`turso`), case-insensitive. `DATABASE_DRIVER` is a deprecated alias: `DB_TYPE` wins when both are set and differ, with ONE warning |
-| `DB_HOST` | `host` | a libSQL host (`your-db.turso.io`, used as `libsql://{host}`), or, for SQLite, the database file as `file:///{db_dir}/server.db` or an absolute path (`/{db_dir}/server.db`). A SQLite file is saved as the URL (`server.database.url`), not as `host` |
-| `DB_PORT` | `port` | The port; the driver's default when unset (PostgreSQL `5432`, MySQL/MariaDB `3306`, SQL Server `1433`) (not used by `sqlite` or `libsql`: set, it is ignored with ONE warning) |
-| `DB_NAME` | `name` | The database name (not used by `sqlite` or `libsql`: set, it is ignored with ONE warning) |
-| `DB_USER` | `username` | The user name (not used by `sqlite` or `libsql`: set, it is ignored with ONE warning) |
-| `DB_PASSWORD` | `password` | Not used by `sqlite` or `libsql`: set, it is ignored with ONE warning |
+| `DB_HOST` | `url` | A libSQL host (`your-db.turso.io`, saved as the URL `libsql://{host}`), or, for SQLite, the database file as `file:///{db_dir}/server.db` or an absolute path (`/{db_dir}/server.db`), saved as the URL |
 | `DB_TOKEN` | `token` | The libSQL auth token (`server.database.token`), saved to `secrets.yml`; used only by `libsql` |
 
-`DATABASE_URL` wins over every `DB_*` variable; when both are set, the `DB_*` ones are ignored with ONE warning naming them. Without `DB_TYPE`, the type comes from `DB_HOST`: a `file:` URL or an absolute path means `sqlite`; any other host needs `DB_TYPE` (without it: ONE error naming `DB_TYPE`, handled like a rejected URL, "Not accepted" below). With neither a URL nor any `DB_*` value, the default is SQLite at `{db_dir}/server.db`.
+`DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` do not apply to SQLite or libSQL: when set, they are ignored with ONE warning naming them. `DATABASE_URL` wins over every `DB_*` variable; when both are set, the `DB_*` ones are ignored with ONE warning naming them. Without `DB_TYPE`, the type comes from `DB_HOST`: a `file:` URL or an absolute path means `sqlite`; any other host needs `DB_TYPE` (without it: ONE error naming `DB_TYPE`, handled like a rejected URL, "Not accepted" below). With neither a URL nor any `DB_*` value, the default is SQLite at `{db_dir}/server.db`.
 
 **Separate settings (`CACHE_*`).** The cache takes separate values the same way, in the files (`type`, `host`, `port`, `db`, `username`, `password` under `server.cache`) or as these INIT-ONLY variables, which seed those fields on the first run:
 
@@ -8266,7 +8262,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 
 | Rule | Behavior |
 |------|----------|
-| **Precedence** | First run, with no saved connection: the environment variable seeds the saved connection (a URL that carries a credential goes to `secrets.yml`, any other to `server.yml`); after that the variable is IGNORED, and one warning (variable name only) is logged when it differs from the saved value. Every later change comes from the CLI or the files. At any time a saved `url` wins over the separate fields (the cache's `host`, `port`, `username`, `password` and `db`, and the database `token`), which are then ignored |
+| **Precedence** | First run, with no saved connection: the environment variable seeds the saved connection (a URL that carries a credential goes to `secrets.yml`, any other to `server.yml`); after that the variable is IGNORED, and one warning (variable name only) is logged when it differs from the saved value. Every later change comes from the CLI or the files. At any time a saved `url` wins over the separate fields (the cache's `host`, `port`, `username`, `password` and `db`), which are then ignored; the database `token` always applies, because a libSQL URL never carries it ("libSQL token in a URL") |
 | **Driver** | The scheme (or a native connection string's own form) selects the driver ("Accepted forms"). When `DB_TYPE` (or its deprecated alias `DATABASE_DRIVER`) disagrees with it, the connection string wins, with one warning |
 | **Not accepted** | ADO.NET or key-value strings (`Server=...;Password=...`, `host=... user=...`) and `jdbc:` URLs. The server reports one error that names the key and says "use the URL form", never the value. The "Invalid → default" rule does NOT apply to a connection URL: a rejected database URL is never replaced by another database (not even SQLite) and is reported exactly like an unreachable database: the process still starts, enters maintenance mode with the database-connection reason ("Maintenance Mode"), and serves the maintenance page and the health endpoint. Like every `server.database.*` setting, a corrected URL is restart-required ("Smart Config Reload"): it applies at the next start, which `--service restart` or the admin restart action triggers; the running process never swaps its active database. Self-healing ("Maintenance Mode") only reconnects to the connection the process started with, during an outage or otherwise; no recovery path applies a changed URL to a running server, so the restart rule has no exception. It is the one configuration value with no default substitute, and it never stops startup |
 | **Encoding** | The user does NOT have to encode a password. The userinfo ends at the LAST `@` before the host (a host name cannot contain `@`), and the user name is split from the password at the FIRST `:`, so a password may hold `@`, `:`, `/`, `?`, `#`, `[`, `]` and spaces as typed. A valid `%XX` is read as already encoded and decoded; a `%` that is not followed by two hex digits is a literal. A password that literally contains something like `%41` is ambiguous: put it in the separate `password` field (cache) or `token` field (database), raw value, or write the percent sign as `%25`. Query values are left as written. The server never rewrites a URL it was given; a URL it builds itself (for example from the setup wizard fields) is percent-encoded per RFC 3986. In a Docker Compose file a `$` in the value must be written `$$` (Compose's own rule) |
@@ -27183,34 +27179,53 @@ See **JavaScript Rules** section below for `app.js` structure.
 
 | Location | Purpose |
 |----------|---------|
-| `template/` | All `.html` askama template files |
-| `template/partial/` | Reusable template partials |
-| `template/layout/` | Base layouts |
-| `template/page/` | Page-specific templates |
-| `static/` | Static assets (CSS, JS, images) |
+| `src/server/templates/` | All `.html` askama template files |
+| `src/server/templates/partials/` | Reusable template partials |
+| `src/server/templates/layouts/` | Base layouts |
+| `src/server/templates/pages/` | Page-specific templates |
+| `src/server/static/` | Static assets (CSS, JS, images) |
 
-**Template Structure (all files use `.html` extension with askama):**
+**Template Structure (the same in every project; the engine is Askama (the `askama` crate, compile-time checked), `.html` files):**
 ```
-template/
-├── layout/
-│   ├── base.html      # Root shell: <html>, <head>, <body> wrapper
-│   └── public.html    # Public-facing layout (/, /server/*, project routes)
-├── partial/
-│   ├── public/
-│   │   ├── header.html  # Public header (logo, nav, theme toggle)
-│   │   ├── nav.html     # Public navigation
-│   │   └── footer.html  # Public footer (about, privacy, etc.)
-│   ├── head.html        # <head> contents (meta, CSS)
-│   └── scripts.html     # JavaScript includes
-├── page/
-│   ├── index.html       # Home page
-│   ├── healthz.html     # Health check page
-│   └── error.html       # Error pages (404, 500, 502, 503, etc.) - MUST use site theme
-└── component/
-    ├── modal.html       # Reusable modal component
-    ├── toast.html       # Toast notifications
-    └── ...
+src/server/templates/
+├── layouts/
+│   ├── base.html            # Root shell of EVERY page: <html>, head, skip links, banner dock, then the layout body, toast container, confirm dialog, scripts
+│   ├── public.html          # Public and server pages: /, /server/*, /server/auth/*, project routes
+│   ├── account.html         # Signed-in user and organization pages: /users/*, /orgs/* (only when the project has Regular User accounts)
+│   └── admin.html           # Admin panel: /server/{admin_path}/* (only when the project has an admin panel)
+├── partials/
+│   ├── head.html            # <head>: meta, title, CSS links
+│   ├── skip_links.html      # The skip links
+│   ├── banner_dock.html     # The bottom banner region: cookie consent banner and update banner
+│   ├── toast.html           # Toast container (with its i18n and consent data)
+│   ├── confirm_dialog.html  # The shared <dialog> confirm modal
+│   ├── scripts.html         # JavaScript includes before </body>
+│   ├── public/             # Chrome of the public AND account layouts
+│   │   ├── header.html      # Brand, nav row, header actions
+│   │   ├── nav.html         # Nav links in the header row
+│   │   ├── nav_drawer.html  # The mobile nav drawer (the same links), rendered after the footer
+│   │   ├── actions_guest.html  # Header actions while signed out: preferences link, theme toggle
+│   │   ├── actions_user.html   # Header actions while signed in: notification bell, profile menu, theme toggle (only with sign-in for non-admins)
+│   │   └── footer.html      # Footer links, onion and I2P address, version, last update
+│   ├── account/            # Only when the project has Regular User accounts
+│   │   └── subnav.html      # Account section navigation (Profile, Settings, Tokens, Organizations)
+│   └── admin/              # Only when the project has an admin panel
+│       ├── header.html      # Admin header: brand, notification bell, admin menu
+│       ├── sidebar.html     # Admin sidebar navigation
+│       └── footer.html      # Admin footer: version, docs, status
+├── pages/                  # Public and server pages: index, healthz, error, about, privacy, terms, help, preferences, ...
+├── auth/                   # Sign-in pages the project has (login; register and forgot only with Regular User accounts)
+├── users/                  # Account pages (only with Regular User accounts)
+├── orgs/                  # Organization pages (only with organizations)
+├── admin/                  # Admin pages (only with an admin panel)
+└── components/                  # Reusable page components: pagination, search, {project}/...
 ```
+
+**The base is the same everywhere; only the feature-dependent parts differ.** Every page is rendered as ONE layout plus ONE page block, and every layout is built on `base.html`, so the shell (head, skip links, banner dock, toast container, confirm dialog, scripts) and the theme rules are identical on public, account and admin pages. A layout or partial marked "only when" exists exactly when the project has that feature, and is otherwise absent, never stubbed.
+
+**Render order of `base.html`:** `<!DOCTYPE html>`, `<html lang dir class="theme-…">`, the `head` partial, `<body>`, `skip_links`, `banner_dock`, the layout's chrome (public and account: `public/header`; admin: `admin/header` and `admin/sidebar`), `<main id="main-content" class="site-main">` holding the page block (account pages: `account/subnav` first), the layout's footer (`public/footer` or `admin/footer`), `public/nav_drawer` (public and account), `toast`, `confirm_dialog`, `scripts`.
+
+**Engine (Askama).** `layouts/base.html` is the root; each layout `{% extends "layouts/base.html" %}` and fills `{% block body %}`; each page `{% extends "layouts/public.html" %}` (or `account.html`, `admin.html`) and fills `{% block content %}`; partials are `{% include "partials/…" %}`. The header actions variant is chosen in the template from the page context (`signed_in`), never by a second header.
 
 ## Error Pages (MUST Match Theme)
 
@@ -27320,8 +27335,9 @@ fn render_fallback_error(status: StatusCode, wants_json: bool) -> Response {
 
 | Layout | Routes | Design Philosophy |
 |--------|--------|-------------------|
-| `base.html` | (root shell extended by every layout) | `<html>`, `<head>`, `<body>` wrapper |
-| `public.html` | `/`, `/server/*`, project routes | Clean, marketing-friendly, top navigation |
+| `public.html` | `/`, `/server/*`, `/server/auth/*`, project routes | Clean, marketing-friendly, top navigation |
+| `account.html` | `/users/*`, `/orgs/*` (only with Regular User accounts) | The public chrome plus the account section navigation |
+| `admin.html` | `/server/{admin_path}/*` (only with an admin panel) | Dashboard-style, sidebar navigation, data-dense |
 
 ### Public Layout (`public.html`)
 
@@ -27359,7 +27375,7 @@ fn render_fallback_error(status: StatusCode, wants_json: bool) -> Response {
 | **Direct access only** | Server administration is via the config file or CLI only |
 
 **Public nav contains (project-specific):**
-- Home (`/`)
+- Home (`/`), omitted when it would be the only link and the page is `/`
 - App-specific feature pages (e.g., API docs, features, pricing)
 
 **Public nav NEVER contains:**
@@ -27388,7 +27404,7 @@ fn render_fallback_error(status: StatusCode, wants_json: bool) -> Response {
 <!-- base.html: server renders theme-dark, theme-light, or theme-auto from the theme cookie -->
 <html lang="{{ lang }}" dir="{{ dir }}" class="theme-{{ theme }}">
 <head>
-  {% include "head.html" %}
+  {% include "partials/head.html" %}
 </head>
 ```
 
@@ -27463,13 +27479,19 @@ document.querySelectorAll('.theme-toggle-form').forEach((form) => {
 
 ### Layout Partials
 
-| Partial | Purpose |
-|---------|---------|
-| `partial/public/header.html` | Logo + top nav |
-| `partial/public/nav.html` | Horizontal navigation links |
-| `partial/public/footer.html` | About, Privacy links (never the report form) |
-| `partial/head.html` | Shared `<head>` contents |
-| `partial/scripts.html` | Shared JavaScript includes |
+| Partial | Public | Account | Admin | Purpose |
+|---------|:------:|:-------:|:-----:|---------|
+| `partials/head.html`, `partials/skip_links.html`, `partials/banner_dock.html`, `partials/toast.html`, `partials/confirm_dialog.html`, `partials/scripts.html` | ✓ | ✓ | ✓ | The shell, rendered by `base.html` on every page |
+| `partials/public/header.html` | ✓ | ✓ | | Brand, top nav and `.site-header-actions`, then `branding.content.header` ("Page Content") |
+| `partials/public/nav.html` | ✓ | ✓ | | Navigation links in the header row |
+| `partials/public/nav_drawer.html` | ✓ | ✓ | | The mobile nav drawer with the same links, after the footer |
+| `partials/public/actions_guest.html` | ✓ | | | Header actions while signed out (the Guest Header) |
+| `partials/public/actions_user.html` | ✓ | ✓ | | Header actions while signed in: notification bell, profile menu (only with sign-in for non-admins) |
+| `partials/public/footer.html` | ✓ | ✓ | | Footer links (never the report form) |
+| `partials/account/subnav.html` | | ✓ | | Account section navigation |
+| `partials/admin/header.html` | | | ✓ | Brand + bell + admin menu |
+| `partials/admin/sidebar.html` | | | ✓ | Collapsible sidebar navigation |
+| `partials/admin/footer.html` | | | ✓ | Version, docs, status |
 
 ### Static Assets Organization
 
@@ -27659,52 +27681,48 @@ document.querySelectorAll('[data-confirm-dialog]').forEach((btn) => {
 
 | Rule | Description |
 |------|-------------|
-| **Askama templates only** | `askama` crate, `.html` extension |
-| **Layouts for structure** | `layout/public.html` |
-| **Partials for reuse** | Header, nav, footer, components |
-| **Pages for content** | One `.html` per page/route |
-| **No logic in templates** | Minimal `{% if %}`, `{% for %}` - logic in handlers |
+| **One engine** | Askama (the `askama` crate, compile-time checked), `.html` files |
+| **Layouts for structure** | `layouts/base.html` under `public`, `account` and `admin` ("Template Structure") |
+| **Partials for reuse** | The shell, the public/account chrome and the admin chrome; a context that needs a different piece gets its own partial in its own folder, never a branch that renders two looks from one partial |
+| **Pages for content** | One file per page/route |
+| **No logic in templates** | Only conditionals and loops over handler data; decisions are made in handlers |
 
-**Template Inheritance (askama):**
+**Template Inheritance:**
 ```
-layout/public.html
-  └── includes partial/head.html
-  └── includes partial/public/header.html
-  └── includes partial/public/nav.html
-  └── yields to page content
-  └── includes partial/public/footer.html
-  └── includes partial/scripts.html
+layouts/base.html
+  └── partials/head, skip_links, banner_dock
+  └── body block, filled by the layout:
+        public.html   → public/header (with public/nav and actions_guest or actions_user), content, public/footer, public/nav_drawer
+        account.html  → public/header (actions_user), account/subnav, content, public/footer, public/nav_drawer
+        admin.html    → admin/header, admin/sidebar, content, admin/footer
+  └── partials/toast, confirm_dialog, scripts
 ```
 
 ### Partials Rules
 
 | Rule | Description |
 |------|-------------|
-| **Shared partials** | `partial/head.html`, `partial/scripts.html` |
-| **Context partials** | `partial/public/*` |
-| **Component partials** | Reusable UI: `partial/toast.html`, `partial/modal.html` |
+| **Shell partials** | `partials/head`, `skip_links`, `banner_dock`, `toast`, `confirm_dialog`, `scripts`: rendered by `base.html` on every page, never by a page |
+| **Context partials** | `partials/public/*` (public and account layouts), `partials/account/*`, `partials/admin/*` |
+| **Component partials** | Reusable page components in `components/` (pagination, search, project components) |
 | **No page-specific partials** | If used once, it's not a partial |
 | **Self-contained** | Partials include their own styles/scripts if needed |
 
-**Mandatory Partials:**
+**Mandatory Partials** (every project; the account and admin ones exactly when the project has that feature):
 ```
-partial/
-├── head.html           # <head> - meta, CSS links (REQUIRED)
-├── scripts.html        # JS includes before </body> (REQUIRED)
-└── public/
-    ├── header.html     # Public header (REQUIRED)
-    ├── nav.html        # Public nav (REQUIRED)
-    └── footer.html     # Public footer (REQUIRED)
+partials/
+├── head.html  skip_links.html  banner_dock.html  toast.html  confirm_dialog.html  scripts.html
+├── public/   header.html  nav.html  nav_drawer.html  actions_guest.html  footer.html  (actions_user.html with sign-in for non-admins)
+├── account/  subnav.html  (only with Regular User accounts)
+└── admin/    header.html  sidebar.html  footer.html  (only with an admin panel)
 ```
 
 **Optional Component Partials:**
 ```
-partial/
-├── toast.html          # Toast notification container
-├── modal.html          # Reusable modal structure
+components/
 ├── pagination.html     # Pagination controls
 ├── search.html         # Search form
-└── {project}/          # Project-specific partials
+└── {project}/          # Project-specific components
     └── *.html
 ```
 
@@ -27733,7 +27751,7 @@ partial/
 | `<footer>` | BOTTOM | Information | About, Privacy, Help, Preferences, GitHub, version (never the report form) |
 
 **Nav contains (app navigation):**
-- Home link
+- Home link (omitted when it would be the only link and the page is `/`, "Header and Navigation Conformance" rule 2)
 - App-specific sections (project-defined)
 
 **Nav does NOT contain:**
@@ -28067,7 +28085,7 @@ body {
 
 **App-Specific Partials (Optional):**
 
-Projects can create additional partials for functionality unique to that application. Place these in `partial/` alongside the mandatory ones.
+Projects can create additional partials for functionality unique to that application. Place these in `components/` ("Template Structure"), never in `partials/`, which holds only the shell and the layout chrome.
 
 | Example Partial | Project | Purpose |
 |-----------------|---------|---------|
@@ -28084,14 +28102,9 @@ Projects can create additional partials for functionality unique to that applica
 
 **App-Specific Partials (add to existing structure):**
 
-See **Template Structure** above for mandatory partials (`partial/public/*`, `partial/head.html`, `partial/scripts.html`).
-
-Projects add app-specific partials alongside the mandatory ones:
+See **Template Structure** above for the mandatory partials (the shell, `partials/public/*`, and `partials/account/*` and `partials/admin/*` where the project has those features). App-specific components go in `components/`:
 ```
-template/partial/
-├── public/                  # MANDATORY (see Template Structure)
-├── head.html                # MANDATORY
-├── scripts.html             # MANDATORY
+src/server/templates/components/
 ├── search-box.html          # APP-SPECIFIC - search component
 ├── result-card.html         # APP-SPECIFIC - result display
 └── pagination.html          # APP-SPECIFIC - pagination controls
@@ -28101,16 +28114,16 @@ template/partial/
 ```
 {% block content %}
 <section class="section-card">
-  {% include "search-box.html" %}
+  {% include "components/search-box.html" %}
 </section>
 
 <section class="section-card">
   {% for result in results %}
-    {% include "result-card.html" %}
+    {% include "components/result-card.html" %}
   {% endfor %}
 </section>
 
-{% include "pagination.html" %}
+{% include "components/pagination.html" %}
 {% endblock %}
 ```
 
@@ -28128,12 +28141,12 @@ All templates and static assets MUST be embedded in the binary:
 use rust_embed::RustEmbed;
 
 #[derive(RustEmbed)]
-#[folder = "template/"]
+#[folder = "src/server/templates/"]
 #[include = "*.html"]
 struct TemplateAssets;
 
 #[derive(RustEmbed)]
-#[folder = "static/"]
+#[folder = "src/server/static/"]
 struct StaticAssets;
 ```
 
@@ -28143,26 +28156,37 @@ Askama compiles every template into the binary at build time — each page/layou
 use askama::Template;
 
 #[derive(Template)]
-#[template(path = "page/index.html")]
+#[template(path = "pages/index.html")]
 pub struct IndexPage {
     pub lang: String,
     pub dir: String,
 }
 ```
 
-**Template Usage (`base.html`):**
-```
+**Template Usage with Askama:**
+```html
+<!-- src/server/templates/layouts/base.html -->
 <!DOCTYPE html>
-<html lang="{{ lang }}" dir="{{ dir }}">
-<head>{% include "head.html" %}</head>
+<html lang="{{ lang }}" dir="{{ dir }}" class="theme-{{ theme }}">
+<head>{% include "partials/head.html" %}</head>
 <body>
-  {% include "header.html" %}
-  {% include "nav.html" %}
-  <main>{% block content %}{% endblock %}</main>
-  {% include "footer.html" %}
-  {% include "scripts.html" %}
+  {% include "partials/skip_links.html" %}
+  {% include "partials/banner_dock.html" %}
+  {% block body %}{% endblock %}
+  {% include "partials/toast.html" %}
+  {% include "partials/confirm_dialog.html" %}
+  {% include "partials/scripts.html" %}
 </body>
 </html>
+
+<!-- src/server/templates/layouts/public.html -->
+{% extends "layouts/base.html" %}
+{% block body %}
+  {% include "partials/public/header.html" %}
+  <main id="main-content" class="site-main">{% block content %}{% endblock %}</main>
+  {% include "partials/public/footer.html" %}
+  {% include "partials/public/nav_drawer.html" %}
+{% endblock %}
 ```
 
 ### Embedded vs External Assets
@@ -30170,7 +30194,7 @@ These rules tighten "Header Layout" above. A header that breaks one of them is a
 | No. | Rule |
 |-----|------|
 | 1 | **Allowed elements, in this order, and nothing else:** the brand link, `<nav class="nav-links">`, the hamburger label (below the desktop breakpoint), then `.site-header-actions` containing exactly the preferences link (or the owner dropdown) and the theme-toggle form. No language selector, no search box (a project's search lives in `<main>`), no install button, no sign-in or sign-up buttons, no sponsor or social icons, no second preferences link for mobile. The one addition is the operator's `branding.content.header` fragment ("Page Content"): when the operator sets it, it is rendered as the last child of `<header>`, after `.site-header-actions`; with the entry unset nothing is rendered. The conformance test renders every page with it unset, and one more render with it set asserts the fragment is the last child and that nothing else in the header changed. This list is the content of `<header>`: the `nav-toggle` checkbox, the drawer panel and the scrim are not header elements but siblings of `<header>` in `<body>` (as in the example), and the `~` selectors need only those three to share that parent |
-| 2 | **Nav is application sections only:** Home plus the project's own sections, labels of one or two words, plain `<a>` elements, no dropdowns. About, Help, Privacy, Terms, Preferences and API or documentation links belong to the footer; the Contact form is linked nowhere (see "/server/contact" → "Who can reach the form"). The current page carries `aria-current="page"` and `.active`. A project with many sections groups them behind a landing page instead of growing the bar |
+| 2 | **Nav is application sections only:** Home plus the project's own sections, labels of one or two words, plain `<a>` elements, no dropdowns. About, Help, Privacy, Terms, Preferences and API or documentation links belong to the footer; the Contact form is linked nowhere (see "/server/contact" → "Who can reach the form"). The current page carries `aria-current="page"` and `.active`. A project with many sections groups them behind a landing page instead of growing the bar **Home is not a lone link:** when Home (`/`) would be the ONLY link of the nav and the current page is `/`, the nav renders no links at all (and no drawer toggle); the brand already links to `/`. |
 | 3 | **Mobile:** one hamburger (checkbox plus label, no JavaScript) opens the drawer; the preferences link and the theme toggle stay in the bar and never move into the drawer; the drawer holds the nav links plus the `.nav-close` label |
 | 4 | **No JavaScript required:** the theme toggle is a form `POST` whose target is the server-computed next mode; no `<noscript>` copy of a control; option and button labels come from the value enum (`dark`, `light`, `auto` → their translated names), never by position |
 | 5 | **Brand:** the branding logo (with `alt` equal to the application name) or the application name as text, linking to `/`; one brand element |
@@ -44797,7 +44821,7 @@ A missing, `null`, empty or invalid value falls through to the next lower layer.
 ## Environment Variables
 
 Every start: `PORT`, `LISTEN`, `DOMAIN`, `MODE`, `DEBUG`, `PID_FILE`, `TZ`, the directory variables, `NO_COLOR`, `TERM`.
-First run only (init-only): `APPLICATION_NAME`, `APPLICATION_TAGLINE`, `DATABASE_URL`, `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_TOKEN`, `CACHE_URL`, `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD`, `I2P_ENABLED`, `SMTP_*`.
+First run only (init-only): `APPLICATION_NAME`, `APPLICATION_TAGLINE`, `DATABASE_URL`, `DB_TYPE`, `DB_HOST`, `DB_TOKEN`, `CACHE_URL`, `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD`, `I2P_ENABLED`, `SMTP_*`.
 
 ```bash
 PORT=8080 DOMAIN=example.com {project_name}
