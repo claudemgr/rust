@@ -301,6 +301,26 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 
 **If something seems wrong or suboptimal in this spec, follow it anyway and flag it for review. Do NOT silently "fix" it.**
 
+## ⚠️ CRITICAL: Align the Form, Keep the Function ⚠️
+
+**Bringing a project in line with this spec changes HOW a feature is built, never WHAT it does.**
+
+- When a rule here conflicts with existing behavior, change the form (markup, class, file, route or screen name, where it lives, which library) and keep the function. Example: a section this spec moves off the home page or main screen goes where the spec puts it (an about page, a settings screen); it is not deleted
+- A prohibition or a closed list in this spec ("never", "only", "the complete list") governs how something is done; on its own it is never a reason to remove a feature. Removing one needs an explicit instruction from the user, or `IDEA.md` / `SPEC.md` naming it as a non-goal
+- When the form cannot change without losing the function, stop and record the conflict in `TODO.AI.md` and report it as a spec defect instead of choosing
+- An existing test is never deleted, skipped or weakened to make a change pass; a removed or weakened test is a regression
+- **Search and read before every change:** find the code, the tests and the spec rule the change touches (search the codebase and this file), read them, then change them; never write from memory or assumption
+
+## ⚠️ CRITICAL: Spec-Driven and Test-Driven ⚠️
+
+**Projects built on this spec are spec-driven and test-driven: the spec says how the project works, the tests prove it works that way, and the code is written to pass them.**
+
+- Order of work for every change: read the spec section, write or update the test that asserts what the spec says, see it fail, write the code, see it pass
+- A test asserts the behavior the spec defines, never whatever the code currently does; a test copied from the code's current output freezes its bugs in place
+- When code and a test disagree, the spec decides: fix the code to match the spec; change a test only when the spec changed
+- Every ordered sequence, checklist item and MUST/NEVER rule in this spec with observable behavior has a test that fails when it is violated. Example: the startup sequence sets directory ownership and permissions before it drops privileges; a start that drops privileges first cannot write its own directories, and the test fails
+- Details: "Spec-Driven Tests" in the testing PART
+
 ## ⚠️ CRITICAL: File Paths and Project Root ⚠️
 
 **ALL file operations are relative to PROJECT root directory.**
@@ -469,7 +489,7 @@ Use the same `--config` argument with `zigbuild` for cross-target release builds
 | `cargo run` | `make build` then run the binary in Docker |
 | Run binary on host directly | `docker run --rm -v "$BUILD_DIR:/app" alpine:latest /app/{project_name}` or Phase 2 scripts |
 
-**Makefile targets use Docker internally (`casjaysdev/rust:latest`) with host cache dirs (`CARGO_CACHE`/`RUSTUP_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET`) — local machine stays clean.**
+**Makefile targets use Docker internally (`casjaysdev/rust:latest`) with host cache dirs (`CARGO_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET`) — local machine stays clean.**
 
 ### Debugging & Quick Tests (Docker with Tools)
 
@@ -519,7 +539,7 @@ The Incus preference applies to the full-app check, `tests/incus.sh`, which a de
 - Consistent environment (same as CI/CD and production)
 - No Rust installation required on local machine
 - No local machine contamination with test data
-- Reproducible builds (host cache dirs `CARGO_CACHE`/`RUSTUP_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET` speed up rebuilds)
+- Reproducible builds (host cache dirs `CARGO_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET` speed up rebuilds)
 
 **Local Development Workflow:**
 ```bash
@@ -21055,7 +21075,7 @@ fn render_no_js_html(data: &impl serde::Serialize) -> String {
 | **Optional routes** | The embedded build-time spec is the full SUPERSET of routes, and every route that depends on a flag or a setting (the root aliases, optional well-known files, optional features) carries `x-mounted-when` naming its condition (for example the setting that enables the feature); INTERNAL routes (metrics, `/debug/*`, Tor control) are never in the OpenAPI document, embedded or served. At startup the server derives the SERVED spec from the embedded one by removing every operation whose condition is false for this run, so the spec a client reads always matches the routes that are actually mounted. The drift test compares the superset with the route table |
 | **JSON only** | OpenAPI spec uses JSON format only (NO YAML) |
 | **Source of truth** | AI.md defines the TEMPLATE routes and the `### API routes` inventory in IDEA.md defines EVERY project-defined route, including any native or compatibility API of the project; together they are the API CONTRACT: routes, methods, auth and shapes. AI.md never enumerates project routes. The code and its annotations implement that contract, and the specs are GENERATED from the code, so they are artifacts, never edited by hand. Drift is detected by a test with three legs: the generated OpenAPI route and method list, the router's registered routes, and the union of the AI.md template routes and the IDEA.md `### API routes` inventory. A route present in one leg and missing from another fails the build, naming the route and the missing place; a project whose IDEA.md has no `### API routes` subsection fails with that message instead of passing vacuously. A deliberate change is made in AI.md or IDEA.md first, then the code, then the specs are regenerated **Pages and form actions** are inventoried the same way: the project's own server-rendered pages and actions (unversioned paths such as `/devices` or `/shares/{code}`) are listed in the IDEA.md `### Page routes` subsection, a Markdown table with `Path`, `Method` and `Description` columns that follows the parse rules of the template route inventory (an explicit method on every row; a page row is `GET`, each form action is its own `POST` row with its paired API route). The PAGE leg of the drift test compares the router's registered page and action routes with the union of the AI.md template page and action tables and that subsection, and a project that has pages but no `### Page routes` subsection fails with that message. **User and project credential pages** (an API feature that manages credentials) follow the `/users/tokens` pattern: a list showing metadata only (`id`, `name`, `prefix`, `scopes`, `created_at`, `last_used_at`, `expires_at`), a create form that shows the secret ONCE, and a revoke form per row; the secret is never shown again and never listed. Every template and project inventory row carries an explicit method, and a route that a feature section describes is inventoried by that section's own table, which the drift test reads like any other. |
-| **Template route inventory** | The template leg of the drift test is read from the project's own `AI.md` at test time, deterministically: a template route is a row of a Markdown table whose header row has a path column (`Endpoint`, `Path`, `Route` or `API Route`) and a method column (`Method` or `Methods`), in any order and with any other columns (rows are read by those headers, never by column position): the path cell is exactly one backticked path starting with `/` (or with the leading `{base}` token of the Scoped Agents API table, which is expanded first) and the method cell lists one or more HTTP methods (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`) separated by `/` or `,` and nothing else (each method of the path is its own route; a restriction such as "GET for queries only" belongs in the description cell, never in the method cell), and the method is always explicit (a row without one is not a route). A table with a path column but no method column, such as the Unversioned API Exceptions table or a monitoring-endpoint summary, is descriptive and declares no route, even when a cell names several paths; every route such a table mentions has its own one-path, methoded row in a route table (the aliases, `/mcp`, every metrics path and the preferences and sync routes with their API mirrors do), and that row is what the drift test reads. The same holds for prose, response-shape tables, web-to-API pairing tables and page lists: they are descriptive, and the page-registry leg reads the methoded `GET` rows of PAGE-class routes, never a page list. A methodless row (the Web Routes overview, an access table) never implies `GET` or any other method, and it may name a non-page endpoint (logout and the SAML ACS are `POST`-only): the methods are those of the route's methoded row. A row whose method cell is `ALL` and whose path ends in `/*` declares a PREFIX, not routes (the admin panel and admin API rows): the drift test does not expand it, the concrete routes under the prefix are the rows of the tables that define them (each with explicit methods), and the test requires at least one registered route under the prefix and every registered route under it to be such a row; `ALL` is valid only on a prefix row. Route classes: a row whose path starts with `/api/`, or is a root alias of an API route (`/mcp`), is an API route and is compared with all three legs (an INTERNAL path, below, is compared with the router and the inventory only, never with the OpenAPI leg); every other row (`/`, `/server/healthz` and its root alias `/healthz` (the alias of the frontend handler, never of the API one), the Swagger and GraphiQL pages, the admin pages, the preferences forms) is a PAGE-class route, compared with the router's registered routes and, when it renders a page, with the page registry (an action route that only changes state, such as `GET /server/preferences/sync/import`, is a route but not a page and is never in the page registry), and expected in NONE of the OpenAPI document. INTERNAL is a class of path, not a marker on each row: every path of the INTERNAL services (metrics with its `/metrics`, `/api/metrics` and versioned aliases, the `/debug/*` routes, the Tor control routes; the INTERNAL rows of the PART 1 endpoint-pattern table) counts as a template route when it has a row, and the drift test expects it in the route table and in NONE of the OpenAPI document, llms.txt, GraphQL and MCP; an alias is its own row (a path cell never holds two paths); optional-segment brackets such as `/metrics[/{service}]` expand to two routes, the path without and the path with the bracketed segment. A row in a fenced code block or in a table introduced as an illustrative example (for example the generic REST row `/api/{api_version}/{resource}`) is not a template route. `{api_version}` is the API version in use, `{admin_path}` the configured admin path, a representation suffix (`.txt`) of an inventoried route is not a separate route (`/api/{api_version}/server/healthz.txt` is the `.txt` form of the inventoried `GET /api/{api_version}/server/healthz`), a leading `{base}` (the Scoped Agents API table only) is replaced by the Base Route of each enabled scope (admin always, user with the optional Multi-User feature, org with the optional Organizations feature), any other `{name}` segment matches a path parameter. A row under a section marked OPTIONAL counts only when the project enables that feature (its `x-mounted-when` condition); root aliases such as `/healthz` and `/metrics` are PAGE-class and are not in the OpenAPI document: their mount condition is the `x-mounted-when` of the versioned API route they alias; a row whose description names its own condition (an alias that exists `when server.healthz.root.enabled is true`) is optional in the same way and carries that condition as its `x-mounted-when`. A table without a method column (the frontend page lists, static files, the well-known support matrix) is not a route inventory either: those are `GET`/`HEAD` pages covered by the page registry and conformance tests, not by the drift parser, and any route that accepts a `POST` form is listed in an inventory table with an explicit `POST` row. A table that writes the method inside the route cell (`GET /path`) instead of a method column illustrates the page/API pairing and is not an inventory: its routes are inventoried by the section tables that define them. A route table in any other form is not a route inventory: a new template route is added to AI.md in this form, and nothing is copied into a project |
+| **Template route inventory** | The template leg of the drift test is read from the project's own `AI.md` at test time, deterministically: a template route is a row of a Markdown table whose header row has a path column (`Endpoint`, `Path`, `Route` or `API Route`) and a method column (`Method` or `Methods`), in any order and with any other columns (rows are read by those headers, never by column position): the path cell is exactly one backticked path starting with `/` (or with the leading `{base}` token of the Scoped Agents API table, which is expanded first) and the method cell lists one or more HTTP methods (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`) separated by `/` or `,` and nothing else (each method of the path is its own route; a restriction such as "GET for queries only" belongs in the description cell, never in the method cell), and the method is always explicit (a row without one is not a route). A table with a path column but no method column, such as the Unversioned API Exceptions table or a monitoring-endpoint summary, is descriptive and declares no route, even when a cell names several paths; every route such a table mentions has its own one-path, methoded row in a route table (the aliases, `/mcp`, every metrics path and the preferences and sync routes with their API mirrors do), and that row is what the drift test reads. The same holds for prose, response-shape tables, web-to-API pairing tables and page lists: they are descriptive, and the page-registry leg reads the methoded `GET` rows of PAGE-class routes, never a page list. A methodless row (the Web Routes overview, an access table) never implies `GET` or any other method, and it may name a non-page endpoint (logout and the SAML ACS are `POST`-only): the methods are those of the route's methoded row. A row whose method cell is `ALL` and whose path ends in `/*` declares a PREFIX, not routes (the admin panel and admin API rows): the drift test does not expand it, the concrete routes under the prefix are the rows of the tables that define them (each with explicit methods), and the test requires at least one registered route under the prefix and every registered route under it to be such a row; `ALL` is valid only on a prefix row. Route classes: a row whose path starts with `/api/`, or is a root alias of an API route (`/mcp`), is an API route and is compared with all three legs (an INTERNAL path, below, is compared with the router and the inventory only, never with the OpenAPI leg); every other row (`/`, `/server/healthz` and its root alias `/healthz` (the alias of the frontend handler, never of the API one), the Swagger and GraphiQL pages, the admin pages, the preferences forms) is a PAGE-class route, compared with the router's registered routes and, when it renders a page, with the page registry (an action route that only changes state, such as `GET /server/preferences/sync/import`, is a route but not a page and is never in the page registry), and expected in NONE of the OpenAPI document. INTERNAL is a class of path, not a marker on each row: every path of the INTERNAL services (metrics with its `/metrics`, `/api/metrics` and versioned aliases, the `/debug/*` routes, the Tor control routes; the INTERNAL rows of the PART 1 endpoint-pattern table) counts as a template route when it has a row, and the drift test expects it in the route table and in NONE of the OpenAPI document, llms.txt, GraphQL and MCP; an alias is its own row (a path cell never holds two paths); optional-segment brackets such as `/metrics[/{service}]` expand to two routes, the path without and the path with the bracketed segment. A row in a fenced code block or in a table introduced as an illustrative example (for example the generic REST row `/api/{api_version}/{resource}`) is not a template route. `{api_version}` is the API version in use, `{admin_path}` the configured admin path, a representation suffix (`.txt`) of an inventoried route is not a separate route (`/api/{api_version}/server/healthz.txt` is the `.txt` form of the inventoried `GET /api/{api_version}/server/healthz`), a leading `{base}` (the Scoped Agents API table only) is replaced by the Base Route of each enabled scope (admin always, user with the optional Multi-User feature, org with the optional Organizations feature), any other `{name}` segment matches a path parameter. A row under a section marked OPTIONAL counts only when the project enables that feature (its `x-mounted-when` condition); root aliases such as `/healthz` and `/metrics` are PAGE-class and are not in the OpenAPI document: their mount condition is the `x-mounted-when` of the versioned API route they alias; a row whose description names its own condition (an alias that exists `when server.healthz.root.enabled is true`) is optional in the same way and carries that condition as its `x-mounted-when`. A row whose condition is IDEA.md (`only when IDEA.md defines organization billing`) is decided by the project's IDEA.md `### API routes` inventory: the route counts and must be mounted when that inventory lists it, and must not be mounted when it does not. A table without a method column (the frontend page lists, static files, the well-known support matrix) is not a route inventory either: those are `GET`/`HEAD` pages covered by the page registry and conformance tests, not by the drift parser, and any route that accepts a `POST` form is listed in an inventory table with an explicit `POST` row. A table that writes the method inside the route cell (`GET /path`) instead of a method column illustrates the page/API pairing and is not an inventory: its routes are inventoried by the section tables that define them. A route table in any other form is not a route inventory: a new template route is added to AI.md in this form, and nothing is copied into a project |
 | **Match site theme** | Both UIs styled to match site theme (light/dark/auto) |
 | **Standardized locations** | ALWAYS `src/swagger/` and `src/graphql/` (NEVER in root `.`) |
 
@@ -24690,10 +24710,12 @@ This rule governs the entire spec — it is not restricted to buttons, not restr
 
 | Rule | Implementation |
 |------|----------------|
-| **Single submit only** | Disable button immediately on click (prevent double-submit) |
-| **Show action state** | Change text to indicate action (Saving..., Searching..., Loading...) |
-| **Re-enable on complete** | Re-enable button after success OR error response |
-| **Preserve width** | Button width should not change when text changes |
+| **Every submit button** | Applies to every `<button type="submit">` and `<input type="submit">` on every page, with no exceptions |
+| **Single submit only** | Clickable once: from the first submit until the response, a second click, tap or Enter does nothing. With JavaScript, `app.js` blocks any repeat `submit` of that form and marks the button `aria-busy="true"` and `aria-disabled="true"`; it never sets `disabled` during submission, because a disabled button drops its own `name`/`value` from the submitted data |
+| **Show action state** | The button shows it is working: the `.btn[aria-busy="true"]` spinner plus the loading text from `data-loading-text` (Saving..., Searching..., Loading...); never a silent wait |
+| **Works without JavaScript** | Every submit button is inside a real `<form method="post" action="…">` that works with JavaScript off: the server processes it and answers with a redirect and a server-rendered result or flash message (Post/Redirect/Get), and the browser's own loading indicator is the progress state. The server enforces "once": every state-changing form carries a hidden single-use `submit_id` (random, issued when the form renders); the server records each processed `submit_id` with its result for 10 minutes, and a repeat answers with the same redirect without running the action again |
+| **Re-enable on complete** | After an error response the button returns to its normal state so the user can retry; a page restored from the back/forward cache (`pageshow` with `persisted`) starts ready again |
+| **Preserve width** | Button width does not change when the text changes |
 
 **Loading Text Examples:**
 
@@ -24711,28 +24733,65 @@ This rule governs the entire spec — it is not restricted to buttons, not restr
 | Download | Downloading... |
 
 ```html
-<!-- Submit button with loading state (bound in app.js - inline handlers are never allowed) -->
-<button type="submit" id="save-btn" data-js-action="submit-loading" data-loading-text="Saving...">
-  Save
-</button>
+<!-- Submit button: works as a plain form POST; app.js adds the busy state (no inline handlers - CSP blocks on* attributes) -->
+<form method="post" action="/users/settings">
+  <input type="hidden" name="csrf_token" value="{csrf_token}">
+  <input type="hidden" name="submit_id" value="{submit_id}">
+  <button type="submit" class="btn btn-primary" data-loading-text="Saving...">Save</button>
+</form>
 ```
 
 ```javascript
-// app.js - disable button + show loading text on submit (bound via data-js-action)
-const btn = document.getElementById('save-btn');
-btn.closest('form').addEventListener('submit', () => {
-  btn.disabled = true;
-  btn.textContent = btn.dataset.loadingText;
-});
-
-// Re-enable after response
-fetch('/api/save', { method: 'POST', body: data })
-  .then(response => { /* handle success */ })
-  .catch(error => { /* handle error */ })
-  .finally(() => {
-    btn.disabled = false;
-    btn.textContent = 'Save';
+// app.js: every form submits once and shows it is working; without JS the plain POST still works
+function setBusy(form, busy) {
+  form.querySelectorAll('[type="submit"]').forEach((btn) => {
+    if (busy) {
+      btn.dataset.idleText ??= btn.textContent;
+      // hold the width so the loading text never resizes the button
+      btn.style.minWidth = `${btn.offsetWidth}px`;
+      btn.setAttribute('aria-busy', 'true');
+      btn.setAttribute('aria-disabled', 'true');
+      if (btn.dataset.loadingText) btn.textContent = btn.dataset.loadingText;
+    } else {
+      btn.removeAttribute('aria-busy');
+      btn.removeAttribute('aria-disabled');
+      if (btn.dataset.idleText) btn.textContent = btn.dataset.idleText;
+      btn.style.minWidth = '';
+    }
   });
+  if (busy) form.dataset.submitting = 'true'; else delete form.dataset.submitting;
+}
+document.addEventListener('submit', (event) => {
+  const form = event.target;
+  // a repeat click, tap or Enter while the first submit is in flight does nothing
+  if (form.dataset.submitting) { event.preventDefault(); return; }
+  setBusy(form, true);
+}, true);
+// a page restored from the back/forward cache starts ready again
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) document.querySelectorAll('form[data-submitting]').forEach((f) => setBusy(f, false));
+});
+// a form that app.js sends with fetch calls setBusy(form, false) in .finally(), so an error leaves it ready to retry
+```
+
+```css
+/* busy submit button: a spinner before the label, width held by app.js, no second click */
+.btn[aria-busy="true"] { pointer-events: none; }
+.btn[aria-busy="true"]::before {
+  content: "";
+  display: inline-block;
+  vertical-align: -0.125em;
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: btn-spin 0.8s linear infinite;
+}
+@keyframes btn-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .btn[aria-busy="true"]::before { animation-duration: 2.4s; }
+}
 ```
 
 **Button markup & base styles:**
@@ -24756,10 +24815,7 @@ fetch('/api/save', { method: 'POST', body: data })
 </button>
 
 <!-- Loading state -->
-<button type="button" class="btn btn-primary" aria-busy="true" disabled>
-  <span class="spinner" aria-hidden="true"></span>
-  Saving…
-</button>
+<button type="submit" class="btn btn-primary" aria-busy="true" aria-disabled="true">Saving...</button>
 ```
 
 ```css
@@ -24781,7 +24837,7 @@ fetch('/api/save', { method: 'POST', body: data })
 .btn-secondary { background: var(--color-bg-card);   color: var(--color-text); border-color: var(--color-border-strong); }
 .btn-danger    { background: var(--color-error);     color: var(--color-on-error); }
 .btn-ghost     { background: transparent;            color: var(--color-text); border-color: var(--color-border); }
-.btn[disabled], .btn[aria-busy="true"] { opacity: 0.6; cursor: not-allowed; }
+.btn[disabled], .btn[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
 ```
 
 ### Form Layout & Action Rows
@@ -36530,12 +36586,11 @@ BINDIR = $(PROJECT_TMP_DIR)/rust/bin
 RELDIR = $(PROJECT_TMP_DIR)/rust/release
 
 # Rust cache directories (persistent across builds)
-# CARGO_CACHE mounts .cargo; RUSTUP_CACHE mounts .rustup; SCCACHE_CACHE mounts sccache dir
+# CARGO_CACHE holds only the registry and git caches inside the image's CARGO_HOME; SCCACHE_CACHE mounts the sccache dir
 # CARGO_TARGET is scoped per project — Cargo target artifacts are not safe to share across projects
 TMP_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.local/tmp)
 PROJECT_TMP_DIR ?= $(TMP_ROOT)/$(PROJECT_ORG)/$(INTERNAL_NAME)
 CARGO_CACHE   ?= $(PROJECT_TMP_DIR)/rust/cargo
-RUSTUP_CACHE  ?= $(PROJECT_TMP_DIR)/rust/rustup
 SCCACHE_CACHE ?= $(PROJECT_TMP_DIR)/rust/sccache
 CARGO_TARGET  ?= $(PROJECT_TMP_DIR)/rust/target
 
@@ -36565,8 +36620,8 @@ RUST_DOCKER_RUN := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthch
 	--memory=$(DOCKER_MEM) --cpus=$(DOCKER_CPUS) --cpu-shares=$(DOCKER_CPU_SHARES) \
 	-v $(PWD):/app \
 	-v $(PROJECT_TMP_DIR):$(PROJECT_TMP_DIR) \
-	-v $(CARGO_CACHE):/usr/local/share/cargo \
-	-v $(RUSTUP_CACHE):/usr/local/share/rustup \
+	-v $(CARGO_CACHE)/registry:/usr/local/share/cargo/registry \
+	-v $(CARGO_CACHE)/git:/usr/local/share/cargo/git \
 	-v $(SCCACHE_CACHE):/root/.cache/sccache \
 	-v $(CARGO_TARGET):/app/target \
 	-w /app \
@@ -36591,7 +36646,7 @@ SHELL_DOCKER := $(RUST_DOCKER_RUN) casjaysdev/go:latest
 # =============================================================================
 # Debug build: the dev profile (debug info, no optimization), so a debugger or a backtrace shows real source lines
 build: clean
-	@mkdir -p $(BINDIR) $(CARGO_CACHE) $(RUSTUP_CACHE) $(SCCACHE_CACHE) $(CARGO_TARGET)
+	@mkdir -p $(BINDIR) $(CARGO_CACHE) $(SCCACHE_CACHE) $(CARGO_TARGET)
 	@echo "Building debug binaries, version $(VERSION)..."
 
 	# Fetch, local build and every platform in ONE container (one sh -c loop, never a container per platform)
@@ -36633,7 +36688,7 @@ build: clean
 # Builds only: it never tags, pushes or publishes (CI/CD tags, builds and publishes the release)
 # Production build: the release profile (optimized, stripped, LTO per Cargo.toml), release-only source path remapping, version info embedded
 release:
-	@mkdir -p $(RELDIR) $(CARGO_CACHE) $(RUSTUP_CACHE) $(SCCACHE_CACHE) $(CARGO_TARGET)
+	@mkdir -p $(RELDIR) $(CARGO_CACHE) $(SCCACHE_CACHE) $(CARGO_TARGET)
 	@rm -rf $(RELDIR)/*
 	@echo "Building production binaries, version $(VERSION)..."
 
@@ -36821,8 +36876,7 @@ All Docker builds use persistent Rust crate caching to avoid re-downloading depe
 
 | Cache | Local Path (`?=` default) | Container Path |
 |-------|--------------------------|----------------|
-| Cargo (`CARGO_CACHE`) | `$PROJECT_TMP_DIR/rust/cargo` | `/usr/local/share/cargo` |
-| Rustup (`RUSTUP_CACHE`) | `$PROJECT_TMP_DIR/rust/rustup` | `/usr/local/share/rustup` |
+| Cargo (`CARGO_CACHE`) | `$PROJECT_TMP_DIR/rust/cargo/registry` and `$PROJECT_TMP_DIR/rust/cargo/git` | `/usr/local/share/cargo/registry` and `/usr/local/share/cargo/git` (never the whole `CARGO_HOME` or `RUSTUP_HOME`: the image keeps `cargo`, its subcommands and the toolchains there) |
 | sccache (`SCCACHE_CACHE`) | `$PROJECT_TMP_DIR/rust/sccache` | `/root/.cache/sccache` |
 | Cargo target (`CARGO_TARGET`) | `$PROJECT_TMP_DIR/rust/target` | `/app/target` |
 
@@ -38120,7 +38174,7 @@ rm -rf "$TEMP_DIR"
 | Aspect | Local Development | CI/CD Workflows |
 |--------|-------------------|-----------------|
 | **Rust installation** | Docker `casjaysdev/rust:latest` | Docker `casjaysdev/rust:latest` |
-| **Caching** | Canonical host cache dirs (`CARGO_CACHE`/`RUSTUP_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET`) bind-mounted into local toolchain containers | Use the canonical cache paths inside each isolated job container. Provider-managed persistence is optional; GitLab needs workspace-local `.ci-tmp` paths because its cache paths are relative to `CI_PROJECT_DIR` |
+| **Caching** | Canonical host cache dirs (`CARGO_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET`) bind-mounted into local toolchain containers | Use the canonical cache paths inside each isolated job container. Provider-managed persistence is optional; GitLab needs workspace-local `.ci-tmp` paths because its cache paths are relative to `CI_PROJECT_DIR` |
 | **Build command** | `make build`, `make release` | Direct `cargo --config .cargo/release-paths.toml build --release` with explicit flags |
 | **Testing** | Docker/Incus containers | `casjaysdev/rust:latest` job container or explicit `docker run` |
 | **Makefile** | ALWAYS use Makefile targets | NEVER use Makefile (explicit commands) |
@@ -41082,7 +41136,6 @@ pipeline {
         RELDIR = "${PROJECT_TMP_DIR}/rust/release"
         ARCHIVE_DIR = ".ci-tmp/${PROJECT_ORG}/${INTERNAL_NAME}/${BUILD_NUMBER}/release"
         CARGO_CACHE = "${PROJECT_TMP_DIR}/rust/cargo"
-        RUSTUP_CACHE = "${PROJECT_TMP_DIR}/rust/rustup"
         SCCACHE_CACHE = "${PROJECT_TMP_DIR}/rust/sccache"
         CARGO_TARGET = "${PROJECT_TMP_DIR}/rust/target"
 
@@ -41152,7 +41205,7 @@ pipeline {
                     env.OFFICIAL_SITE = sh(script: '[ -f site.txt ] && cat site.txt || echo "${OFFICIAL_SITE:-}"', returnStdout: true).trim()
                     env.HAS_CLI = sh(script: '[ -d src/client ] && echo true || echo false', returnStdout: true).trim()
                 }
-                sh 'mkdir -p ${BINDIR} ${RELDIR} ${CARGO_CACHE} ${RUSTUP_CACHE} ${SCCACHE_CACHE} ${CARGO_TARGET}'
+                sh 'mkdir -p ${BINDIR} ${RELDIR} ${CARGO_CACHE} ${SCCACHE_CACHE} ${CARGO_TARGET}'
                 echo "Build type: ${BUILD_TYPE}, Version: ${VERSION}"
             }
         }
@@ -41168,8 +41221,8 @@ pipeline {
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                                -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
@@ -41187,8 +41240,8 @@ pipeline {
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                                -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
@@ -41207,8 +41260,8 @@ pipeline {
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                                -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
@@ -41226,8 +41279,8 @@ pipeline {
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                                -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
@@ -41246,8 +41299,8 @@ pipeline {
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                                -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
@@ -41265,8 +41318,8 @@ pipeline {
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                                -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
@@ -41285,8 +41338,8 @@ pipeline {
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                                -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
@@ -41313,8 +41366,8 @@ pipeline {
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                                -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
@@ -41332,8 +41385,8 @@ pipeline {
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                                -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
@@ -41351,8 +41404,8 @@ pipeline {
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                                -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
@@ -41370,8 +41423,8 @@ pipeline {
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                                -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
@@ -41389,8 +41442,8 @@ pipeline {
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                                -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
@@ -41408,8 +41461,8 @@ pipeline {
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                                -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
@@ -41427,8 +41480,8 @@ pipeline {
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                                -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                                 -v ${CARGO_TARGET}:/app/target \
                                 -w /app \
@@ -41480,8 +41533,8 @@ pipeline {
                         --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                         -v ${WORKSPACE}:/app \
                         -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                        -v ${CARGO_CACHE}:/usr/local/share/cargo \
-                        -v ${RUSTUP_CACHE}:/usr/local/share/rustup \
+                        -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                        -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                         -v ${SCCACHE_CACHE}:/root/.cache/sccache \
                         -v ${CARGO_TARGET}:/app/target \
                         -w /app \
@@ -41530,7 +41583,8 @@ pipeline {
                             docker run --rm \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}:/usr/local/share/cargo \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
                                 -w /app \
                                 casjaysdev/rust:latest \
                                 cargo audit
@@ -41843,7 +41897,7 @@ pipeline {
 | Docker | Required for builds (casjaysdev/rust:latest) |
 | Docker buildx | Required on amd64 runner for multi-arch builds |
 | Project temp root | Configure the same `TMPDIR` on every agent; if unset, ensure all agents use the same `HOME` path so `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}` resolves identically |
-| Rust caches | `CARGO_CACHE`, `RUSTUP_CACHE`, `SCCACHE_CACHE` and `CARGO_TARGET` under `${PROJECT_TMP_DIR}/rust/` |
+| Rust caches | `CARGO_CACHE`, `SCCACHE_CACHE` and `CARGO_TARGET` under `${PROJECT_TMP_DIR}/rust/` |
 
 ### Credentials Setup (Jenkins → Credentials → Add Credentials)
 
@@ -42130,7 +42184,7 @@ Create run directories only under `project_temp_root(...).join("runs")`; never c
 | Language | Canonical project cache paths | Tool settings |
 |----------|-------------------------------|---------------|
 | Go | `$PROJECT_TMP_DIR/go/{mod,build,bin,release}` | Set `GOMODCACHE` and `GOCACHE` to `go/mod` and `go/build`; local binaries and release outputs go in `go/bin` and `go/release`. |
-| Rust | `$PROJECT_TMP_DIR/rust/{cargo,rustup,sccache,target,bin,release}` | Set `CARGO_HOME`, `RUSTUP_HOME`, `SCCACHE_DIR`, and `CARGO_TARGET_DIR` to their matching paths; local binaries and release outputs go in `rust/bin` and `rust/release`. |
+| Rust | `$PROJECT_TMP_DIR/rust/{cargo,sccache,target,bin,release}` | Mount `cargo/registry` and `cargo/git` inside the image's `CARGO_HOME` (never over `CARGO_HOME` or `RUSTUP_HOME`), and set `SCCACHE_DIR` and `CARGO_TARGET_DIR` to their matching paths; local binaries and release outputs go in `rust/bin` and `rust/release`. |
 | Android/Kotlin/Java | `$PROJECT_TMP_DIR/android/gradle` and `$PROJECT_TMP_DIR/android/build` | Set `GRADLE_USER_HOME`; configure every module's Gradle build directory under `android/build`. |
 
 Do not put caches or generated outputs in the source checkout, a container workspace, `$HOME/go`, `$HOME/.cache`, `$HOME/.cargo`, `$HOME/.gradle`, or a provider-specific alternate cache path. CI may use workspace-local `.ci-tmp/` only for GitLab's required relative cache paths and Jenkins' final archive staging. Remove run/output subdirectories before artifact upload; retain cache directories through cache upload, then let the runner remove the job workspace. Jenkins must resolve `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}` to the same absolute path on every agent and bind-mount that canonical project root into job containers. Keep caches and build/release outputs under `$PROJECT_TMP_DIR`; Jenkins `archiveArtifacts` requires workspace files, so copy only final release files to `.ci-tmp/{project_org}/{internal_name}/{BUILD_NUMBER}/release/`, then let the pipeline's `post { always { cleanWs() } }` remove that run-scoped staging. For local containers, bind-mount the canonical host cache directories and set the corresponding tool variables inside the container. In CI, preserve the same canonical paths and set the same tool variables inside each job container; cache persistence is an optimization and builds must succeed cold. GitLab cache paths are relative to `$CI_PROJECT_DIR`, so set `TMPDIR` to a workspace-local `.ci-tmp` before deriving `PROJECT_TMP_DIR`, cache those canonical relative paths, remove only run/output directories before cache upload, retain cache directories through upload, and let runner cleanup remove the job workspace; do not rely on symlinks or paths outside the workspace. Jenkins agents without the same canonical temp root use a cold cache and cannot run parallel artifact-producing stages from this sample. Never create a second cache tree or bind runner-host paths into CI containers.
@@ -42731,6 +42785,24 @@ test_endpoint GET "/api/{api_version}/jokes/{id}"
 verify_all_endpoints_tested
 ```
 
+### Spec-Driven Tests (What the Tests Must Catch)
+
+**Tests are written from this spec, so every violation of the spec fails a test.** "The tests pass" must mean "the project does what the spec says".
+
+| Spec element | Required test |
+|--------------|---------------|
+| Ordered sequence (startup and shutdown sequences, setup wizard steps, migrations, privilege drop) | Assert the order, not only the end state. Example: the startup sequence sets directory ownership and permissions before it drops privileges; a start that drops privileges first fails the test (the unprivileged process cannot write its own directories). A unit test records the named steps with fakes (no real `chown` or `setuid`); the binary test starts as root in a container and asserts that the service user owns and can write every directory |
+| Checklist item (`□`, `- [ ]`) that describes observable behavior | One test per item that fails when the item is violated; an item no test can observe (wording, documentation) is checked in review |
+| MUST / NEVER rule | A positive and a negative test (a POST-only action rejects any other method; a value that must never be logged never appears in the log) |
+| Defined error, status, exit code or message | A test that triggers it and asserts the exact code and message |
+| Default value and limit | A zero-config test asserting the default, and tests at, below and above each limit |
+| Every UI state (loading, empty, error, success, disabled, degraded) | A test that puts the app in that state and asserts what the user sees |
+
+- Each test is named after the spec rule it proves (for example `startup_sequence_permissions_before_privilege_drop`), so a failure points at the rule
+- Ordered steps are observable: the code runs an ordered sequence through named steps that a unit test can record, never one opaque function
+- A spec rule that cannot be tested as written is a spec defect: record it in `TODO.AI.md`; never guess
+- A failing test is fixed by fixing the code; a test is never skipped, deleted or loosened to make a change pass
+
 ### What Counts as Tested
 
 | ✓ Counts | ✗ Does NOT Count |
@@ -42805,17 +42877,16 @@ make build
 
 # 1. Build — if no Makefile (manual equivalent)
 CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
 SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
 CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
-mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
+mkdir -p "$CARGO_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
 BUILD_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v $PWD:/app \
-  -v $CARGO_CACHE:/usr/local/share/cargo \
-  -v $RUSTUP_CACHE:/usr/local/share/rustup \
+  -v $CARGO_CACHE/registry:/usr/local/share/cargo/registry \
+  -v $CARGO_CACHE/git:/usr/local/share/cargo/git \
   -v $SCCACHE_CACHE:/root/.cache/sccache \
   -v $CARGO_TARGET:/app/target \
   -w /app \
@@ -42869,7 +42940,7 @@ fi
 | `tests/virt.sh` | Clean-OS testing in real VMs (`[systemd\|openrc\|all]`, OPTIONAL) | Incus VMs: `debian/trixie` + `alpine/{latest_stable}` | The same suite on a pristine OS with its own kernel, plus VM-only checks and a cold power cycle |
 
 **docker.sh and incus.sh MUST:**
-1. Host cache dirs (`CARGO_CACHE`/`RUSTUP_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET`) provide persistent Rust cache across builds
+1. Host cache dirs (`CARGO_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET`) provide persistent Rust cache across builds
 2. Build the host-platform debug binaries directly with the toolchain container (casjaysdev/rust:latest, the same debug profile as `make build`) in the temp directory; no test script calls `make build` (it builds every platform) or adds a Makefile target:
    - Server (`./src`)
    - Client (`./src/client`) if exists
@@ -42916,15 +42987,14 @@ trap "rm -rf $BUILD_DIR" EXIT INT TERM
 
 # Build the host-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
 CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
 SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
 CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
-mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
+mkdir -p "$CARGO_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 RUST_DOCKER="docker run --rm \
   --name \"${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)\" \
   -v $PWD:/app \
-  -v $CARGO_CACHE:/usr/local/share/cargo \
-  -v $RUSTUP_CACHE:/usr/local/share/rustup \
+  -v $CARGO_CACHE/registry:/usr/local/share/cargo/registry \
+  -v $CARGO_CACHE/git:/usr/local/share/cargo/git \
   -v $SCCACHE_CACHE:/root/.cache/sccache \
   -v $CARGO_TARGET:/app/target \
   -w /app \
@@ -43130,15 +43200,14 @@ trap 'rm -rf "$BUILD_DIR"; cleanup' EXIT INT TERM
 
 # Build the host-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
 CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
 SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
 CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
-mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
+mkdir -p "$CARGO_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 RUST_DOCKER="docker run --rm \
   --name \"${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)\" \
   -v $PWD:/app \
-  -v $CARGO_CACHE:/usr/local/share/cargo \
-  -v $RUSTUP_CACHE:/usr/local/share/rustup \
+  -v $CARGO_CACHE/registry:/usr/local/share/cargo/registry \
+  -v $CARGO_CACHE/git:/usr/local/share/cargo/git \
   -v $SCCACHE_CACHE:/root/.cache/sccache \
   -v $CARGO_TARGET:/app/target \
   -w /app \
@@ -43616,11 +43685,10 @@ PROJECT_NAME=$(basename "$PWD")
 # The build output directory is the Makefile BINDIR (default $PROJECT_TMP_DIR/rust/bin)
 BIN_DIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/bin}"
 CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
 CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
-mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$CARGO_TARGET" "$BIN_DIR"
+mkdir -p "$CARGO_CACHE" "$CARGO_TARGET" "$BIN_DIR"
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v "$PWD:/app" -v "$PROJECT_TMP_DIR:/project-tmp" -v "$CARGO_CACHE:/usr/local/share/cargo" -v "$RUSTUP_CACHE:/usr/local/share/rustup" -v "$CARGO_TARGET:/app/target" \
+  -v "$PWD:/app" -v "$PROJECT_TMP_DIR:/project-tmp" -v "$CARGO_CACHE/registry:/usr/local/share/cargo/registry" -v "$CARGO_CACHE/git:/usr/local/share/cargo/git" -v "$CARGO_TARGET:/app/target" \
   -w /app casjaysdev/rust:latest cargo build
 cp "$CARGO_TARGET/debug/${PROJECT_NAME}" "$BIN_DIR/${PROJECT_NAME}"
 VM_PREFIX="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
@@ -43752,7 +43820,7 @@ fi
 | **Location** | `tests/run_tests.sh`, `tests/docker.sh`, `tests/incus.sh`, `tests/e2e.sh`, and `tests/virt.sh` when the project needs a clean OS |
 | **Permissions** | Executable (`chmod +x tests/*.sh`) |
 | **Build method** | Use `make build` for a prebuild if a Makefile exists (the `tests/*.sh` scripts never call it and build their host binary directly); otherwise Docker (`casjaysdev/rust:latest`) with host cache dirs |
-| **Rust cache** | `CARGO_CACHE` (`$PROJECT_TMP_DIR/rust/cargo`) → `/usr/local/share/cargo`; `RUSTUP_CACHE` (`$PROJECT_TMP_DIR/rust/rustup`) → `/usr/local/share/rustup`; `SCCACHE_CACHE` (`$PROJECT_TMP_DIR/rust/sccache`) → `/root/.cache/sccache`; `CARGO_TARGET` (`$PROJECT_TMP_DIR/rust/target`) → `/app/target` |
+| **Rust cache** | `CARGO_CACHE` (`$PROJECT_TMP_DIR/rust/cargo`): its `registry/` and `git/` → `/usr/local/share/cargo/registry` and `/usr/local/share/cargo/git` (never over the whole `CARGO_HOME` or `RUSTUP_HOME`, which hold the image's toolchain); `SCCACHE_CACHE` (`$PROJECT_TMP_DIR/rust/sccache`) → `/root/.cache/sccache`; `CARGO_TARGET` (`$PROJECT_TMP_DIR/rust/target`) → `/app/target` |
 | **Build location** | ALWAYS use temp directory |
 | **Build all components** | Build server, client (if `src/client/` exists) |
 | **Test container tools** | Docker alpine MUST install: `apk add --no-cache curl bash file jq tor i2pd tzdata ca-certificates` |
@@ -43973,17 +44041,16 @@ make clean
 
 # If no Makefile exists yet — set up correct cache vars and run directly
 CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
 SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
 CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
-mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
+mkdir -p "$CARGO_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 
 # Common docker run for Rust commands (what the Makefile does internally)
 RUST_DOCKER="docker run --rm \
   --name \"${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)\" \
   -v $PROJECT_PATH:/app \
-  -v $CARGO_CACHE:/usr/local/share/cargo \
-  -v $RUSTUP_CACHE:/usr/local/share/rustup \
+  -v $CARGO_CACHE/registry:/usr/local/share/cargo/registry \
+  -v $CARGO_CACHE/git:/usr/local/share/cargo/git \
   -v $SCCACHE_CACHE:/root/.cache/sccache \
   -w /app"
 
@@ -44012,8 +44079,8 @@ $RUST_DOCKER casjaysdev/rust:latest cargo clippy -- -D warnings
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v $PROJECT_PATH:/app \
-  -v ${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}:/usr/local/share/cargo \
-  -v ${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}:/usr/local/share/rustup \
+  -v ${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}/registry:/usr/local/share/cargo/registry \
+  -v ${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}/git:/usr/local/share/cargo/git \
   -v ${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}:/root/.cache/sccache \
   -v ${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}:/app/target \
   -w /app \
@@ -44022,7 +44089,7 @@ docker run --rm \
 
 ## Build and Test
 
-**Build outputs to `$PROJECT_TMP_DIR/rust/target/release/` and `$PROJECT_TMP_DIR/rust/bin/`, test by running in container. Host cache dirs (`CARGO_CACHE`/`RUSTUP_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET`) keep builds fast.**
+**Build outputs to `$PROJECT_TMP_DIR/rust/target/release/` and `$PROJECT_TMP_DIR/rust/bin/`, test by running in container. Host cache dirs (`CARGO_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET`) keep builds fast.**
 
 ```bash
 # If a Makefile exists (preferred for all project work)
@@ -44033,17 +44100,16 @@ make test
 
 # If no Makefile exists yet (manual equivalent)
 CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
 SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
 CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
-mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
+mkdir -p "$CARGO_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 
 # Build (with caching)
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v $PWD:/app \
-  -v $CARGO_CACHE:/usr/local/share/cargo \
-  -v $RUSTUP_CACHE:/usr/local/share/rustup \
+  -v $CARGO_CACHE/registry:/usr/local/share/cargo/registry \
+  -v $CARGO_CACHE/git:/usr/local/share/cargo/git \
   -v $SCCACHE_CACHE:/root/.cache/sccache \
   -v $CARGO_TARGET:/app/target \
   -w /app \
@@ -44083,15 +44149,14 @@ mkdir -p $TEST_DIR/{config,data,logs}
 
 # Build the host-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
 CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
 SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
 CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
-mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
+mkdir -p "$CARGO_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v $PWD:/app \
-  -v $CARGO_CACHE:/usr/local/share/cargo \
-  -v $RUSTUP_CACHE:/usr/local/share/rustup \
+  -v $CARGO_CACHE/registry:/usr/local/share/cargo/registry \
+  -v $CARGO_CACHE/git:/usr/local/share/cargo/git \
   -v $SCCACHE_CACHE:/root/.cache/sccache \
   -v $CARGO_TARGET:/app/target \
   -w /app \
@@ -44131,15 +44196,14 @@ mkdir -p $TEST_DIR/{config,data,logs}
 
 # Build the host-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
 CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
-RUSTUP_CACHE="${RUSTUP_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/rustup}"
 SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
 CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
-mkdir -p "$CARGO_CACHE" "$RUSTUP_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
+mkdir -p "$CARGO_CACHE" "$SCCACHE_CACHE" "$CARGO_TARGET"
 docker run --rm \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v $PWD:/app \
-  -v $CARGO_CACHE:/usr/local/share/cargo \
-  -v $RUSTUP_CACHE:/usr/local/share/rustup \
+  -v $CARGO_CACHE/registry:/usr/local/share/cargo/registry \
+  -v $CARGO_CACHE/git:/usr/local/share/cargo/git \
   -v $SCCACHE_CACHE:/root/.cache/sccache \
   -v $CARGO_TARGET:/app/target \
   -w /app \
@@ -46414,11 +46478,8 @@ server:
     <li>Contains uppercase and lowercase</li>
   </ul>
 
-  <!-- Form submission -->
-  <button type="submit" aria-busy="false">
-    <span class="button-text">Submit</span>
-    <span class="loading-spinner" aria-hidden="true"></span>
-  </button>
+  <!-- Form submission: app.js sets aria-busy and the loading text ("Submit Button Behavior") -->
+  <button type="submit" class="btn btn-primary" data-loading-text="Submitting...">Submit</button>
 </form>
 ```
 
@@ -52779,10 +52840,10 @@ maintainer_email: jane@example.com
 ```makefile
 TMP_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.local/tmp)
 PROJECT_TMP_DIR := $(TMP_ROOT)/$(PROJECTORG)/$(INTERNAL_NAME)
-CARGO_HOME_DIR ?= $(PROJECT_TMP_DIR)/rust/cargo
+CARGO_CACHE ?= $(PROJECT_TMP_DIR)/rust/cargo
 CARGO_TARGET ?= $(PROJECT_TMP_DIR)/rust/target
 ```
-Set `CARGO_HOME=$(CARGO_HOME_DIR)` and `CARGO_TARGET_DIR=$(CARGO_TARGET)` in every Cargo container. Local containers bind-mount these same canonical paths. CI jobs use the same canonical container paths; provider-native cache persistence may restore/save only these paths, and cold builds must work. Never create per-run or `fresh` copies of the Cargo or target cache.
+Keep the image's `CARGO_HOME` and mount only `$(CARGO_CACHE)/registry` and `$(CARGO_CACHE)/git` into it, and set `CARGO_TARGET_DIR` to the mounted `$(CARGO_TARGET)` in every Cargo container. Local containers bind-mount these same canonical paths. CI jobs use the same canonical container paths; provider-native cache persistence may restore/save only these paths, and cold builds must work. Never create per-run or `fresh` copies of the Cargo or target cache.
 
 **Temp Directory Workflow:**
 ```bash
