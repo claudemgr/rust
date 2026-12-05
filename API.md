@@ -50986,8 +50986,8 @@ defaults:
 |----------|--------|
 | `--server` flag used | Use that server, **save to `server.primary` in cli.yml** |
 | `{PROJECT_NAME}_SERVER_PRIMARY` set (and no `--server`) | Use that server; nothing is saved |
-| `server.primary` in cli.yml | Use configured primary server |
 | `DOMAIN` (and `PORT`) set | Use that server; nothing is saved |
+| `server.primary` in cli.yml | Use configured primary server |
 | Only the embedded `OfficialSite` is left and it passes the check | Use it; nothing is saved (the setup wizard may offer to) |
 | No server URL resolves and CLI has an interactive TTY | The setup wizard: ask for a URL, check it with `/api/autodiscover`, then save to `server.primary` only if that value is empty or invalid |
 | No server URL resolves in noninteractive use | Fail with setup instructions; require `--server`, `{PROJECT_NAME}_SERVER_PRIMARY`, `DOMAIN`, `server.primary` or an `OfficialSite` that passes the check |
