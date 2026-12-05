@@ -5129,7 +5129,7 @@ By using this software, you acknowledge that you have read and understood this d
 
 #### URL Standards (PROJECT-WIDE)
 
-`official_site` is public project metadata and may be a GitHub repository URL. It is never a service endpoint or CLI server connection URL.
+`official_site` is public project metadata and may be a GitHub repository URL. When it is a website URL (`https://` or `http://`) whose host is not a code host (`github.com`, `gitlab.com`, `codeberg.org`, `bitbucket.org` or a Gitea/Forgejo instance's repository path), it is also the DEFAULT server of the CLI client and the agent ("OfficialSite usage"); documentation still never builds API example URLs from it.
 
 | Context | URL format | Rule |
 |---------|------------|------|
@@ -24295,7 +24295,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 | Info list | `.info-list`, `.info-label`, `.info-value` | none | none | none |
 | Empty state | `.empty-state`, `.empty-state-icon`, `.empty-state-title`, `.empty-state-message` | none | `lg`, `xl` | none |
 | Site banner | `.site-banner`, `.site-banner-icon`, `.site-banner-text`, `.site-banner-dismiss`, `.site-banner-close` | `-info`, `-warning`, `-error`, `-success` | none | none |
-| Icon | `.icon` | `--mirror` (flipped horizontally in right-to-left pages: arrows, chevrons) | `sm`, `lg`, `xl` | none |
+| Icon | `.icon` | `--mirror` (flipped horizontally in right-to-left pages: arrows, chevrons) | `sm`, `lg`, `xl`, and `.icon-hero` (`--icon-hero`: the large mark of an empty state or a feature) | none |
 
 ### Feature components and exempt CSS
 
@@ -36307,15 +36307,15 @@ fn service_main(_arguments: Vec<std::ffi::OsString>) {
 - Single line containing the official site URL, exactly as the user gave it
 - **NEVER guess or assume** - must be explicitly created by the user, and never written by AI
 - Canonical single-line official site source when present
-- If `site.txt` exists, it is a user-supplied public-site metadata value; it never configures a CLI or Agent server connection.
-- `IDEA.md` `official_site` is public project metadata and may be a source-repository URL. `site.txt` is optional public-site metadata. These values may differ; neither is an API endpoint or a CLI/Agent connection source.
+- If `site.txt` exists, it is a user-supplied public-site metadata value, embedded as `OfficialSite`; it is the CLI and agent default server when no other source names one ("OfficialSite usage").
+- `IDEA.md` `official_site` is public project metadata and may be a source-repository URL. `site.txt` is optional public-site metadata. These values may differ; the embedded `OfficialSite` (from `site.txt` or `OFFICIAL_SITE`) is the CLI and agent default server only under the rule of "OfficialSite usage".
 - If not present, CLI/Agent users must always specify `--server` flag
 - Sources checked in order:
   1. File: `site.txt` in project root
   2. Environment variable: `OFFICIAL_SITE=<url>`
   3. CI/CD secrets (repository secrets)
   4. Empty (self-hosted projects)
-- **Unset means unset:** when the user has supplied no public-site metadata, omit `official_site`, leave `site.txt` absent and keep embedded `OfficialSite` empty. CLI connection resolution is independent: interactive use prompts when no URL resolves; noninteractive use requires an explicit configured URL.
+- **Unset means unset:** when the user has supplied no public-site metadata, omit `official_site`, leave `site.txt` absent and keep embedded `OfficialSite` empty. With `OfficialSite` empty there is no default server: interactive use prompts when no URL resolves, and noninteractive use requires an explicit configured URL.
 
 **Illustration only** (`example.com` is a reserved documentation domain; never write it into a project as a value. The one exception is a reserved-name BLOCKLIST, such as the custom-domain `reserved:` list with `*.example`, `*.test`, `*.invalid`, which contains these names precisely to refuse them):
 ```
@@ -36746,7 +36746,7 @@ Every binary MUST have these values embedded at build time:
 | `CommitID` | `a1b2c3d` | Git short commit hash |
 | `BUILD_EPOCH` | `1765112713` | Unix build timestamp (seconds, UTC) — single captured time source; used by the updater's devel-channel check |
 | `BuildDate` | `2025-12-04T13:05:13Z` | Derived from `BUILD_EPOCH` — build systems derive it via `date -u -d @$BUILD_EPOCH`, the app derives it via `build_date()`; never independently captured |
-| `OfficialSite` | user-supplied public-site metadata, or empty | Build/documentation metadata only; never a CLI or Agent server connection default |
+| `OfficialSite` | user-supplied public-site metadata, or empty | Public-site metadata, and the CLI and agent default server when it is a website URL ("OfficialSite usage") |
 
 **Rust code requirement** (in `src/main.rs` or `src/version.rs`):
 
@@ -36794,7 +36794,7 @@ fn main() {
 
 **Build date format:** `build_date()` formats `BUILD_EPOCH` as RFC 3339 UTC; the app never captures a separate date/timezone at build time.
 
-**OfficialSite usage:** This value is public-site/build metadata only. It never configures a CLI or Agent server connection. Interactive CLI use prompts when no connection URL resolves; noninteractive use requires an explicit configured URL.
+**OfficialSite usage:** public-site metadata, and the DEFAULT server of the CLI client and the agent. Their server is resolved in this order: (1) `--server`; (2) the server environment variable (`SERVER_PRIMARY` for the CLI, the agent's own); (3) `server.primary` in `cli.yml` (the agent's config for the agent); (4) the embedded `OfficialSite`, only when it is a website URL (`https://` or `http://`) whose host is not a code host (`github.com`, `gitlab.com`, `codeberg.org`, `bitbucket.org` or a Gitea/Forgejo instance's repository path); (5) otherwise an interactive CLI prompts, and noninteractive use or the agent stops with ONE error naming `--server`. A server found in step 4 is used, never written to `cli.yml` by itself (the setup wizard may offer to save it). `--help` shows it as the default when it is set.
 
 ## Rust Dependency Caching
 
@@ -50870,7 +50870,7 @@ fn resolve_yaml_extension(path: &Path) -> PathBuf {
 
 # Server connection
 server:
-  # Empty prompts only in an interactive CLI; noninteractive use requires --server, SERVER_PRIMARY, or server.primary
+  # Empty: the embedded OfficialSite when it is a website URL ("OfficialSite usage"); with that empty too, an interactive CLI prompts and noninteractive use requires --server, SERVER_PRIMARY or server.primary
   primary: ""
   # API version prefix (default: v1, must match server)
   api_version: v1
@@ -51437,6 +51437,7 @@ Example commands (project-dependent):
 - Stored in `cli.yml` under `auth.token` (or `auth.token_file` to read from a file)
 - `--token` applies to the current run. It is persisted only when the configured token is empty or confirmed invalid and the supplied token is confirmed valid by `GET /api/{api_version}/server/auth/check`
 - Environment variable: `{PROJECT_NAME}_TOKEN` (does NOT save to config)
+- **An issued token is kept (the CLI counterpart of the web owner cookie).** When a command runs with no token and the server issues one in its response (the `owner_token` of a creation made without a token), the CLI saves it to `auth.token` of the `cli.yml` in use (mode `0600`, created when missing) and says so ONCE on stderr (`Saved your owner token to {path}`); every later command sends it, so everything created from this machine belongs to ONE owner and a second creation never issues a second owner. It is not saved when `--token`, `--token-file` or `{PROJECT_NAME}_TOKEN` supplied this run's token (that token is used instead), and it never overwrites a non-empty `auth.token`. A command whose result shows a token (`Delete token: …`) shows the saved one, labelled as saved, never a new one per run. Test: two creations through the CLI with an empty `cli.yml` produce ONE owner and the same token
 
 **Token validity and replacement.** A configured token is invalid only when its syntax is invalid or the selected server's `GET /api/{api_version}/server/auth/check` returns `401`; `200` means valid. A timeout, network failure, `5xx` or any other response is indeterminate and MUST NOT authorize replacing a non-empty configured token. Validate a supplied `--token` against the same endpoint before persisting it; persist only after a `200`, and replace a non-empty token only after the existing token returned `401`. An indeterminate check leaves config unchanged while the supplied value may be used for the current command.
 

@@ -7468,7 +7468,7 @@ jobs:
 - Optional single-line URL file in project root
 - Use it for the official site, homepage, docs root, support page, or update landing page
 - Never guess it or derive it from the project name, org, FQDN or a git remote. `site.txt` is public-site metadata only and never a CLI server URL. Unset means unset: no key, no file, empty `OFFICIAL_SITE`, empty embedded `OfficialSite`
-- If `site.txt` exists, it is a user-supplied public-site metadata value; it never configures a CLI or Agent server connection.
+- If `site.txt` exists, it is a user-supplied public-site metadata value, embedded as `OfficialSite`; it is the CLI and agent default server when no other source names one ("OfficialSite usage").
 - `site.txt` and IDEA.md `official_site` serve different metadata purposes and may differ; do not update either merely to make them match
 - Sources checked in order: (1) `site.txt` in project root, (2) environment variable `OFFICIAL_SITE=https://example.com`, (3) CI/CD secrets (repository secrets), (4) empty (self-hosted projects)
 
@@ -7549,7 +7549,7 @@ Every binary MUST have these values embedded at build time:
 | `CommitID` | `a1b2c3d` | Git short commit hash |
 | `BUILD_EPOCH` | `1765112713` | Unix build timestamp (seconds, UTC) — the single captured time source; used by the updater's devel-channel check |
 | `BuildDate` | `2025-12-04T13:05:13Z` | Build timestamp (ISO 8601 / RFC 3339 UTC) — derived from `BUILD_EPOCH` by build systems (`date -u -d @$BUILD_EPOCH ...`) or in-app via `build_date()`; never embedded as its own `APP_*` value |
-| `OfficialSite` | user-supplied public-site metadata, or empty | Build/documentation metadata only; never a CLI or Agent server connection default |
+| `OfficialSite` | user-supplied public-site metadata, or empty | Public-site metadata, and the CLI and agent default server when it is a website URL ("OfficialSite usage") |
 
 **Rust code requirement** (in `src/main.rs` or `src/version.rs`):
 
@@ -7594,7 +7594,7 @@ fn main() {
 
 **Build date format:** uses build system timezone or `TZ` env var.
 
-**OfficialSite usage:** This value is public-site/build metadata only. It never configures a CLI or Agent server connection. Interactive CLI use prompts when no connection URL resolves; noninteractive use requires an explicit configured URL.
+**OfficialSite usage:** public-site metadata, and the DEFAULT server of the CLI client and the agent. Their server is resolved in this order: (1) `--server`; (2) the server environment variable (`SERVER_PRIMARY` for the CLI, the agent's own); (3) `server.primary` in `cli.yml` (the agent's config for the agent); (4) the embedded `OfficialSite`, only when it is a website URL (`https://` or `http://`) whose host is not a code host (`github.com`, `gitlab.com`, `codeberg.org`, `bitbucket.org` or a Gitea/Forgejo instance's repository path); (5) otherwise an interactive CLI prompts, and noninteractive use or the agent stops with ONE error naming `--server`. A server found in step 4 is used, never written to `cli.yml` by itself (the setup wizard may offer to save it). `--help` shows it as the default when it is set.
 
 ## Rust Dependency Caching
 
@@ -13011,7 +13011,7 @@ fn resolve_yaml_extension(path: &Path) -> PathBuf {
 
 # Server connection
 server:
-  # Empty prompts only in an interactive CLI; noninteractive use requires an explicit connection URL
+  # Empty: the embedded OfficialSite when it is a website URL ("OfficialSite usage"); with that empty too, an interactive CLI prompts and noninteractive use requires an explicit connection URL
   primary: ""
   # API version prefix (default: v1, must match server)
   api_version: v1
@@ -13592,6 +13592,7 @@ Example commands (project-dependent):
 - Stored in `cli.yml` under `auth.token` (or `auth.token_file` to read from a file)
 - `--token` flag saves to cli.yml only if not already set (same as `--server`)
 - Environment variable: `{PROJECT_NAME}_TOKEN` (does NOT save to config)
+- **An issued token is kept (the CLI counterpart of the web owner cookie).** When a command runs with no token and the server issues one in its response (the `owner_token` of a creation made without a token), the CLI saves it to `auth.token` of the `cli.yml` in use (mode `0600`, created when missing) and says so ONCE on stderr (`Saved your owner token to {path}`); every later command sends it, so everything created from this machine belongs to ONE owner and a second creation never issues a second owner. It is not saved when `--token`, `--token-file` or `{PROJECT_NAME}_TOKEN` supplied this run's token (that token is used instead), and it never overwrites a non-empty `auth.token`. A command whose result shows a token (`Delete token: …`) shows the saved one, labelled as saved, never a new one per run. Test: two creations through the CLI with an empty `cli.yml` produce ONE owner and the same token
 
 **Priority (highest to lowest):**
 1. `--token` flag (saves only if config empty/invalid)
@@ -25022,7 +25023,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 | Info list | `.info-list`, `.info-label`, `.info-value` | none | none | none |
 | Empty state | `.empty-state`, `.empty-state-icon`, `.empty-state-title`, `.empty-state-message` | none | `lg`, `xl` | none |
 | Site banner | `.site-banner`, `.site-banner-icon`, `.site-banner-text`, `.site-banner-dismiss`, `.site-banner-close` | `-info`, `-warning`, `-error`, `-success` | none | none |
-| Icon | `.icon` | `--mirror` (flipped horizontally in right-to-left pages: arrows, chevrons) | `sm`, `lg`, `xl` | none |
+| Icon | `.icon` | `--mirror` (flipped horizontally in right-to-left pages: arrows, chevrons) | `sm`, `lg`, `xl`, and `.icon-hero` (`--icon-hero`: the large mark of an empty state or a feature) | none |
 
 ### Feature components and exempt CSS
 
