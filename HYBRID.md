@@ -7467,7 +7467,7 @@ jobs:
 
 - Optional single-line URL file in project root
 - Use it for the official site, homepage, docs root, support page, or update landing page
-- Never guess it or derive it from the project name, org, FQDN or a git remote. `site.txt` is public-site metadata only and never a CLI server URL. Unset means unset: no key, no file, empty `OFFICIAL_SITE`, empty embedded `OfficialSite`
+- Never guess it or derive it from the project name, org, FQDN or a git remote. `site.txt` is public-site metadata, and the CLI and agent default server only when its `/api/autodiscover` answers as this project ("OfficialSite usage"). Unset means unset: no key, no file, empty `OFFICIAL_SITE`, empty embedded `OfficialSite`
 - If `site.txt` exists, it is a user-supplied public-site metadata value, embedded as `OfficialSite`; it is the CLI and agent default server when no other source names one ("OfficialSite usage").
 - `site.txt` and IDEA.md `official_site` serve different metadata purposes and may differ; do not update either merely to make them match
 - Sources checked in order: (1) `site.txt` in project root, (2) environment variable `OFFICIAL_SITE=https://example.com`, (3) CI/CD secrets (repository secrets), (4) empty (self-hosted projects)
@@ -7569,7 +7569,7 @@ pub fn build_date() -> String {
     }
 }
 pub const OFFICIAL_SITE: &str = option_env!("APP_OFFICIAL_SITE").unwrap_or("");
-// OFFICIAL_SITE is public-site metadata; it never supplies the CLI server URL
+// OFFICIAL_SITE is public-site metadata, and the CLI/agent default server when /api/autodiscover answers as this project
 ```
 
 **Required `build.rs`** (project root) — the Makefile's `RUST_DOCKER` wrapper and the Dockerfile's builder-stage `ARG`s expose `VERSION`, `COMMIT_ID`, `BUILD_EPOCH`, and `OFFICIAL_SITE` to `cargo build`; `build.rs` maps them to the `APP_*` variables `option_env!()` reads. `BUILD_DATE` is NOT mapped — the app derives it from `BUILD_EPOCH` via `build_date()`; `BUILD_DATE` only exists as a docker build-arg for OCI labels:
@@ -7594,7 +7594,7 @@ fn main() {
 
 **Build date format:** uses build system timezone or `TZ` env var.
 
-**OfficialSite usage:** public-site metadata, and the DEFAULT server of the CLI client and the agent. Their server is resolved in this order: (1) `--server`; (2) the server environment variable (`SERVER_PRIMARY` for the CLI, the agent's own); (3) `server.primary` in `cli.yml` (the agent's config for the agent); (4) the embedded `OfficialSite`, only when it is a website URL (`https://` or `http://`) whose host is not a code host (`github.com`, `gitlab.com`, `codeberg.org`, `bitbucket.org` or a Gitea/Forgejo instance's repository path); (5) otherwise an interactive CLI prompts, and noninteractive use or the agent stops with ONE error naming `--server`. A server found in step 4 is used, never written to `cli.yml` by itself (the setup wizard may offer to save it). `--help` shows it as the default when it is set.
+**OfficialSite usage:** public-site metadata, and the DEFAULT server of the CLI client and the agent. Their server is resolved in the order of "Server Address Resolution" (`--server`, the server environment variable, `DOMAIN` with `PORT`, the config's `server.primary`, then the embedded `OfficialSite`); every candidate must pass the `/api/autodiscover` check, and when none does an interactive CLI opens the setup wizard while noninteractive use and the agent stop with ONE error naming `--server`. A server found in step 4 is used, never written to `cli.yml` by itself (the setup wizard may offer to save it). `--help` shows it as the default when it is set.
 
 ## Rust Dependency Caching
 
@@ -13011,7 +13011,7 @@ fn resolve_yaml_extension(path: &Path) -> PathBuf {
 
 # Server connection
 server:
-  # Empty: the embedded OfficialSite when it is a website URL ("OfficialSite usage"); with that empty too, an interactive CLI prompts and noninteractive use requires an explicit connection URL
+  # Empty: the embedded OfficialSite when its /api/autodiscover answers as this project ("Server Address Resolution"); with that empty too, an interactive CLI prompts and noninteractive use requires an explicit connection URL
   primary: ""
   # API version prefix (default: v1, must match server)
   api_version: v1
@@ -13104,6 +13104,9 @@ defaults:
 | `{PROJECT_NAME}_SERVER_PRIMARY` | `server.primary` |
 | `{PROJECT_NAME}_SERVER_TIMEOUT` | `server.timeout` |
 | `{PROJECT_NAME}_TOKEN` | `auth.token` (never saved to `cli.yml`) |
+| `DOMAIN` | The server host, or a full URL, when `{PROJECT_NAME}_SERVER_PRIMARY` is unset: a host becomes `https://{DOMAIN}`, or `https://{DOMAIN}:{PORT}` with `PORT` (`http://` when `PORT` is `80`); never saved. The same names the server's own container uses, so a CLI in the same compose project or CI job reaches it with no extra variable |
+| `PORT` | The port for `DOMAIN` (ignored without `DOMAIN` or when `DOMAIN` is a full URL) |
+| `TOKEN` | `auth.token` when `{PROJECT_NAME}_TOKEN` is unset (never saved to `cli.yml`) |
 | `{PROJECT_NAME}_OUTPUT_FORMAT` | `output.format` |
 | `{PROJECT_NAME}_OUTPUT_COLOR` | `output.color` |
 | `{PROJECT_NAME}_OUTPUT_EMOJI` | `output.emoji` |
@@ -13115,8 +13118,12 @@ defaults:
 
 1. `--server` flag (if provided)
 2. `{PROJECT_NAME}_SERVER_PRIMARY` environment variable (if set; nothing is saved)
-3. `server.primary` in `cli.yml` (if set)
-4. Prompt only in interactive CLI; fail with setup instructions in noninteractive use
+3. `DOMAIN`, with `PORT` when set (the container and CI/CD variables, "Environment variables"; nothing is saved)
+4. `server.primary` in `cli.yml` (if set)
+5. The embedded `OfficialSite` ("OfficialSite usage")
+6. Interactive CLI: the setup wizard; noninteractive use: fail with setup instructions
+
+**Every candidate is checked with `GET {url}/api/autodiscover`** (the endpoint exists for exactly this: CLI, agents and joining nodes). The URL is this project's server only when the answer is this project's discovery document (`ok: true` and its `name` is `{project_name}`); a repository page, another site, an HTML error or no answer means it is not the server. An explicit source (`--server`, a variable) that fails the check is an error naming it; a configured or default source that fails is skipped and the next one is tried; when none is left, an interactive CLI opens the setup wizard and noninteractive use fails naming every URL tried. A URL is saved only after it passed the check.
 
 **Behavior:**
 
@@ -13125,8 +13132,10 @@ defaults:
 | `--server` flag used | Use that server, **save to `server.primary` in cli.yml** |
 | `{PROJECT_NAME}_SERVER_PRIMARY` set (and no `--server`) | Use that server; nothing is saved |
 | `server.primary` in cli.yml | Use configured primary server |
-| No server URL resolves and CLI has an interactive TTY | Prompt for a URL, validate it, then save to `server.primary` only if that value is empty or invalid |
-| No server URL resolves in noninteractive use | Fail with setup instructions; require `--server`, `{PROJECT_NAME}_SERVER_PRIMARY`, `server.primary`; never prompt or infer a URL from public-site metadata |
+| `DOMAIN` (and `PORT`) set | Use that server; nothing is saved |
+| Only the embedded `OfficialSite` is left and it passes the check | Use it; nothing is saved (the setup wizard may offer to) |
+| No server URL resolves and CLI has an interactive TTY | The setup wizard: ask for a URL, check it with `/api/autodiscover`, then save to `server.primary` only if that value is empty or invalid |
+| No server URL resolves in noninteractive use | Fail with setup instructions; require `--server`, `{PROJECT_NAME}_SERVER_PRIMARY`, `DOMAIN`, `server.primary` or an `OfficialSite` that passes the check |
 
 **Config save rule: Validate everything, only save valid, never clear valid.**
 
@@ -13160,9 +13169,9 @@ fn save_if_empty(
 
 **No server URL resolves:** The interactive CLI prompts for a URL and saves a validated answer only when `server.primary` is empty or invalid. Noninteractive use fails with setup instructions; it never prompts or derives a server URL from IDEA.md `official_site`.
 
-**Help behavior:** `--server` has no compiled default. Never synthesize a connection URL from `site.txt`, `OFFICIAL_SITE`, IDEA.md `official_site`, or `{project_name}`.
+**Help behavior:** `--help` shows the embedded `OfficialSite` as the `--server` default when it is set (it is still checked with `/api/autodiscover` before use, "Server Address Resolution"), and no default when it is empty. Never derive a connection URL from `{project_name}`, the org, an FQDN guess or a git remote.
 
-**Public-site metadata and server connections are separate.** `site.txt`, `OFFICIAL_SITE`, and IDEA.md `official_site` are public-site/build metadata; `IDEA.md` `official_site` may be a source repository URL. None is a CLI or Agent server address. Connection URLs come only from `--server`, `{PROJECT_NAME}_SERVER_PRIMARY`, `server.primary`. If none resolves, the interactive CLI prompts and saves a validated URL only when `server.primary` is empty or invalid; noninteractive use fails with setup instructions.
+**Public-site metadata as the default server.** `site.txt`, `OFFICIAL_SITE` and IDEA.md `official_site` are public-site metadata; embedded as `OfficialSite`, the value is also the LAST candidate of "Server Address Resolution", used only when its `/api/autodiscover` answers as this project. Connection URLs otherwise come from `--server`, `{PROJECT_NAME}_SERVER_PRIMARY`, `DOMAIN`/`PORT` and `server.primary`. If none passes the check, the interactive CLI opens the setup wizard and saves a checked URL only when `server.primary` is empty or invalid; noninteractive use fails with setup instructions.
 
 **What official-site metadata affects:**
 - README.md and documentation links/examples when a public URL is explicitly supplied
@@ -13173,7 +13182,7 @@ fn save_if_empty(
 - Docker labels (use `{project_org}`, `{project_name}`, `{fqdn}`)
 - Runtime connection behavior
 
-For public-site metadata, use a URL explicitly supplied by the user. `site.txt` may override documentation URL examples; it never supplies a CLI or Agent connection URL. If no public URL is supplied, leave the metadata unset.
+For public-site metadata, use a URL explicitly supplied by the user. `site.txt` may override documentation URL examples; embedded as `OfficialSite`, it is the CLI and agent default server only when its `/api/autodiscover` answers as this project ("OfficialSite usage"). If no public URL is supplied, leave the metadata unset.
 
 **Metadata rule:** `site.txt` and IDEA.md `official_site` have documentation/build metadata roles and may differ. Do not change either value merely to make them match, and never use either as a server connection URL.
 
