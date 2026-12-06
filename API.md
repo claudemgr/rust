@@ -352,7 +352,7 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 | **Never loosens** | A global file never relaxes a requirement of the specification, never permits what the specification forbids and never turns a required step into an optional one. A global "ask first" or "never do X" does not cancel work the specification requires |
 | **Remembered preferences** | A preference carried in a tool's memory, a cache or an earlier session ("last time we did it this way") is a global rule and follows the same order. It is re-checked at the moments listed in "Always Work From the Newest Spec Files" |
 | **Not overridden** | The user's own instructions in the current conversation, and the confirmation a tool asks before a destructive action. Those come from the user, not from a global file |
-| **Loaders** | A project's loader files (`CLAUDE.md`, `AGENTS.md` and any tool-specific equivalent) only point to `AI.md`; they never restate or override it |
+| **Loaders** | A project's loader files (`CLAUDE.md`, `AGENTS.md` and any tool-specific equivalent) point to `AI.md` and carry at most the short critical-rules summary of this file's loader template; that summary repeats `AI.md`, never overrides, loosens or adds to it, and where the two differ `AI.md` wins and the loader is refreshed |
 | **Reporting** | A global rule found to contradict the specification is not followed, and the global file is never edited from a project session. When the global rule is wrong for projects in general, say so to the user in one line |
 
 ## ⚠️ CRITICAL: Always Work From the Newest Spec Files ⚠️
@@ -6880,8 +6880,8 @@ hex = "0.4"
 # HTTP client (updater / GitHub API, FQDN validation)
 reqwest = { version = "0.12", default-features = false, features = ["json", "socks", "rustls-tls"] }
 
-# Date/time (build_date() derivation, updater published_at parsing)
-chrono = "0.4"
+# Date/time (build_date() derivation, updater published_at parsing); never chrono (unmaintained, RUSTSEC-2026-0543)
+jiff = { version = "1", features = ["serde", "tzdb-bundle-always"] }
 
 # Core cross-cutting utilities
 rand = "0.8"
@@ -8240,7 +8240,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 | Rule | Behavior |
 |------|----------|
 | **Keys** | Only these, for every one the project has: `server.token`; `server.security.encryption_key` and `server.security.encryption_key_version`; `server.notifications.email.smtp.password`; `server.cache.password`; `server.database.token` (libsql only); `server.database.url` and `server.cache.url` (each only while the URL carries a credential); `server.pages.contact.captcha_secret_key`; `server.ssl.letsencrypt.dns_credentials`; `data.cve.api_key`; `server.backup.encryption_password`; `server.metrics.auth.tokens.{prometheus,grafana,loki}`; `server.logs.remote.loki.auth.{bearer_token,username,password}`; every webhook URL and its `_secret` under `server.contact.{role}.webhooks`; and every PROJECT-SPECIFIC server-level credential (a billing provider key, a notification channel token, an OAuth client secret, a third-party API key) under its own dotted key, which the project lists as a secret key in IDEA.md `## Business logic`, so it gets every rule of this table. `secrets.yml` holds SERVER settings only: credentials that belong to a user or an organization (their tokens, their own webhooks and channel settings) are never in it; they live in the database, encrypted at rest (PART 11). `server.tokens.*` is token policy, not a secret. Every other key may live in `server.yml` or any drop-in ("Configuration Files"); a non-credential key found in `secrets.yml` is ignored with ONE warning naming it (it never overrides a drop-in or `server.yml`) and is left in the file for the operator to move |
-| **Generated** | When one of these keys is empty or missing at start, the server generates it BEFORE it serves anything, writes it to `secrets.yml` (atomic, `0600`) and records `config.secret_generated` (the key name only) in `audit.log`: `server.token`; `server.security.encryption_key` (with `encryption_key_version: 1`); `server.metrics.auth.tokens.prometheus`, `.grafana`, and `.loki`; and a `server.contact.{role}.webhooks.{transport}_secret` whenever its webhook URL `server.contact.{role}.webhooks.{transport}` is set. A nonempty `server.token` that fails the exact required `adm_` plus 32 random base62 characters format is preserved and startup fails closed with a redacted configuration error; never replace it automatically. To repair, the operator removes only that key from `secrets.yml` and restarts, which generates and discloses a replacement once. `server.token` is an `adm_` token and each metrics service token an `mtr_` token, each plus 32 random base62 characters ("Token Catalogue") and the encryption key is 32 random bytes. Only `server.token` is printed, once, to the console at first creation ("First-start disclosure") and never logged; every other value is read from `secrets.yml` |
+| **Generated** | When one of these keys is empty or missing at start, the server generates it BEFORE it serves anything, writes it to `secrets.yml` (atomic, `0600`) and records `config.secret_generated` (the key name only) in `audit.log`: `server.token`; `server.security.encryption_key` (with `encryption_key_version: 1`); `server.metrics.auth.tokens.prometheus`, `.grafana`, and `.loki`; and a `server.contact.{role}.webhooks.{transport}_secret` whenever its webhook URL `server.contact.{role}.webhooks.{transport}` is set. A nonempty `server.token` that fails the exact required `adm_` plus 32 random base62 characters format is preserved, never replaced automatically, and the server still starts: operator authentication fails closed and health is `degraded` with `server_token_invalid` in `degraded_reasons`; the log names the key, never the value. To repair, the operator removes only that key from `secrets.yml` and restarts, which generates and discloses a replacement once. `server.token` is an `adm_` token and each metrics service token an `mtr_` token, each plus 32 random base62 characters ("Token Catalogue") and the encryption key is 32 random bytes. Only `server.token` is printed, once, to the console at first creation ("First-start disclosure") and never logged; every other value is read from `secrets.yml` |
 | **Never generated** | Credentials that someone else issues stay empty until the operator sets them: `server.notifications.email.smtp.password`, `server.cache.password`, `server.database.token`, `server.database.url` and `server.cache.url` with a credential in them, `server.pages.contact.captcha_secret_key`, `server.ssl.letsencrypt.dns_credentials`, `data.cve.api_key`, `server.backup.encryption_password`, the webhook URLs and every project-specific credential; remote Loki credentials (`server.logs.remote.loki.auth.bearer_token`, `.username` and `.password`) |
 | **Rotation** | Blank a generated key in `secrets.yml` and restart: a new value is generated. `--maintenance secret rotate {name}` rotates `installation_secret` or the encryption key with their grace periods (PART 11); those are the only two with a manual rotation, while `cookie_signing_key` and `csrf_token_secret` rotate automatically and any other name is rejected with a usage error |
 | **Written by** | The server writes the FILE-based secrets (every key of this list; PART 11 keeps three others in `app_secrets`) to `secrets.yml` and ONLY there, never to `server.yml` and never to a drop-in (this limits what the server writes; an operator may still hand-write a value elsewhere, see "Operator-set values"): the first-run `server.token`, `server.security.encryption_key` with its version, and its rotation (`--maintenance secret rotate encryption_key`). The `app_secrets` rows (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`) are written to `server.db` and nowhere else; a rotation of `installation_secret` (`--maintenance secret rotate installation_secret`) updates its row there |
@@ -10281,8 +10281,8 @@ hex = "0.4"
 # HTTP client (updater / GitHub API, FQDN validation)
 reqwest = { version = "0.12", default-features = false, features = ["json", "socks", "rustls-tls"] }
 
-# Date/time (build_date() derivation, updater published_at parsing)
-chrono = "0.4"
+# Date/time (build_date() derivation, updater published_at parsing); never chrono (unmaintained, RUSTSEC-2026-0543)
+jiff = { version = "1", features = ["serde", "tzdb-bundle-always"] }
 
 # Core cross-cutting utilities
 rand = "0.8"
@@ -12945,7 +12945,7 @@ async fn build_health_response(state: &AppState) -> HealthResponse {
         db_type: state.database.type_name(),
         db_locality: state.database.locality().as_str().to_string(),
         uptime: format_uptime(state.start_time),
-        timestamp: chrono::Utc::now(),
+        timestamp: jiff::Timestamp::now(),
         rust_version: rustc_version_runtime::version().to_string(),
 
         // Build info
@@ -17271,8 +17271,8 @@ pub struct IpBlock {
     pub cidr: Option<String>,
     pub block_type: BlockType,
     pub reason: String,
-    pub blocked_at: chrono::DateTime<chrono::Utc>,
-    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub blocked_at: jiff::Timestamp,
+    pub expires_at: Option<jiff::Timestamp>,
     pub offense_count: i32,
     pub auto_blocked: bool,
 }
@@ -17354,7 +17354,7 @@ pub struct AllowlistEntry {
     pub cidr: String,
     /// Human-readable label (required for clarity)
     pub description: String,
-    pub added_at: chrono::DateTime<chrono::Utc>,
+    pub added_at: jiff::Timestamp,
     /// "operator" or "config" if from YAML
     pub added_by: String,
 }
@@ -19074,7 +19074,7 @@ pub struct HealthResponse {
     // "local" or "remote"; no host name or IP
     pub db_locality: String,
     // current UTC time
-    pub timestamp: chrono::DateTime<chrono::Utc>,
+    pub timestamp: jiff::Timestamp,
 
     // 5. Features - PUBLIC only (PARTS 19, 31)
     pub features: FeaturesInfo,
@@ -19244,7 +19244,7 @@ pub struct StatsInfo {
 | `mode` | `cfg.server.mode` | 6 |
 | `db_type` | database manager's normalized engine family (`sqlite` or `libsql`) | 10 |
 | `db_locality` | database manager's normalized locality (`local` or `remote`) | 10 |
-| `timestamp` | `chrono::Utc::now()` | - |
+| `timestamp` | `jiff::Timestamp::now()` | - |
 | `features.tor.*` | `tor_manager.*` | 31.1 |
 | `features.i2p.*` | `i2p_manager.*` (true by default in an application container, opt-in elsewhere; when disabled every field is still present, `status: "disabled"`) | 31.2 |
 | `features.*` (project-specific) | Show actual status when project-specific optional features used | - |
@@ -19837,7 +19837,7 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 | Invariant | Rule |
 |-----------|------|
 | **Key order** | JSON keys follow the struct order of this specification, written by a custom marshaller. Alphabetical or map order is a bug. A golden-order test covers JSON and both text formats |
-| **Always present** | `project`, `status`, `version`, `go_version`, `build`, `uptime`, `mode`, `timestamp`, `features`, `checks` and `stats` are in every response. |
+| **Always present** | `project`, `status`, `version`, `rust_version`, `build`, `uptime`, `mode`, `timestamp`, `features`, `checks` and `stats` are in every response. |
 | **`version`** | Exactly what `--version` prints as `{project_version}`: SemVer for a release, `YYYYMMDDHHMMSS-beta` for a beta, the short commit id for a devel build, `devel` only when the build has none of these (a local build outside git). A build with a commit identity never reports the word `devel` |
 | **`timestamp`, `build.date`** | RFC 3339, UTC, whole seconds, `Z` suffix (`2026-11-20T17:21:53Z`); never nanoseconds |
 | **`uptime` (JSON, API text)** | Compact `{d}d {h}h {m}m`: the leading zero units are dropped and seconds appear only under one minute. `45s`, `24m`, `2h 16m`, `1d 1h 4m`. Never `0h 10m 57s` |
@@ -21075,7 +21075,7 @@ fn render_no_js_html(data: &impl serde::Serialize) -> String {
 | **Optional routes** | The embedded build-time spec is the full SUPERSET of routes, and every route that depends on a flag or a setting (the root aliases, optional well-known files, optional features) carries `x-mounted-when` naming its condition (for example the setting that enables the feature); INTERNAL routes (metrics, `/debug/*`, Tor control) are never in the OpenAPI document, embedded or served. At startup the server derives the SERVED spec from the embedded one by removing every operation whose condition is false for this run, so the spec a client reads always matches the routes that are actually mounted. The drift test compares the superset with the route table |
 | **JSON only** | OpenAPI spec uses JSON format only (NO YAML) |
 | **Source of truth** | AI.md defines the TEMPLATE routes and the `### API routes` inventory in IDEA.md defines EVERY project-defined route, including any native or compatibility API of the project; together they are the API CONTRACT: routes, methods, auth and shapes. AI.md never enumerates project routes. The code and its annotations implement that contract, and the specs are GENERATED from the code, so they are artifacts, never edited by hand. Drift is detected by a test with three legs: the generated OpenAPI route and method list, the router's registered routes, and the union of the AI.md template routes and the IDEA.md `### API routes` inventory. A route present in one leg and missing from another fails the build, naming the route and the missing place; a project whose IDEA.md has no `### API routes` subsection fails with that message instead of passing vacuously. A deliberate change is made in AI.md or IDEA.md first, then the code, then the specs are regenerated **Pages and form actions** are inventoried the same way: the project's own server-rendered pages and actions (unversioned paths such as `/devices` or `/shares/{code}`) are listed in the IDEA.md `### Page routes` subsection, a Markdown table with `Path`, `Method` and `Description` columns that follows the parse rules of the template route inventory (an explicit method on every row; a page row is `GET`, each form action is its own `POST` row with its paired API route). The PAGE leg of the drift test compares the router's registered page and action routes with the union of the AI.md template page and action tables and that subsection, and a project that has pages but no `### Page routes` subsection fails with that message. **User and project credential pages** (an API feature that manages credentials) follow the `/users/tokens` pattern: a list showing metadata only (`id`, `name`, `prefix`, `scopes`, `created_at`, `last_used_at`, `expires_at`), a create form that shows the secret ONCE, and a revoke form per row; the secret is never shown again and never listed. Every template and project inventory row carries an explicit method, and a route that a feature section describes is inventoried by that section's own table, which the drift test reads like any other. |
-| **Template route inventory** | The template leg of the drift test is read from the project's own `AI.md` at test time, deterministically: a template route is a row of a Markdown table whose header row has a path column (`Endpoint`, `Path`, `Route` or `API Route`) and a method column (`Method` or `Methods`), in any order and with any other columns (rows are read by those headers, never by column position): the path cell is exactly one backticked path starting with `/` (or with the leading `{base}` token of the Scoped Agents API table, which is expanded first) and the method cell lists one or more HTTP methods (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`) separated by `/` or `,` and nothing else (each method of the path is its own route; a restriction such as "GET for queries only" belongs in the description cell, never in the method cell), and the method is always explicit (a row without one is not a route). A table with a path column but no method column, such as the Unversioned API Exceptions table or a monitoring-endpoint summary, is descriptive and declares no route, even when a cell names several paths; every route such a table mentions has its own one-path, methoded row in a route table (the aliases, `/mcp`, every metrics path and the preferences and sync routes with their API mirrors do), and that row is what the drift test reads. The same holds for prose, response-shape tables, web-to-API pairing tables and page lists: they are descriptive, and the page-registry leg reads the methoded `GET` rows of PAGE-class routes, never a page list. A methodless row (the Web Routes overview, an access table) never implies `GET` or any other method, and it may name a non-page endpoint (logout and the SAML ACS are `POST`-only): the methods are those of the route's methoded row. A row whose method cell is `ALL` and whose path ends in `/*` declares a PREFIX, not routes (the admin panel and admin API rows): the drift test does not expand it, the concrete routes under the prefix are the rows of the tables that define them (each with explicit methods), and the test requires at least one registered route under the prefix and every registered route under it to be such a row; `ALL` is valid only on a prefix row. Route classes: a row whose path starts with `/api/`, or is a root alias of an API route (`/mcp`), is an API route and is compared with all three legs (an INTERNAL path, below, is compared with the router and the inventory only, never with the OpenAPI leg); every other row (`/`, `/server/healthz` and its root alias `/healthz` (the alias of the frontend handler, never of the API one), the Swagger and GraphiQL pages, the admin pages, the preferences forms) is a PAGE-class route, compared with the router's registered routes and, when it renders a page, with the page registry (an action route that only changes state, such as `GET /server/preferences/sync/import`, is a route but not a page and is never in the page registry), and expected in NONE of the OpenAPI document. INTERNAL is a class of path, not a marker on each row: every path of the INTERNAL services (metrics with its `/metrics`, `/api/metrics` and versioned aliases, the `/debug/*` routes, the Tor control routes; the INTERNAL rows of the PART 1 endpoint-pattern table) counts as a template route when it has a row, and the drift test expects it in the route table and in NONE of the OpenAPI document, llms.txt, GraphQL and MCP; an alias is its own row (a path cell never holds two paths); optional-segment brackets such as `/metrics[/{service}]` expand to two routes, the path without and the path with the bracketed segment. A row in a fenced code block or in a table introduced as an illustrative example (for example the generic REST row `/api/{api_version}/{resource}`) is not a template route. `{api_version}` is the API version in use, `{admin_path}` the configured admin path, a representation suffix (`.txt`) of an inventoried route is not a separate route (`/api/{api_version}/server/healthz.txt` is the `.txt` form of the inventoried `GET /api/{api_version}/server/healthz`), a leading `{base}` (the Scoped Agents API table only) is replaced by the Base Route of each enabled scope (admin always, user with the optional Multi-User feature, org with the optional Organizations feature), any other `{name}` segment matches a path parameter. A row under a section marked OPTIONAL counts only when the project enables that feature (its `x-mounted-when` condition); root aliases such as `/healthz` and `/metrics` are PAGE-class and are not in the OpenAPI document: their mount condition is the `x-mounted-when` of the versioned API route they alias; a row whose description names its own condition (an alias that exists `when server.healthz.root.enabled is true`) is optional in the same way and carries that condition as its `x-mounted-when`. A row whose condition is IDEA.md (`only when IDEA.md defines organization billing`) is decided by the project's IDEA.md `### API routes` inventory: the route counts and must be mounted when that inventory lists it, and must not be mounted when it does not. A table without a method column (the frontend page lists, static files, the well-known support matrix) is not a route inventory either: those are `GET`/`HEAD` pages covered by the page registry and conformance tests, not by the drift parser, and any route that accepts a `POST` form is listed in an inventory table with an explicit `POST` row. A table that writes the method inside the route cell (`GET /path`) instead of a method column illustrates the page/API pairing and is not an inventory: its routes are inventoried by the section tables that define them. A route table in any other form is not a route inventory: a new template route is added to AI.md in this form, and nothing is copied into a project |
+| **Template route inventory** | The template leg of the drift test is read from the project's own `AI.md` at test time, deterministically: a template route is a row of a Markdown table whose header row has a path column (`Endpoint`, `Path`, `Route` or `API Route`) and a method column (`Method` or `Methods`), in any order and with any other columns (rows are read by those headers, never by column position): the path cell is exactly one backticked path starting with `/` (or with the leading `{base}` token of the Scoped Agents API table, which is expanded first) and the method cell lists one or more HTTP methods (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`) separated by `/` or `,` and nothing else (each method of the path is its own route; a restriction such as "GET for queries only" belongs in the description cell, never in the method cell), and the method is always explicit (a row without one is not a route). A table with a path column but no method column, such as the Unversioned API Exceptions table or a monitoring-endpoint summary, is descriptive and declares no route, even when a cell names several paths; every route such a table mentions has its own one-path, methoded row in a route table (the aliases, `/mcp`, every metrics path and the preferences and sync routes with their API mirrors do), and that row is what the drift test reads. The same holds for prose, response-shape tables, web-to-API pairing tables and page lists: they are descriptive, and the page-registry leg reads the methoded `GET` rows of PAGE-class routes, never a page list. A methodless row (an access table, an overview) never implies `GET` or any other method, and it may name a non-page endpoint: the methods are those of the route's methoded row. A row whose method cell is `ALL` and whose path ends in `/*` declares a PREFIX, not routes (the admin panel and admin API rows): the drift test does not expand it, the concrete routes under the prefix are the rows of the tables that define them (each with explicit methods), and the test requires at least one registered route under the prefix and every registered route under it to be such a row; `ALL` is valid only on a prefix row. Route classes: a row whose path starts with `/api/`, or is a root alias of an API route (`/mcp`), is an API route and is compared with all three legs (an INTERNAL path, below, is compared with the router and the inventory only, never with the OpenAPI leg); every other row (`/`, `/server/healthz` and its root alias `/healthz` (the alias of the frontend handler, never of the API one), the Swagger and GraphiQL pages, the admin pages, the preferences forms) is a PAGE-class route, compared with the router's registered routes and, when it renders a page, with the page registry (an action route that only changes state, such as `GET /server/preferences/sync/import`, is a route but not a page and is never in the page registry), and expected in NONE of the OpenAPI document. INTERNAL is a class of path, not a marker on each row: every path of the INTERNAL services (metrics with its `/metrics`, `/api/metrics` and versioned aliases, the `/debug/*` routes, the Tor control routes; the INTERNAL rows of the PART 1 endpoint-pattern table) counts as a template route when it has a row, and the drift test expects it in the route table and in NONE of the OpenAPI document, llms.txt, GraphQL and MCP; an alias is its own row (a path cell never holds two paths); optional-segment brackets such as `/metrics[/{service}]` expand to two routes, the path without and the path with the bracketed segment. A row in a fenced code block or in a table introduced as an illustrative example (for example the generic REST row `/api/{api_version}/{resource}`) is not a template route. `{api_version}` is the API version in use, `{admin_path}` the configured admin path, a representation suffix (`.txt`) of an inventoried route is not a separate route (`/api/{api_version}/server/healthz.txt` is the `.txt` form of the inventoried `GET /api/{api_version}/server/healthz`), a leading `{base}` (the Scoped Agents API table only) is replaced by the Base Route of each enabled scope (admin always, user with the optional Multi-User feature, org with the optional Organizations feature), any other `{name}` segment matches a path parameter. A row under a section marked OPTIONAL counts only when the project enables that feature (its `x-mounted-when` condition); root aliases such as `/healthz` and `/metrics` are PAGE-class and are not in the OpenAPI document: their mount condition is the `x-mounted-when` of the versioned API route they alias; a row whose description names its own condition (an alias that exists `when server.healthz.root.enabled is true`) is optional in the same way and carries that condition as its `x-mounted-when`. A row whose condition is IDEA.md (`only when IDEA.md defines organization billing`) is decided by the project's IDEA.md `### API routes` inventory: the route counts and must be mounted when that inventory lists it, and must not be mounted when it does not. A table without a method column (the frontend page lists, static files, the well-known support matrix) is not a route inventory either: those are `GET`/`HEAD` pages covered by the page registry and conformance tests, not by the drift parser, and any route that accepts a `POST` form is listed in an inventory table with an explicit `POST` row. A table that writes the method inside the route cell (`GET /path`) instead of a method column illustrates the page/API pairing and is not an inventory: its routes are inventoried by the section tables that define them. A route table in any other form is not a route inventory: a new template route is added to AI.md in this form, and nothing is copied into a project |
 | **Match site theme** | Both UIs styled to match site theme (light/dark/auto) |
 | **Standardized locations** | ALWAYS `src/swagger/` and `src/graphql/` (NEVER in root `.`) |
 
@@ -24713,7 +24713,9 @@ This rule governs the entire spec — it is not restricted to buttons, not restr
 | **Every submit button** | Applies to every `<button type="submit">` and `<input type="submit">` on every page, by the kind of form it submits. A state-changing `method="post"` form: every rule below, including `submit_id`. A `method="get"` form (search, filter, export): clickable once and the busy state, but no `submit_id`, because repeating a GET changes nothing. A `method="dialog"` form (a modal's Close and Cancel): exempt, it only closes the dialog. A submit button outside its form (a modal's Confirm) is linked with `form="{form-id}"` and follows the rules of the form it names |
 | **Single submit only** | Clickable once: from the first submit until the response, a second click, tap or Enter does nothing. With JavaScript, `app.js` blocks any repeat `submit` of that form and marks the button `aria-busy="true"` and `aria-disabled="true"`; it never sets `disabled` during submission, because a disabled button drops its own `name`/`value` from the submitted data |
 | **Show action state** | The button shows it is working: the `.btn[aria-busy="true"]` spinner plus the loading text from `data-loading-text` (Saving..., Searching..., Loading...); never a silent wait |
-| **Works without JavaScript** | Every state-changing action is a real `<form method="post" action="…">` (its submit button inside it or linked with `form="…"`) that works with JavaScript off: the server processes it and answers with a redirect and a server-rendered result or flash message (Post/Redirect/Get), and the browser's own loading indicator is the progress state. The server enforces "once": every state-changing form carries a hidden single-use `submit_id` (random, issued when the form renders); the server records each processed `submit_id` with its result for 10 minutes, and a repeat answers with the same redirect without running the action again |
+| **Works without JavaScript** | Every state-changing action is a real `<form method="post" action="…">` (its submit button inside it or linked with `form="…"`) that works with JavaScript off: the server processes it and answers with a redirect and a server-rendered result or flash message (Post/Redirect/Get; "Step forms" below are the one exception), and the browser's own loading indicator is the progress state. The server enforces "once": every state-changing form carries a hidden single-use `submit_id`, and a repeat never runs the action again ("`submit_id` record" below) |
+| **Step forms** | A POST that only renders the next step and commits nothing (a contact form's review and edit steps) is not state-changing: it answers `200` with the rendered step and carries no `submit_id`, because repeating it is harmless. A POST that commits state and then renders the next step with `200` instead of redirecting (2FA and passkey enrolment, the setup-token step of the setup wizard) carries a `submit_id`; a duplicate re-renders that next step from the state the first submission saved (the pending enrolment, the setup session) and never creates a second one |
+| **`submit_id` record** | Issued when the form renders, signed (HMAC under `csrf_token_secret`) with its issue time, and valid for 24 hours. When processing starts the server stores `(session, submit_id)` in the database as `in_flight`, and when it ends it stores the outcome (the redirect target, or the saved step state), so the record survives a restart; the `token_cleanup` task purges records older than 24 hours. A duplicate while the first is `in_flight` waits for its outcome up to the request timeout, then answers `409` with "Still processing. Reload in a moment."; a duplicate after the outcome gets the same answer without running the action; an expired or invalid `submit_id` runs nothing and re-renders the form with a fresh one and the notice "This form expired. Please submit it again." |
 | **Re-enable on complete** | After an error response the button returns to its normal state so the user can retry; a page restored from the back/forward cache (`pageshow` with `persisted`) starts ready again |
 | **Preserve width** | Button width does not change when the text changes |
 
@@ -32215,7 +32217,7 @@ Every project MUST include these scheduled tasks:
 | `keyserver_retry` | Every 15 minutes | Submit due keyserver attempts from `keyservers.state`; quietly skip when no public key exists or no publish attempt is pending (PART 11) | No |
 | `cve_update` | Daily at 05:00 | Download/update CVE (NVD) and Trivy vulnerability databases; NVD failures are non-fatal and preserve the last valid data | Yes |
 | `update_check` | Daily at 06:00 | Check release channel for a newer version — notify-only unless `update.auto_install: true` (default false); honors `update.defer_days` | Yes |
-| `token_cleanup` | Every 15 minutes | Delete used or expired simple-captcha challenges and apply the owner idle purge (`server.tokens.idle_purge_days`, PART 8). Expired linked tokens are NOT deleted: they stay listed as expired until the owner revokes them or changes their expiry | No |
+| `token_cleanup` | Every 15 minutes | Delete `submit_id` records older than 24 hours ("Submit Button Behavior"). Delete used or expired simple-captcha challenges and apply the owner idle purge (`server.tokens.idle_purge_days`, PART 8). Expired linked tokens are NOT deleted: they stay listed as expired until the owner revokes them or changes their expiry | No |
 | `public_ip_refresh` | On startup and every 12 hours (`@every 12h`) | Refresh interface-derived public IPv4/IPv6 addresses used for URL display when no higher-priority host source resolves | Yes |
 | `ip_block_cleanup` | Every minute | Lift IP blocks whose duration has expired ("IP Block Management") | No |
 | `log_rotation` | Daily at 00:00 UTC | Rotate and compress old logs; this task's cron is always evaluated in UTC, independent of `server.scheduler.timezone` (PART 11 → "Rotation Schedule") | No |
@@ -32236,7 +32238,7 @@ Every project MUST include these scheduled tasks:
 |------|----------|
 | **Mode-bound tasks** | Any task for a feature that is off (`tor_health` without Tor, `i2p_health` without I2P) is NOT registered: it never runs and never logs. GeoIP support and lookup are always active. The `geoip_update` task may be disabled to stop scheduled database refreshes only; the existing database remains in use and health reports staleness normally. |
 | **Run logging** | A successful run is logged at DEBUG; a failed run at WARN (ERROR when its retries are exhausted). A task that runs more often than every 5 minutes (`notification_queue`, project pollers) never logs success above DEBUG. Startup logs ONE INFO line listing the registered tasks |
-| **Timezone** | `server.scheduler.timezone` is an IANA name for cron tasks, except `log_rotation`, whose schedule is always evaluated in UTC to match PART 11's log-rotation trigger and archive-date rules. The binary embeds the zone database (Go: `import _ "time/tzdata"` or the `timetzdata` build tag; Rust: `chrono-tz`), so a scratch or minimal image works without tzdata files. An unknown configured name logs ONE warning that names the key and the default, and the default is used; if the default itself cannot load, the scheduler uses `UTC` and the warning says so. A message such as `invalid scheduler.timezone "X", using default "X"` is a bug |
+| **Timezone** | `server.scheduler.timezone` is an IANA name for cron tasks, except `log_rotation`, whose schedule is always evaluated in UTC to match PART 11's log-rotation trigger and archive-date rules. The binary embeds the zone database (Go: `import _ "time/tzdata"` or the `timetzdata` build tag; Rust: `jiff` with its `tzdb-bundle-always` feature), so a scratch or minimal image works without tzdata files. An unknown configured name logs ONE warning that names the key and the default, and the default is used; if the default itself cannot load, the scheduler uses `UTC` and the warning says so. A message such as `invalid scheduler.timezone "X", using default "X"` is a bug |
 | **DST** | Cron expressions are evaluated in that timezone. A local time that does not exist (the spring-forward gap) runs once at the first valid instant after the gap; a local time that occurs twice (the autumn overlap) runs once, at its first occurrence. `@every` and UTC schedules are unaffected |
 
 ### Task Configuration
@@ -35079,8 +35081,9 @@ fn build_epoch() -> i64 {
 
 // Parses a GitHub RFC 3339 published_at timestamp; 0 when invalid
 fn release_published_epoch(published_at: &str) -> i64 {
-    chrono::DateTime::parse_from_rfc3339(published_at)
-        .map(|t| t.timestamp())
+    published_at
+        .parse::<jiff::Timestamp>()
+        .map(|t| t.as_second())
         .unwrap_or(0)
 }
 
@@ -36841,9 +36844,9 @@ pub const OFFICIAL_SITE: &str = option_env!("APP_OFFICIAL_SITE").unwrap_or("");
 // Build date derived from BUILD_EPOCH (RFC 3339 UTC); "N/A" when unset
 pub fn build_date() -> String {
     match BUILD_EPOCH.parse::<i64>() {
-        Ok(n) if n > 0 => chrono::DateTime::from_timestamp(n, 0)
-            .map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string())
-            .unwrap_or_else(|| "N/A".into()),
+        Ok(n) if n > 0 => jiff::Timestamp::from_second(n)
+            .map(|t| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
+            .unwrap_or_else(|_| "N/A".into()),
         _ => "N/A".into(),
     }
 }
@@ -37632,7 +37635,7 @@ exec $APP_BIN --address "${LISTEN:-[::]}" $FLAGS "$@"
 | `build:` | **NEVER include** — all three compose files pull registry images |
 | `image:` tag | `:latest` in `docker-compose.yml` (production) · `:devel` in `docker-compose.dev.yml` and `docker-compose.test.yml` |
 | `version:` | **NEVER include** |
-| `name:` | `{project_name}` (production, dev, and test) |
+| `name:` | `{project_name}` (production and dev); `${TEST_RUN_NAME:?set by the test script}` in test (per run, `{project_name}-XXXXXXXX`) |
 | `container_name:` | **Always set**, one fixed name per service, the same in production and dev: `{project_name}-app`, `{project_name}-db`, `{project_name}-cache` (only the services that file includes). Dev never runs on a production host, so a clash fails `docker compose up` instead of replacing production; its compose `name:` and network stay identical to production (no `-dev` suffix); the fixed container names are what make a clash fail. Test is the exception, because concurrent test runs must not collide: the test script exports `TEST_RUN_NAME={project_name}-XXXXXXXX` (8 random characters, the disposable-resource convention), and `docker-compose.test.yml` uses it for the compose `name:`, the network name and each container name (`${TEST_RUN_NAME}-app`, `${TEST_RUN_NAME}-cache`); `docker compose down -v --remove-orphans` from the run directory removes exactly that run's containers, network and volumes |
 | Main service name | `{project_name}` (matches project name in every variant) |
 | `pull_policy:` | `always` on every service |
@@ -37722,7 +37725,7 @@ networks:
 
 | Field | Value | Description |
 |-------|-------|-------------|
-| `name:` | `{project_name}` | Top-level compose project name, the same in production, dev, and test |
+| `name:` | `{project_name}` | Top-level compose project name, the same in production and dev; test uses the per-run `${TEST_RUN_NAME}` |
 | `container_name:` | `{project_name}-app`, `{project_name}-db`, `{project_name}-cache` in production and dev; `${TEST_RUN_NAME}-app`, `${TEST_RUN_NAME}-cache` in test | e.g., `jokes-app`, `jokes-db`, `jokes-cache`; dev reuses production's names on purpose, so running it on a production host fails loudly; each test run gets its own `jokes-XXXXXXXX` names so concurrent runs never collide |
 | Main service | `{project_name}` | Service name matches project name |
 | Database service | `{project_name}-db` | Database service name |
@@ -37730,7 +37733,7 @@ networks:
 | `restart:` | `always` (prod/dev) · `"no"` (test) | Restart policy |
 | `pull_policy:` | `always` | Always pull latest image |
 | `logging:` | `*default-logging` | Use the logging anchor |
-| `networks:` | `{project_name}` | Isolated network per project, the same name in production, dev, and test |
+| `networks:` | `{project_name}` | Isolated network per project, the same name in production and dev; test names it `${TEST_RUN_NAME}` per run |
 
 ### Logging Anchor
 
@@ -37932,12 +37935,13 @@ mkdir -p "$TEMP_DIR/volumes/config" "$TEMP_DIR/volumes/data"
 
 # Copy docker-compose.test.yml
 cp "$PROJECT_ROOT/docker/docker-compose.test.yml" "$TEMP_DIR/docker-compose.yml"
+export TEST_RUN_NAME="{project_name}-$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
 # Run from temp dir - ./volumes/ resolves to $TEMP_DIR/volumes/
 cd "$TEMP_DIR" && docker compose up --abort-on-container-exit
 
 # Stop and cleanup
-cd "$TEMP_DIR" && docker compose down
+cd "$TEMP_DIR" && docker compose down -v --remove-orphans
 rm -rf "$TEMP_DIR"
 ```
 
@@ -46270,11 +46274,11 @@ no separate Makefile target is needed.
 
 ### Date/Time/Number Formatting
 
-**Use Rust's `icu` or `chrono` crates for locale-aware formatting.**
+**Use Rust's `icu` crate for locale-aware formatting, with `jiff` for the date-time values (never `chrono`: unmaintained, RUSTSEC-2026-0543).**
 
 **Date and time layouts.** Each language's locale file provides `format.date`, `format.time` and `format.datetime` layouts (en `%m/%d/%Y`, `%-I:%M %p` and `%B %d, %Y at %H:%M:%S %Z`; de `%d.%m.%Y`, `%H:%M` and `%d.%m.%Y %H:%M:%S %Z`); every shipped language (every entry of the locale registry and its embedded locale file) sets all three, and the table below shows examples only.
 
-**Time zone for formatting.** `zone` is a zone argument (a `chrono_tz::Tz`, or the equivalent IANA zone type of the chosen crate) that the caller resolves once per request, in this order: (1) a Tor request, `UTC` ("Tor Timestamp Normalization"); (2) the server timezone (`TZ`, default `America/New_York`): this project has no account or preference that carries a timezone. The zone is never read from global state and never from the request's `Accept-Language`. This order is the server's; the client binaries (CLI, TUI and the agent's own output) run on the user's machine and format in that machine's zone (`TZ` when set, else the operating-system zone). API bodies, logs and audit entries are not affected: they stay RFC 3339 UTC.
+**Time zone for formatting.** `zone` is a zone argument (a `jiff::tz::TimeZone`) that the caller resolves once per request, in this order: (1) a Tor request, `UTC` ("Tor Timestamp Normalization"); (2) the server timezone (`TZ`, default `America/New_York`): this project has no account or preference that carries a timezone. The zone is never read from global state and never from the request's `Accept-Language`. This order is the server's; the client binaries (CLI, TUI and the agent's own output) run on the user's machine and format in that machine's zone (`TZ` when set, else the operating-system zone). API bodies, logs and audit entries are not affected: they stay RFC 3339 UTC.
 
 | Format Type | Example (en-US) | Example (de-DE) | Example (ar-SA) | Example (it-IT) |
 |-------------|-----------------|-----------------|-----------------|-----------------|
