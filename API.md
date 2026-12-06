@@ -444,7 +444,7 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 |------|-------------|
 | **Pure Rust** | ALWAYS. No unsafe FFI to C libraries for core functionality. |
 | **Single static binary** | All assets embedded with Rust `include_bytes!` / `rust-embed` |
-| **7 platforms required** | linux, darwin, windows × amd64, arm64; freebsd × amd64 (freebsd/arm64 is Go-only — Rust Tier 3; darwin is pure-Rust/bundled-C only — no Apple SDK in the build image, so macOS-framework-linking crates cannot build) |
+| **6 platforms required** | linux and darwin × amd64/arm64; windows × amd64 (windows/arm64 is paused until the `casjaysdev/rust` image links `aarch64-pc-windows-gnullvm`: `dockersrc/rust/TODO.AI.md`); freebsd × amd64 (freebsd/arm64 is Go-only — Rust Tier 3; darwin is pure-Rust/bundled-C only — no Apple SDK in the build image, so macOS-framework-linking crates cannot build) |
 | **Binary naming** | `{project_name}-{os}-{arch}` (windows adds `.exe`) |
 | **NEVER use -musl suffix** | Alpine builds are NOT musl-specific |
 | **Build source** | ALWAYS `src/` directory via `cargo --config .cargo/release-paths.toml build --release` |
@@ -478,8 +478,8 @@ Use the same `--config` argument with `zigbuild` for cross-target release builds
 
 | Command | Purpose | Output Location | When to Use |
 |---------|---------|-----------------|-------------|
-| `make build` | **Debug binaries** | `$PROJECT_TMP_DIR/rust/bin/` (all 7 platforms) | Active coding, debugging, verification |
-| `make release` | **Production binaries** | `$PROJECT_TMP_DIR/rust/release/` (all 7 platforms) | Check the production artifacts locally |
+| `make build` | **Debug binaries** | `$PROJECT_TMP_DIR/rust/bin/` (all 6 platforms) | Active coding, debugging, verification |
+| `make release` | **Production binaries** | `$PROJECT_TMP_DIR/rust/release/` (all 6 platforms) | Check the production artifacts locally |
 | `make test` | **Phase 1 — Toolchain Gate** | Coverage report | Before commits; after code changes |
 
 | NEVER (locally) | ALWAYS (Makefile targets) |
@@ -1004,7 +1004,7 @@ The `release` job already has `contents: write` to push assets — this covers t
 --status                     # Show status and health (exit 0=healthy, 1=degraded or unhealthy)
 --service {start,restart,stop,reload,--install,--uninstall,--disable,--help}
 --daemon                     # Daemonize (detach from terminal)
---maintenance {backup,restore,update,mode,setup,pgp,security,secret,token,data,compliance,scheduler,email,tor,--help} [optional-file-or-setting-or-action]
+--maintenance {backup,restore,update,mode,setup,pgp,security,secret,token,scheduler,--help} [optional-file-or-setting-or-action]
 --update [check|yes|branch {stable|beta|devel}]
 ```
 
@@ -1236,7 +1236,7 @@ Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable
 | Put Dockerfile in project root | Put in `docker/Dockerfile` |
 | Use .env files | Hardcode sane defaults in docker-compose |
 | Run docker-compose in project dir | Use temp directory workflow |
-| Skip platforms in releases | Build all 7 platforms |
+| Skip platforms in releases | Build all 6 platforms |
 | Use Makefile in CI/CD | Explicit commands with env vars |
 | Modify ENTRYPOINT/CMD | Customize via entrypoint.sh |
 | Use unsafe C FFI for core functionality | Pure Rust only |
@@ -1707,7 +1707,7 @@ Purpose:
 7. Create premium tiers → All features free, no paywalls
 8. Use Makefile in CI/CD → Explicit commands only
 9. Guess or assume values that a command can produce → Run the command (`date`, `basename "$PWD"`, `git config user.email`, `git rev-parse --short=7 HEAD`, `uname -m`, etc.) — when no command applies, read spec or ask user
-10. Skip platforms → Build all 7 (linux/darwin/windows × amd64/arm64; freebsd amd64)
+10. Skip platforms → Build all 6 (linux/darwin × amd64/arm64; windows and freebsd amd64)
 11. Client-side rendering (React/Vue) → Server-side Askama templates
 12. Add JavaScript for anything HTML5+CSS already does (forms, validation, show/hide, dialogs, tabs) → JS is a LAST RESORT; every `<script>` must name a capability impossible without it; default answer to "add JS?" is NO (PART 16)
 13. Let long strings break mobile → Use word-break CSS
@@ -1876,7 +1876,6 @@ Both files use the same structure. Settings are merged: `settings.local.json` ov
       "Edit(~/Projects/**/.git/COMMIT_MESS)",
       "Edit(**/.git/COMMIT_MESS)",
       "Edit(**/.git/COMMIT_EDITMSG)",
-      "Edit(**/AI.md)",
       "Edit(**/CLAUDE.md)",
       "Edit(**/IDEA.md)",
       "Edit(**/SPEC.md)",
@@ -1900,6 +1899,7 @@ Both files use the same structure. Settings are merged: `settings.local.json` ov
       "WebSearch"
     ],
     "deny": [
+      "Edit(**/AI.md)",
       "Bash(git commit *)",
       "Bash(git push *)",
       "Bash(rm -rf *)",
@@ -5194,6 +5194,8 @@ For code that runs in the application, NEVER use bare `/path` where an ABSOLUTE 
 - Webhooks need full URLs
 - API responses with links (HATEOAS)
 
+**When no origin resolves** (`BuildAbsoluteURL`/`build_absolute_url` answers false): an email link is not built, the message is NOT sent and one WARN names the missing origin; an OAuth callback makes that provider's sign-in unavailable with an admin notice (the server still starts); Swagger/OpenAPI omits `servers` (relative URLs); a page link falls back to the bare path. Nothing ever emits an absolute URL with an empty host.
+
 **Rust examples:**
 
 ```rust
@@ -6599,7 +6601,7 @@ cd /path/to/project && docker build -f docker/Dockerfile .
 | OS | Required |
 |----|----------|
 | Linux | YES |
-| FreeBSD | YES (amd64 is the required build target; arm64 is excluded: `aarch64-unknown-freebsd` is a Rust Tier 3 target, so the matrix is 7 platforms) |
+| FreeBSD | YES (amd64 is the required build target; arm64 is excluded: `aarch64-unknown-freebsd` is a Rust Tier 3 target, so the matrix is 6 platforms) |
 | OpenBSD, NetBSD | No required build: the BSD paths and `doas` rules apply to a build someone makes for them, and no architecture is required |
 | macOS (Intel and Apple Silicon) | YES |
 | Windows | YES |
@@ -6740,8 +6742,10 @@ async fn open_db(path: &str) -> anyhow::Result<SqlitePool> {
 **Cargo.toml:**
 ```toml
 [dependencies]
-sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "migrate"] }
+sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite", "migrate"] }
 ```
+
+**SQLx features and the SQLite binding.** SQLx 0.9 has no `runtime-tokio-rustls` feature: the runtime is `runtime-tokio`. SQLx 0.9 accepts any `libsqlite3-sys` from 0.30.1 up to (not including) 0.41, so a stale `Cargo.lock` can keep a vulnerable one: the lockfile MUST resolve `libsqlite3-sys` 0.39.0 or newer (the fix for RUSTSEC-2026-0459, SQLite 3.54), and `cargo deny check advisories` fails the build otherwise. Pin it with `cargo update -p libsqlite3-sys`; never ignore the advisory and never stay on SQLx 0.8, which resolves 0.30.1.
 
 ### libSQL Driver
 
@@ -6856,7 +6860,7 @@ config = "0.14"
 redis = { version = "0.25", features = ["tokio-comp"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "migrate"] }
+sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite", "migrate"] }
 tokio = { version = "1", features = ["full"] }
 tower = "0.4"
 tower-http = { version = "0.5", features = ["trace", "cors", "compression-gzip"] }
@@ -7994,10 +7998,13 @@ pub fn parse_bool(s: &str, default_val: bool) -> Result<bool, anyhow::Error> {
     Err(anyhow::anyhow!("invalid boolean value: {:?}", s))
 }
 
-// must_parse_bool parses a string into a boolean, panics on invalid value.
-// Use only during initialization where invalid config should halt startup.
-pub fn must_parse_bool(s: &str, default_val: bool) -> bool {
-    parse_bool(s, default_val).expect("invalid boolean value in config")
+// parse_bool_or_default parses a string into a boolean. An invalid value logs ONE warning
+// naming the setting and yields the default: configuration never stops startup ("Startup Never Fails").
+pub fn parse_bool_or_default(name: &str, s: &str, default_val: bool) -> bool {
+    parse_bool(s, default_val).unwrap_or_else(|e| {
+        tracing::warn!("invalid {} value ({}); using the default {}", name, e, default_val);
+        default_val
+    })
 }
 
 // is_truthy returns true if the string is a truthy value.
@@ -8017,11 +8024,10 @@ pub fn is_falsy(s: &str) -> bool {
 
 ```rust
 // Environment variables
-let debug = config::must_parse_bool(&std::env::var("DEBUG").unwrap_or_default(), false);
+let debug = config::parse_bool_or_default("DEBUG", &std::env::var("DEBUG").unwrap_or_default(), false);
 
 // Config file values (after YAML/TOML unmarshal to string)
-let ssl_enabled = config::parse_bool(&cfg.ssl.enabled, false)
-    .map_err(|e| anyhow::anyhow!("invalid ssl.enabled value: {}", e))?;
+let ssl_enabled = config::parse_bool_or_default("ssl.enabled", &cfg.ssl.enabled, false);
 
 // CLI flags (custom parsing)
 if config::is_truthy(&flag_value) {
@@ -9233,6 +9239,8 @@ Before proceeding, confirm you understand:
 | **Debug** | `debug` | `false` | Debug-mode diagnostics with `/debug/*` explicitly off (`MODE=debug DEBUG=false`) |
 | **Debug + Endpoints** | `debug` | `true` | Full diagnostics (the default when `MODE=debug` and `DEBUG` unset) |
 
+**How the table maps to code.** The Mode column is the INPUT word (`--mode`, `MODE`, `server.mode`); the code has one `AppMode` enum with exactly three values, `Production`, `Development` and `Debug`, and the Debug column is the separate debug flag. `debug` as the input selects `AppMode::Debug` and defaults the flag on; an explicit `--debug` flag or non-empty `DEBUG` (true OR false) always wins over that default, in either order of reading, which is how `MODE=debug DEBUG=false` gives the Debug row. Debug mode behaves as development mode (`is_app_mode_dev()`/`IsAppModeDev()` is true for both) with the verbosity of "Debug Mode", and the banner and API report only `production` or `development`, plus ` [debugging]` when the flag is on: the input word `debug` is never reported as a third mode name.
+
 ## Production Mode (Default)
 
 | Setting | Behavior |
@@ -9658,20 +9666,26 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 // 0 = Production
 static CURRENT_MODE: AtomicU8 = AtomicU8::new(0);
 static DEBUG_ENABLED: AtomicBool = AtomicBool::new(false);
+// True once --debug or DEBUG set the flag explicitly; MODE=debug then no longer changes it
+static DEBUG_EXPLICIT: AtomicBool = AtomicBool::new(false);
 
 const PRODUCTION: u8 = 0;
 const DEVELOPMENT: u8 = 1;
+const DEBUG: u8 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AppMode {
     Production,
     Development,
+    // MODE=debug: development behavior plus maximum verbosity; the debug flag is separate
+    Debug,
 }
 
 impl std::fmt::Display for AppMode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             AppMode::Development => write!(f, "development"),
+            AppMode::Debug => write!(f, "debug"),
             AppMode::Production => write!(f, "production"),
         }
     }
@@ -9681,21 +9695,29 @@ impl std::fmt::Display for AppMode {
 pub fn set_app_mode(m: &str) {
     match m.to_lowercase().as_str() {
         "dev" | "devel" | "development" => CURRENT_MODE.store(DEVELOPMENT, Ordering::SeqCst),
-        // Alias: development mode + debug on
-        // (an explicit --debug flag or DEBUG env var still wins)
+        // Debug mode: defaults the debug flag on; an explicit --debug flag or DEBUG env var still wins
         "debug" => {
-            CURRENT_MODE.store(DEVELOPMENT, Ordering::SeqCst);
-            set_debug_enabled(true);
+            CURRENT_MODE.store(DEBUG, Ordering::SeqCst);
+            set_debug_default(true);
         }
         _ => CURRENT_MODE.store(PRODUCTION, Ordering::SeqCst),
     }
     update_profiling_settings();
 }
 
-// set_debug_enabled enables or disables debug mode
+// set_debug_enabled sets the debug flag explicitly (--debug or DEBUG); this always wins over MODE=debug
 pub fn set_debug_enabled(enabled: bool) {
+    DEBUG_EXPLICIT.store(true, Ordering::SeqCst);
     DEBUG_ENABLED.store(enabled, Ordering::SeqCst);
     update_profiling_settings();
+}
+
+// set_debug_default sets the debug flag's default (MODE=debug); ignored once the flag was set explicitly
+fn set_debug_default(enabled: bool) {
+    if !DEBUG_EXPLICIT.load(Ordering::SeqCst) {
+        DEBUG_ENABLED.store(enabled, Ordering::SeqCst);
+        update_profiling_settings();
+    }
 }
 
 // update_profiling_settings enables/disables profiling based on debug flag
@@ -9712,13 +9734,14 @@ fn update_profiling_settings() {
 pub fn get_current_app_mode() -> AppMode {
     match CURRENT_MODE.load(Ordering::SeqCst) {
         DEVELOPMENT => AppMode::Development,
+        DEBUG => AppMode::Debug,
         _ => AppMode::Production,
     }
 }
 
-// is_app_mode_dev returns true if in development mode
+// is_app_mode_dev returns true in development mode and in debug mode ("Everything else: as Development Mode")
 pub fn is_app_mode_dev() -> bool {
-    CURRENT_MODE.load(Ordering::SeqCst) == DEVELOPMENT
+    matches!(CURRENT_MODE.load(Ordering::SeqCst), DEVELOPMENT | DEBUG)
 }
 
 // is_app_mode_prod returns true if in production mode
@@ -9733,7 +9756,12 @@ pub fn is_debug_enabled() -> bool {
 
 // get_app_mode_string returns mode string with debug suffix if enabled
 pub fn get_app_mode_string() -> String {
-    let s = get_current_app_mode().to_string();
+    // the banner and the API report two modes: Debug is shown as development
+    let s = match get_current_app_mode() {
+        AppMode::Production => "production",
+        AppMode::Development | AppMode::Debug => "development",
+    }
+    .to_string();
     if is_debug_enabled() {
         format!("{} [debugging]", s)
     } else {
@@ -9748,8 +9776,11 @@ pub fn from_env() {
             set_app_mode(&m);
         }
     }
-    if crate::config::is_truthy(&std::env::var("DEBUG").unwrap_or_default()) {
-        set_debug_enabled(true);
+    // a non-empty DEBUG is explicit in both directions (DEBUG=false keeps the flag off under MODE=debug)
+    if let Ok(v) = std::env::var("DEBUG") {
+        if !v.is_empty() {
+            set_debug_enabled(crate::config::is_truthy(&v));
+        }
     }
 }
 ```
@@ -10260,7 +10291,7 @@ config = "0.14"
 redis = { version = "0.25", features = ["tokio-comp"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "migrate"] }
+sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite", "migrate"] }
 tokio = { version = "1", features = ["full"] }
 tower = "0.4"
 tower-http = { version = "0.5", features = ["trace", "cors", "compression-gzip"] }
@@ -10792,7 +10823,7 @@ NO_COLOR=1 {project_name} --status | grep -E '✅|❌|⚠️|🚀'
 --color {auto|on|off}
 # Language for output (default: auto, from LANG env)
 --lang {code}
---maintenance {backup,restore,update,mode,setup,pgp,security,secret,token,data,compliance,scheduler,email,tor,--help} [optional-file-or-setting-or-action]
+--maintenance {backup,restore,update,mode,setup,pgp,security,secret,token,scheduler,--help} [optional-file-or-setting-or-action]
 # Check/perform updates
 --update [check|yes|branch {stable|beta|devel}|--help]
 # Shell integration
@@ -11478,10 +11509,10 @@ PHASE 5: Server startup (actual server start)
 | **No extra console lines** | Nothing but the banner (step 20) and log lines is written to the console at startup. "Ready", "Documentation" and "feature enabled" announcements are NOT separate lines: the banner carries the URLs, and a feature is logged once at INFO when it starts |
 | **The banner is one write** | The banner is built as ONE string and written with ONE write while holding the lock the logger uses (the process stdout lock, which the logger's console writer takes for every line), so no log line from any goroutine (Tor, I2P, scheduler, file watcher) can land between two banner lines. Work that finishes after step 20 is logged after the banner |
 | **Banner header** | `{appName} · {version}` always shows the version. The first-run state is the line after the banner, never a replacement for the version |
-| **Banner order** | The banner (step 20) follows the startup log lines and nothing credential- or setup-related comes before it: the first-start `Admin token (shown once)` line follows the banner in the same write, in every layout, and is never printed earlier or in any other wording |
+| **Banner order** | One sequence, in this order: the startup log lines of steps 1–19, then the banner (step 20, one contiguous write), then the step 21 lines (`Listening on {address}:{port}`, `Mode`, `Tor`, `I2P`) and any work that finishes after step 20, then the main loop. Nothing credential- or setup-related comes before the banner: the first-start `Admin token (shown once)` line follows the banner in the same write, in every layout, and is never printed earlier or in any other wording |
 | **Disabled is silent** | An optional feature that is not active logs nothing at INFO or above: I2P with `server.i2p.enabled: false` (step 17b: "skip entirely"), or a feature the project does not have. A missing Tor binary logs only the one INFO line of step 17 |
 | **Failure wording** | `Failed to start {feature}: {reason}` is only for an enabled feature that failed, logged ONCE at WARN (step 17: "log WARN, continue") |
-| **Tests** | A startup test captures the console and asserts: no emoji outside the banner, every log message appears once, the banner lines are contiguous, and a default start (I2P off) has no I2P line. A banner test renders every layout (Plain with stdout not a TTY, Boxed, Lines, Micro) and asserts the lines and their order from "Responsive Startup Banner", the `Server started on` timestamp format, no box and no emoji in Plain, no box line wider than the terminal, and the admin-token line right after the banner and nowhere else |
+| **Tests** | A startup test captures the console and asserts: no emoji outside the banner, every log message appears once, the banner lines are contiguous, the step 21 lines come after the banner and the step 1–19 lines before it, and a default start (I2P off) has no I2P line. A banner test renders every layout (Plain with stdout not a TTY, Boxed, Lines, Micro) and asserts the lines and their order from "Responsive Startup Banner", the `Server started on` timestamp format, no box and no emoji in Plain, no box line wider than the terminal, and the admin-token line right after the banner and nowhere else |
 
 ### Daemonization (--daemon flag)
 
@@ -12288,6 +12319,7 @@ server:
 
 - **Normal operation:** reads check the mirror first; writes go to the remote, then update the mirror
 - **Freshness and scope:** the mirror keeps one `cache_meta` row per mirrored table (`table_name`, `synced_at` in UTC written inside the batch transaction of a successful sync, and `watermark`, the highest `updated_at` already applied); `max_age` is measured from `synced_at`, so an older table is read from the remote while it is reachable. The mirrored set is every table of the standard schema except the rate-limit counters (memory only); `app_secrets` is mirrored ENCRYPTED ("Secrets while degraded" below); a table without an `updated_at` column is re-read in full each sync. A mirror that has never completed a sync is never served. The default path is `{data_dir}/db/cache.db`, the file is `0600` and its directory `0700`
+- **One namespace:** the mirror is ONE SQLite file for the whole remote database, so the server tables and the users tables share one namespace there. Table names are unique across both schemas (the same rule that lets a shared remote database hold them side by side under `srv_` and `usr_` prefixes): a project's own table never reuses a name that the server or the users schema already defines, and a name that both would define (a `replication_*` table in each) gets its schema prefix in BOTH. The mirror uses the remote's table names unchanged and every scoped query resolves its table through the one name function, so a query never addresses a table of the other schema
 - **Degraded (remote unreachable):** the first remote call that fails with a connection error, or a failed `database_check` probe, switches the server to the mirror at once: `status` becomes `degraded` and every read and write is served by the mirror (the request that hit the error is retried there). Each write is applied to the mirror and appended, in the SAME local transaction, to the journal table `mirror_journal` (`seq` increasing, `table_name`, `row_key`, `op` `insert`/`update`/`delete`, `row_data` as JSON, `base_updated_at` = the row's `updated_at` before the write, `base_row` = the full row before the write as JSON (null for an insert), `written_at` UTC). Secret rotation is refused while degraded (PART 11 → "Rotation contract")
 - **Reconnect and full sync:** when the remote answers again: (1) the journal is replayed in `seq` order, each entry in its own remote transaction; an entry applies when the remote row's `updated_at` still equals `base_updated_at`, or, for a table without an `updated_at` column, when the remote row still equals `base_row` column by column (for an insert, in both cases, when the row is absent); otherwise the REMOTE value is kept and the entry is a conflict, recorded as audit event `database.sync_conflict` (table, row key, the local and remote `updated_at`; never a value of a secret or encrypted column) and counted for the recovery alert; an entry is removed from the journal only after its remote commit, so a crash resumes at the first unapplied `seq`; writes made during the replay are journaled and replayed in the same pass; (2) once the journal is empty, a FULL sync re-reads every mirrored table from the remote and replaces it in ONE local transaction per table (never incremental), and while it runs writes answer `503` with the `MAINTENANCE` error (`details.reason`: `database_sync`) and `Retry-After: 5`; (3) only then the server leaves `degraded`, writes go to the remote again, the audit log records `database.recovered` and the `database_recovered` notification is sent. The mirror file is never deleted or rebuilt while its journal is not empty
 - **Secrets while degraded:** the mirror holds `app_secrets` encrypted under `server.security.encryption_key` (the `enc:v1:` form), refreshed at every sync, so logins, sessions, signed cookies and token checks keep working while degraded; the remote copy always wins. Rotation is refused while the remote is unreachable, so every server always agrees on the secret versions
@@ -13440,6 +13472,8 @@ All templates, Swagger/OpenAPI, GraphQL, email links, etc. MUST use these resolv
 
 **The request `Host` header (between priorities 1 and 2).** Priority 1 applies only when the TCP peer is a trusted proxy (PART 12 → "Trusted Proxies"); forwarded headers from any other peer are ignored. When no usable forwarded host exists, the request's own `Host` header is used when it is a valid hostname (RFC 1123, optional port) AND either `DOMAIN` is empty or the host is an entry of the `DOMAIN` list (or matches its inferred wildcard). A `Host` that is not in a non-empty `DOMAIN` list is NEVER copied into a URL, redirect, sitemap, feed, `robots.txt` or email link: the first `DOMAIN` entry is used instead (host-header injection defense). Priorities 2-7 apply when no request exists (the startup banner) or when this rule found nothing.
 
+**Own-origin trust (the `Origin` checks of MCP and WebSocket).** A check that asks whether an `Origin` is this server's OWN never compares it with the request `Host` alone: with `DOMAIN` empty the `Host` header is whatever the client sent, so a DNS-rebinding page whose name resolves to this server sends `Host: evil.example` with `Origin: http://evil.example`, and the two always match. The own-origin set is the origins (scheme, host and port) of: every `DOMAIN` host; the Tor and I2P addresses when exposed; every host learned through a trusted proxy (PART 12 → "Trusted Proxies"); and, only while `DOMAIN` is empty, the node's self-identity: `localhost` and the loopback addresses, its system hostname, and the addresses configured on its own network interfaces. Each is taken with the listening port(s) and the schemes the listener serves. An `Origin` outside the set is not own, whatever the `Host` says, and the CORS `*` fallback never adds to it.
+
 **Public IP Detection (latest stable Rust):**
 - Uses `ip.is_global()` (nightly) or manual RFC 1918 / loopback / link-local check
 - IPv4 excludes the same RFC 1918 / loopback / link-local set documented as "always trusted" in PART 12 → "Trusted Proxies" (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8, 169.254.0.0/16). Single canonical list — see PART 12 for IPv6 ranges and any future additions.
@@ -13595,13 +13629,22 @@ pub fn get_url_vars(headers: &HeaderMap) -> (String, String, Option<u16>)
 
 /// Builds full URL with automatic port stripping.
 /// :80 and :443 are NEVER included in the returned string.
+/// When no host resolves (`fqdn` empty) it returns the bare path (a relative reference),
+/// never "proto://" followed by an empty host.
 pub fn build_url(headers: &HeaderMap, path: &str) -> String {
     let (proto, fqdn, port) = get_url_vars(headers);
+    if fqdn.is_empty() {
+        return path.to_string();
+    }
     match port {
         None => format!("{}://{}{}", proto, fqdn, path),
         Some(p) => format!("{}://{}:{}{}", proto, fqdn, p, path),
     }
 }
+
+/// `build_url` for a consumer that needs an ABSOLUTE URL (an email link, an OAuth callback,
+/// Swagger servers): `None` when no host resolved, and the consumer follows "When no origin resolves" below.
+pub fn build_absolute_url(headers: &HeaderMap, path: &str) -> Option<String>;
 
 /// Builds an absolute URL from configured settings only.
 /// Returns None when no safe origin can be resolved.
@@ -15115,7 +15158,7 @@ For SQLite this retry lives in the `write` helper of "SQLite Concurrency Contrac
 | SQL query (parameterized, parameters redacted) and EXPLAIN output | DB layer | Performance / bug hunting |
 | Cache hit/miss/eviction patterns | Cache layer | Tuning |
 | Internal IP / hostname of upstream services in error messages | Network layer | Diagnosing routing issues |
-| Async task dump, profiling data, runtime variables | `/api/{api_version}/debug/*` (PART 6) | Already debug-gated; reaffirmed |
+| Runtime variables, memory profile, config, routes, cache, database and scheduler dumps (flamegraph and tokio-console are not HTTP endpoints) | `/debug/*` (PART 6) | Already debug-gated; reaffirmed |
 | Config file path reminder (after first install) | Startup banner | Helps the operator find and edit `server.yml` |
 
 **Debug mode response shape:**
@@ -15647,7 +15690,7 @@ report-uri /api/{api_version}/server/reports/csp
 |-----------|---------|--------|
 | `default-src` | `'self'` | Strict baseline; all unset directives fall back here. |
 | `script-src` | `'self'` | All JS lives in `static/js/app.js` — no inline scripts (the `application/ld+json` block is data that is never executed) and no inline handlers — so `'self'` costs nothing and blocks every injected `<script>`, inline or cross-origin. |
-| `style-src` | `'self' 'unsafe-inline'` | Application code NEVER emits inline `style=""` attributes or `<style>` blocks (all CSS lives in static files, PART 16). `'unsafe-inline'` stays in `style-src` only as a tolerance for styles injected by third parties (browser extensions, embedded widgets); it is not permission for application code, and the frontend tests assert that rendered pages contain no inline styles. |
+| `style-src` | `'self' 'unsafe-inline'` | Application code NEVER emits inline `style=""` attributes or `<style>` blocks (all CSS lives in static files, PART 16); the one runtime exception is a CSSOM custom-property write, `--btn-hold-width` ("Submit Button Behavior"), which adds no `style` attribute to server-rendered markup. `'unsafe-inline'` stays in `style-src` only as a tolerance for styles injected by third parties (browser extensions, embedded widgets); it is not permission for application code, and the frontend tests assert that rendered pages contain no inline styles. |
 | `img-src` | `'self' data: blob: https:` | `data:` for inline icons/SVG, `blob:` for client-side generated previews, `https:` so user avatars / CDN images / OG embeds work without per-host config. (HTTP images explicitly excluded — TLS only.) |
 | `font-src` | `'self' data: https:` | Web fonts (Google Fonts, FontAwesome CDN, custom CDNs) work without per-host config. HTTPS only, plus `data:` because the vendored GraphiQL/Monaco stylesheet embeds its editor and icon fonts as `data:` URLs. |
 | `connect-src` | `'self' {learned_origins}` | XHR/fetch/EventSource/WebSocket. `{learned_origins}` = DOMAIN env entries + reverse-proxy-detected hosts (same source as CORS — see PART 16 → "CORS Allow-list Resolution Order"). |
@@ -16101,10 +16144,11 @@ web:
 | Methods | `POST` only. `GET` and `DELETE` → `405 Method Not Allowed` (the server keeps no sessions and opens no standalone stream) |
 | Responses | A single `application/json` object per request; an SSE stream only when a tool needs to stream progress AND the client's `Accept` lists `text/event-stream` (a client that does not accept it gets the one JSON object, the tool's final result without progress). Server-initiated requests are never sent |
 | Sessions | None. An `Mcp-Session-Id` header, if sent by an older client, is ignored — never minted, never echoed |
-| `Origin` | If an `Origin` header is present it MUST be the request's own origin, a configured public origin (PART 8 → "Resolution Order"), or an explicit entry of the resolved CORS allow-list (PART 16 → "CORS Allow-list Resolution Order"); the `*` default of that list does NOT authorize MCP origins; anything else → `403` (DNS-rebinding protection required by the spec). Requests without an `Origin` header (non-browser clients) are unaffected |
+| `Origin` | If an `Origin` header is present it MUST be an own origin (PART 8 → "Own-origin trust"; never just the request `Host` echoed back), a configured public origin (PART 8 → "Resolution Order"), or an explicit entry of the resolved CORS allow-list (PART 16 → "CORS Allow-list Resolution Order"); the `*` default of that list does NOT authorize MCP origins; anything else → `403` (DNS-rebinding protection required by the spec). Requests without an `Origin` header (non-browser clients) are unaffected |
 | Header checks | Every non-`initialize` `POST` carries `MCP-Protocol-Version` (equal to `_meta` `io.modelcontextprotocol/protocolVersion` in the body) and `Mcp-Method` (equal to the body `method`); `tools/call`, `resources/read` and `prompts/get` also carry `Mcp-Name` (equal to `params.name` or `params.uri`; a value that is not plain ASCII arrives as `=?base64?…?=` and is decoded before it is compared). A legacy `initialize` request is exempt from these modern headers and is rejected during protocol-version validation before header checks. For every other POST, a missing, malformed or mismatched required header → `400` with JSON-RPC error code `-32020` (`HeaderMismatch`) |
 | Unknown method | A method the server does not implement → `404` with JSON-RPC error code `-32601` (`Method not found`) |
-| Validation order | 1. `Origin` (`403`). 2. Bearer token (`401`). 3. Protocol version: any legacy `initialize` handshake (which carries no `_meta` or modern routing headers), or an `MCP-Protocol-Version` naming another revision, → `400` with `UnsupportedProtocolVersionError` listing `2026-07-28`; for `initialize`, return this error before modern header validation. 4. Header presence and match for non-`initialize` requests (`400`, `-32020` `HeaderMismatch`). 5. Unknown method (`404`, `-32601`). A legacy `initialize` therefore always gets the version error, never `HeaderMismatch` |
+| Notifications | The `2026-07-28` Streamable HTTP revision defines no client-to-server notification, so this endpoint accepts none: a POST whose JSON-RPC body is a notification (no `id`, including a stale `notifications/cancelled`, which a client replaces by closing the response stream) is a message the server cannot accept and answers `400` with a JSON-RPC error object `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}`. It is never `202`, never `404` and never `-32020`: routing headers are not required of a notification and are not checked for one |
+| Validation order | 1. `Origin` (`403`). 2. Bearer token (`401`). 3. Protocol version: any legacy `initialize` handshake (which carries no `_meta` or modern routing headers), or an `MCP-Protocol-Version` naming another revision, → `400` with `UnsupportedProtocolVersionError` listing `2026-07-28`; for `initialize`, return this error before modern header validation. 4. A notification (a body without `id`) → `400`, `-32600`, with no header or method check. 5. Header presence and match for non-`initialize` requests (`400`, `-32020` `HeaderMismatch`). 6. Unknown method (`404`, `-32601`). A legacy `initialize` therefore always gets the version error, never `HeaderMismatch` |
 
 #### Authentication — reuse, never new
 
@@ -17538,7 +17582,7 @@ server:
 | `write_timeout` | Write timeout | 30s |
 | `idle_timeout` | Idle connection timeout | 120s |
 
-The keys are `server.limits.*` in the merged configuration (`server.yml` or a `server.d/` drop-in). `max_active_requests` is an optional integer from 1 through 65,536; when omitted, use `max(32, min(4096, logical CPUs × 64))`. An omitted override is normal and uses the CPU-scaled default without a warning. A present but malformed, zero, negative, or out-of-range override is invalid, uses that default, and emits one warning. Count executing handlers, not open idle connections. At the limit, reject new work with `503 Service Unavailable` and `Retry-After: 1`; do not create an unbounded waiting queue. The override is project configuration and is independent of limits in other projects. Each timeout is a duration with a unit (`30s`, `2m`) greater than zero and `max_body_size` is a size with a unit; invalid values use their documented default with one warning. All four settings apply by a graceful reload of the HTTP server (no restart, no downtime).
+The keys are `server.limits.*` in the merged configuration (`server.yml` or a `server.d/` drop-in). `max_active_requests` is an optional integer from 1 through 65,536; when omitted, use `max(32, min(4096, logical CPUs × 64))`. An omitted override is normal and uses the CPU-scaled default without a warning. A present but malformed, zero, negative, or out-of-range override is invalid, uses that default, and emits one warning. Count executing handlers, not open idle connections. At the limit, reject new work with `503 Service Unavailable` and `Retry-After: 1`; do not create an unbounded waiting queue. The override is project configuration and is independent of limits in other projects. Each timeout is a duration with a unit (`30s`, `2m`) greater than zero and `max_body_size` is a size with a unit; invalid values use their documented default with one warning. **Archive-import uploads are the one exception to `max_body_size`:** the import upload route is capped by `server.import.max_archive_size` (default `1G`, "Archive Extraction Safety") instead, so a 1G archive is not rejected by the 10MB general cap. The request middleware reads the limit from the route (every other route keeps `max_body_size`), the body is streamed to a temporary file under the run directory and never held in memory, and a body above its own route's limit answers `413`. All four settings apply by a graceful reload of the HTTP server (no restart, no downtime).
 
 ## Response Compression
 
@@ -17940,7 +17984,7 @@ if !constant_time_eq(got.as_bytes(), want.as_bytes()) {
 | `abuse` | Application-defined abuse events (user-flagged content, DMCA/takedown requests) and every `abuse` and `dmca` submission of the report form (`/server/contact`) | Sender name, sender email, subject, message body, and the reported resource URL when the application provides one. Spam-filtered before dispatch (PART 16 → "Contact antispam"). |
 | `general` | Fallback for `abuse`, `dmca` and `privacy` submissions of the report form (`/server/contact`) when the abuse or DPO address is empty | Sender name, sender email, subject, message body. Spam-filtered before dispatch (PART 16 → "Contact antispam"). |
 
-**Webhook payloads are always summaries.** A webhook is not encrypted end to end, so whichever role resolved, a security-role webhook included and a security -> admin fallback included, it carries only the summary (subject, severity, `tracking_id`, component and the command that reads the report, `{project_name} --maintenance security <action> {tracking_id}` (there is no admin UI and no operator report-view URL, so no link is sent)), never a report body or a contact. The full encrypted report goes by email only, to the explicit `security` address. A security -> admin email FALLBACK (an explicitly empty `security` recipient) carries the summary only, never the encrypted report, and a webhook-only setup (no SMTP) satisfies the notification step with the summary (PART 11 → "Submission Flow" step 4, `notified: true`): the report stays in the encrypted store and is read with `{project_name} --maintenance security <action> {tracking_id}`.
+**Webhook payloads are always summaries.** A webhook is not encrypted end to end, so whichever role resolved, a security-role webhook included and a security -> admin fallback included, it carries only the summary (subject, severity, `tracking_id`, component and the command that reads the report, `{project_name} --maintenance security export {tracking_id} --output FILE` (there is no admin UI and no operator report-view URL, so no link is sent)), never a report body or a contact. The full encrypted report goes by email only, to the explicit `security` address. A security -> admin email FALLBACK (an explicitly empty `security` recipient) carries the summary only, never the encrypted report, and a webhook-only setup (no SMTP) satisfies the notification step with the summary (PART 11 → "Submission Flow" step 4, `notified: true`): the report stays in the encrypted store and is read with `{project_name} --maintenance security export {tracking_id} --output FILE`.
 
 ### Privacy & Public Exposure
 
@@ -19997,7 +20041,7 @@ Plain text, no color. The first line is always `{project_name} {project_version}
 
 ### Mandatory Route Rules
 
-**GET and HEAD (RFC 9110):** Every route that accepts `GET` also accepts `HEAD` implicitly; route tables need not duplicate the `GET` row. `HEAD` uses the same route resolution, authentication, redirect, status and representation headers as `GET`, but sends no response body. It must not create or mutate product state, issue/rotate/reveal tokens, set or refresh cookies, or trigger build-stamp/cache-purge behavior. Request logging and security rate accounting may still apply. Add `HEAD` to `Allow` and CORS method lists wherever `GET` is allowed. Only a route that does not accept `GET` may reject `HEAD` with `405`. Route tests expand each `GET` row to `HEAD` and verify matching status/metadata, an empty body, and no state change.
+**GET and HEAD (RFC 9110):** Every route that accepts `GET` also accepts `HEAD` implicitly; route tables need not duplicate the `GET` row. `HEAD` uses the same route resolution, authentication, redirect, status and representation headers as `GET`, but sends no response body. It must not create or mutate product state, issue/rotate/reveal tokens, set or refresh cookies, or trigger build-stamp/cache-purge behavior. Request logging and security rate accounting may still apply. Add `HEAD` to `Allow` and CORS method lists wherever `GET` is allowed. Only a route that does not accept `GET` may reject `HEAD` with `405`, and the one other exception is a WebSocket route (a `GET` whose contract is the upgrade handshake, named "WebSocket upgrade" in its row): a handshake cannot be answered without upgrading, so `HEAD` on it answers `405` with `Allow: GET`, and its row stays a plain `GET` row. Route tests expand each `GET` row to `HEAD` (skipping WebSocket rows) and verify matching status/metadata, an empty body, and no state change.
 
 | Rule | Requirement | Wrong | Correct |
 |------|-------------|-------|---------|
@@ -21557,7 +21601,7 @@ AI Response:
 - RFC 1035: Domain Names - Implementation and Specification
 - RFC 2181: Clarifications to the DNS Specification
 - RFC 6891: Extension Mechanisms for DNS (EDNS)
-- Additional RFCs for DNSSEC, dynamic updates, etc.
+- Additional RFCs (DNSSEC, dynamic updates, and so on) only as IDEA.md lists them: AI.md has no authoritative-server contract for zones, signing keys, TSIG keys or update policy (its DNS-01 `DNSUPDATE_*` settings serve the ACME client only), so IDEA.md defines that contract and it is built under the full AI.md baseline (keys in `secrets.yml`, every change audited)
 
 This is mandatory - DNS clients expect RFC-compliant behavior."
 ```
@@ -21883,7 +21927,7 @@ Before proceeding, confirm you understand:
 | `route53` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` |
 | `digitalocean` | `DO_AUTH_TOKEN` |
 | `godaddy` | `GODADDY_API_KEY`, `GODADDY_API_SECRET` |
-| `namecheap` | `NAMECHEAP_API_USER`, `NAMECHEAP_API_KEY` |
+| `namecheap` | `NAMECHEAP_API_USER`, `NAMECHEAP_API_KEY` (Namecheap also needs the caller's `ClientIp`: the provider finds it itself, lego's by its own lookup and a Rust provider from the server's discovered public IPv4 (`public_ip_refresh`), so there is no field for it; the operator adds the server's egress IP to the Namecheap API allow-list, and a rejected IP is reported by the error code, never with the key) |
 | `rfc2136` (alias `dnsupdate`) | `DNSUPDATE_NAMESERVER` and, for TSIG, `DNSUPDATE_TSIG_KEY`, `DNSUPDATE_TSIG_SECRET`, `DNSUPDATE_TSIG_ALGORITHM` ("RFC 2136 (dynamic DNS update)") |
 
 **Note:** Variable names follow [lego DNS providers](https://go-acme.github.io/lego/dns/). Rust supports exactly the registered providers, never "all"; a `dns_provider` outside the registry is rejected at load.
@@ -21988,34 +22032,47 @@ DOMAIN=google.co.uk,www.google.co.uk
 **Rust Implementation:**
 ```rust
 // get_host_from_request - use this for request-time host resolution (preferred)
-pub fn get_host_from_request(headers: &HeaderMap, project_name: &str) -> String {
-    // 1. Reverse proxy headers (highest priority - we prefer to be behind a proxy)
-    for header in &["X-Forwarded-Host", "X-Real-Host", "X-Original-Host"] {
-        if let Some(host) = headers.get(*header).and_then(|v| v.to_str().ok()) {
-            // Strip port if present (we handle port separately)
-            if let Some(h) = host.split(':').next() {
-                return h.to_string();
+use std::net::SocketAddr;
+
+pub fn get_host_from_request(
+    headers: &HeaderMap,
+    original_peer: SocketAddr,
+    project_name: &str,
+    dev_mode: bool,
+) -> String {
+    // 1. Honor forwarding headers only when the original TCP peer is trusted.
+    if is_trusted_peer(original_peer) {
+        for header in &["x-forwarded-host", "x-real-host", "x-original-host"] {
+            if let Some(host) = headers.get(*header).and_then(|v| v.to_str().ok()) {
+                // Strip port if present (we handle port separately)
+                if let Some(h) = host.split(':').next() {
+                    return h.to_string();
+                }
+                return host.to_string();
             }
-            return host.to_string();
         }
     }
 
     // 2. Fall back to static resolution
-    get_fqdn(project_name)
+    get_fqdn(project_name, dev_mode)
 }
 
 // get_fqdn - use this when no request context available (startup, background tasks)
 // Returns first domain from DOMAIN env var (comma-separated list supported)
-pub fn get_fqdn(project_name: &str) -> String {
+// dev_mode is `is_app_mode_dev()` (development AND debug mode): it only relaxes host validation
+pub fn get_fqdn(project_name: &str, dev_mode: bool) -> String {
     // 1. DOMAIN env var (explicit user override, comma-separated)
     if let Ok(domain) = std::env::var("DOMAIN") {
-        if !domain.is_empty() {
-            // Return first domain as primary
-            if let Some(first) = domain.split(',').next() {
-                return first.trim().to_string();
+        for candidate in domain.split(',').map(str::trim) {
+            let lower = candidate.to_lowercase();
+            if lower.ends_with(".onion") || lower.ends_with(".i2p") || lower.ends_with(".exit") {
+                continue; // Overlay hosts are app-managed, never DOMAIN values.
             }
-            return domain;
+            if is_valid_host(candidate, dev_mode, project_name) {
+                return candidate.to_string();
+            }
         }
+        // The environment loader logs one warning for invalid DOMAIN entries.
     }
 
     // 2. hostname - cross-platform (Linux, macOS, Windows, BSD)
@@ -22189,8 +22246,8 @@ export DOMAIN=myapp.com,www.myapp.com,api.myapp.com
 // get_display_url returns the best URL for display/access
 // Prefers valid FQDN, falls back to global IP if dev TLD
 // is_https: true if this is the HTTPS port (second port in dual mode)
-pub fn get_display_url(project_name: &str, port: u16, is_https: bool) -> String {
-    let fqdn = get_fqdn(project_name);
+pub fn get_display_url(project_name: &str, port: u16, is_https: bool, dev_mode: bool) -> String {
+    let fqdn = get_fqdn(project_name, dev_mode);
 
     // If valid production FQDN, use it
     if !fqdn.is_empty() && !is_dev_tld(&fqdn, project_name) {
@@ -22870,7 +22927,7 @@ at the appropriate level — a healthy server prints nothing.
 
 ### Certificate Lookup Order
 
-**When this runs.** The lookup and any issuance happen only when HTTPS is active for a listener: `server.ssl.enabled` is `true`, or the single port is `443` (HTTPS-only mode). With the defaults (`ssl.enabled: false`, any other port) the server serves plain HTTP, looks for no certificate and requests none. Startup never turns `server.ssl.enabled` or `server.ssl.letsencrypt.enabled` on by itself, not even from a configured port or hostname.
+**When this runs.** The lookup and any issuance happen only when HTTPS is active for a listener: `server.ssl.enabled` is `true`, the single port is `443` (HTTPS-only mode), or `server.port` is the dual form (`{http},{https}`, whose second listener is always HTTPS, whatever `ssl.enabled` says). With the defaults (`ssl.enabled: false`, a single port other than `443`) the server serves plain HTTP, looks for no certificate and requests none. Startup never turns `server.ssl.enabled` or `server.ssl.letsencrypt.enabled` on by itself, not even from a configured port or hostname.
 
 **On startup, check for existing certificates in this order:**
 
@@ -23656,7 +23713,7 @@ body {
 | **States** | empty, loading, error, success flash, disabled, JavaScript off |
 | **Pass criteria** | No horizontal scroll; nothing clipped or overlapping; every target >= 44x44 px (below `md`; an `sm` control at `md` and up is at least 24x24 px); no empty or unlabeled control; no heading repeated; screenshot looks intentional at every viewport |
 
-Automated layout tests (headless browser at the viewports above) assert: `scrollWidth <= innerWidth`; no element's bounding box extends past the viewport (descendants clipped by an intentional horizontal scroll container such as `.table-wrapper` or a scrolling `.code-block` are excluded; the container itself and the document width are still checked); every `<select>` has options; every form control has a label; the open nav drawer covers the full viewport height and lists every nav link. The same run, on every registered page and error page, in dark and light, asserts: no overlap between text-bearing or interactive boxes outside the intended overlays; no zero gap between adjacent cards, sections or a button row and the next block; every custom control part (`.toggle-track`, tile, segmented option) has a non-zero rendered size and lies inside its container; no visible text matches the raw-key shape or a placeholder ("No raw keys or placeholders"); computed contrast of every text node against its effective background is at least 4.5:1 (3:1 for large text and UI parts), checked with the vendored axe-core script; every interactive element has a hit area of at least 44 x 44 px below `md` (24 x 24 px for an `sm` control at `md` and up); every component size (`sm`, `md`, `lg`, `xl`) of the gallery renders at its declared height; the browser console reports no error or warning; and the layout shift score stays below 0.1. These checks run in the same pure-Go chromedp harness as the browser E2E tests (PART 28, no Node toolchain): the test code lives in `tests/e2e/` behind the `e2e` build tag, the accessibility checks use a pinned `axe.min.js` vendored under `tests/e2e/vendor/` and injected with `chromedp.Evaluate`, and they run from `./tests/e2e.sh`, never from `make test`.
+Automated layout tests (headless browser at the viewports above) assert: `scrollWidth <= innerWidth`; no element's bounding box extends past the viewport (descendants clipped by an intentional horizontal scroll container such as `.table-wrapper` or a scrolling `.code-block` are excluded; the container itself and the document width are still checked); every `<select>` has options; every form control has a label; the open nav drawer covers the full viewport height and lists every nav link. The same run, on every registered page and error page, in dark and light, asserts: no overlap between text-bearing or interactive boxes outside the intended overlays; no zero gap between adjacent cards, sections or a button row and the next block; every custom control part (`.toggle-track`, tile, segmented option) has a non-zero rendered size and lies inside its container; no visible text matches the raw-key shape or a placeholder ("No raw keys or placeholders"); computed contrast of every text node against its effective background is at least 4.5:1 (3:1 for large text and UI parts), checked with the vendored axe-core script; every interactive element has a hit area of at least 44 x 44 px below `md` (24 x 24 px for an `sm` control at `md` and up); every component size (`sm`, `md`, `lg`, `xl`) of the gallery renders at its declared height; the browser console reports no error or warning; and the layout shift score stays below 0.1. These checks run in the same pure-Rust `thirtyfour` harness as the browser E2E tests (PART 28, no Node toolchain): the test code lives in `tests/e2e/` behind the `e2e` feature and `#[ignore]` gate, the accessibility checks use a pinned `axe.min.js` vendored under `tests/e2e/vendor/` and injected with the WebDriver `execute` call, and they run from `./tests/e2e.sh`, never from `make test`.
 
 ---
 
@@ -24327,7 +24384,6 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 ```css
 .stack { display: flex; flex-direction: column; gap: var(--stack-gap, var(--space-4)); }
 .cluster { display: flex; flex-wrap: wrap; align-items: center; justify-content: var(--cluster-justify, flex-start); gap: var(--cluster-gap, var(--space-3)); }
-.text-center > .cluster { --cluster-justify: center; }
 .grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(var(--grid-min, 16rem), 100%), 1fr)); }
 .section-card { container-type: inline-size; padding: var(--space-6); background: var(--color-bg-card); border-radius: var(--radius-lg); }
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-block-end: var(--space-6); }
@@ -24340,7 +24396,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 | Utility | Effect |
 |---------|--------|
 | `.visually-hidden` | Hidden visually, available to assistive technology (the `clip` pattern) |
-| `.text-start`, `.text-center`, `.text-end` | `text-align: start`, `center`, `end` (logical, never `left` or `right`) |
+| `.text-start`, `.text-center`, `.text-end` | `text-align: start`, `center`, `end` (logical, never `left` or `right`); `.text-center` also sets `--cluster-justify: center`, so a `.cluster` inside a centered block centers (two declarations) |
 | `.text-muted`, `.text-mono` | `color: var(--color-muted)`; the monospace family at `0.875rem` |
 | `.no-print`, `.print-include` | Hidden when printing; the exception that keeps a button in print (both used only by the `@media print` block) |
 | `.nowrap`, `.break-anywhere`, `.truncate` | `white-space: nowrap`; `overflow-wrap: anywhere`; one line with an ellipsis |
@@ -24372,7 +24428,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 | Result list | `.result-list`, `.result-item`, `.result-title`, `.result-meta`, `.result-desc`, `.result-actions` | `--grid` | none | `:hover`, `:focus-visible` |
 | Pagination | `.pagination`, `.pagination-link`, `.pagination-info` | none | none | `[aria-current="page"]`, `[aria-disabled="true"]`, `:focus-visible` |
 | Stats | `.stats-grid`, `.stat`, `.stat-label`, `.stat-value` | none | none | none |
-| Tag | `.tag-list`, `.tag`, `.tag-meta`, `.tag-remove` | `--removable` | none | `:hover`, `:focus-visible` |
+| Tag | `.tag-list`, `.tag`, `.tag-link`, `.tag-form`, `.tag-meta`, `.tag-remove` | `--removable` | none | `:hover`, `:focus-visible` |
 | Progress | `.progress` on a native `<progress>` | none | `sm`, `lg` | determinate, indeterminate (no `value`) |
 | Info list | `.info-list`, `.info-label`, `.info-value` | none | none | none |
 | Empty state | `.empty-state`, `.empty-state-icon`, `.empty-state-title`, `.empty-state-message` | none | `lg`, `xl` | none |
@@ -24388,7 +24444,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 <form class="search-form" role="search" method="get" action="/search">
   <div class="search-form-row">
     <label class="visually-hidden" for="search-q">{label}</label>
-    <input class="input" id="search-q" name="q" type="search" value="{q}" placeholder="{placeholder}">
+    <input class="input search-form-input" id="search-q" name="q" type="search" value="{q}" placeholder="{placeholder}">
     <button class="btn btn-primary" type="submit" data-loading-text="{loading_label}">{label}</button>
   </div>
   <div class="filter-bar">
@@ -24426,11 +24482,11 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
   <div class="stat"><dt class="stat-label">{label}</dt><dd class="stat-value">{value}</dd></div>
 </dl>
 
-<!-- removable tags (recent searches): each remove is a POST form, so it works without JavaScript -->
+<!-- removable tags (a project's own list, such as recent searches; the route is that feature's own and the one shown is illustrative): each remove is a POST form, so it works without JavaScript -->
 <ul class="tag-list">
   <li class="tag tag--removable">
-    <a href="/search?q={q}">{q}</a> <span class="tag-meta">{age}</span>
-    <form method="post" action="/search/history/remove">
+    <a class="tag-link" href="/search?q={q}">{q}</a> <span class="tag-meta">{age}</span>
+    <form class="tag-form" method="post" action="/search/history/remove">
       <input type="hidden" name="csrf_token" value="{csrf_token}">
       <input type="hidden" name="q" value="{q}">
       <button class="tag-remove" type="submit" aria-label="{remove_label}">×</button>
@@ -24444,16 +24500,16 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 
 ```css
 /* components.css (components layer) */
-.search-form { display: grid; gap: var(--space-3); inline-size: 100%; }
+.search-form { display: grid; gap: var(--space-3); width: 100%; }
 .search-form-row { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-.search-form-row > .input { flex: 1 1 16rem; min-inline-size: 0; }
-.search-form--lead { max-inline-size: var(--container-sm); margin-inline: auto; }
+.search-form-input { flex: 1 1 16rem; min-width: 0; }
+.search-form--lead { max-width: var(--container-sm); margin-inline: auto; }
 .search-form--lead .search-form-row { justify-content: center; }
 .filter-bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
 .filter-bar-field { display: grid; gap: var(--space-1); }
 .result-list { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
 .result-list--grid { grid-template-columns: repeat(auto-fit, minmax(min(var(--grid-min, 16rem), 100%), 1fr)); }
-.result-item { display: grid; gap: var(--space-1); min-inline-size: 0; padding: var(--space-4); background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.result-item { display: grid; gap: var(--space-1); min-width: 0; padding: var(--space-4); background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
 .result-item:hover { border-color: var(--color-border-hover); }
 .result-title { font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
 .result-title:focus-visible { box-shadow: var(--focus-ring-offset); outline: none; }
@@ -24461,31 +24517,31 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 .result-meta { color: var(--color-muted); }
 .result-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); }
-.pagination-link { display: inline-flex; align-items: center; justify-content: center; min-inline-size: var(--size-md); min-block-size: var(--size-md); padding-inline: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); color: var(--color-text); text-decoration: none; }
+.pagination-link { display: inline-flex; align-items: center; justify-content: center; min-width: var(--size-md); min-height: var(--size-md); padding-inline: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); color: var(--color-text); text-decoration: none; }
 .pagination-link:hover { border-color: var(--color-border-hover); background: var(--color-bg-hover); }
 .pagination-link:focus-visible { box-shadow: var(--focus-ring-offset); outline: none; }
 .pagination-link[aria-current="page"] { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
 .pagination-link[aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
 .pagination-info { flex-basis: 100%; margin: 0; text-align: center; font-size: var(--font-size-sm); }
-.stat { display: flex; flex-direction: column-reverse; align-items: center; gap: var(--space-1); min-inline-size: 0; text-align: center; }
+.stat { display: flex; flex-direction: column-reverse; align-items: center; gap: var(--space-1); min-width: 0; text-align: center; }
 .stats-grid .stat-value { margin: 0; font-size: var(--font-size-3xl); font-weight: var(--font-weight-bold); overflow-wrap: anywhere; }
 .stat-label { color: var(--color-muted); font-size: var(--font-size-sm); }
 .tag-list { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.tag { display: inline-flex; align-items: center; gap: var(--space-1); max-inline-size: 100%; padding: var(--space-1) var(--space-3); background: var(--color-bg-secondary); border: 1px solid var(--color-border); border-radius: var(--radius-full); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-.tag a { color: inherit; text-decoration: none; }
-.tag a:focus-visible { box-shadow: var(--focus-ring); outline: none; }
-.tag form { display: contents; }
+.tag { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: var(--space-1) var(--space-3); background: var(--color-bg-secondary); border: 1px solid var(--color-border); border-radius: var(--radius-full); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.tag-link { color: inherit; text-decoration: none; }
+.tag-link:focus-visible { box-shadow: var(--focus-ring); outline: none; }
+.tag-form { display: contents; }
 .tag-meta { color: var(--color-muted); font-size: var(--font-size-xs); }
 .tag--removable { padding-inline-end: var(--space-1); }
-.tag-remove { display: inline-flex; align-items: center; justify-content: center; inline-size: 1.5rem; block-size: 1.5rem; padding: 0; background: transparent; border: 0; border-radius: var(--radius-full); color: var(--color-muted); cursor: pointer; }
+.tag-remove { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; padding: 0; background: transparent; border: 0; border-radius: var(--radius-full); color: var(--color-muted); cursor: pointer; }
 .tag-remove:hover { background: var(--color-bg-hover); color: var(--color-text); }
 .tag-remove:focus-visible { box-shadow: var(--focus-ring); outline: none; }
-.progress { inline-size: 100%; block-size: 0.5rem; accent-color: var(--color-primary); }
-.progress-sm { block-size: 0.25rem; }
-.progress-lg { block-size: 0.75rem; }
+.progress { width: 100%; height: 0.5rem; accent-color: var(--color-primary); }
+.progress-sm { height: 0.25rem; }
+.progress-lg { height: 0.75rem; }
 .page-header--hero { padding-block: var(--space-12) var(--space-8); }
 .page-header--hero .page-title { font-size: clamp(var(--font-size-2xl), 6vw, var(--font-size-4xl)); }
-.hub-icon { inline-size: var(--icon-xl); block-size: var(--icon-xl); color: var(--color-primary); }
+.hub-icon { width: var(--icon-xl); height: var(--icon-xl); color: var(--color-primary); }
 ```
 
 | Rule | Detail |
@@ -24765,7 +24821,7 @@ html.theme-light {
 | **Customize through properties** | A component exposes custom properties for what may vary; overriding its selectors from another file is a defect |
 | **No `!important`, no ID selectors** | The `!important` of the print block and of the reduced-motion block is the only exception; both live in `utilities` |
 | **Examples are unwrapped** | The CSS examples in this document are shown without their `@layer` wrapper to stay readable; in a project every rule sits inside its layer |
-| **Lint gate** | A CSS lint test runs in `make test` (Phase 1, no Node and no `package.json`): a unit test in the package that embeds the static files parses every embedded project stylesheet (not the vendored and generated-theme files of the exemption) with a pure-Rust CSS parser (the `lightningcss` crate) and fails on an unlayered rule, `!important`, an ID selector, a selector above `(0,4,1)` in `components`, and a descendant selector whose subject is a bare element under a generic or foreign component class (a component's own block may style its own `dt`, `dd`, `th`, `td`, `pre`, `code`, `input` and `label`, and `.site-footer` its `p` rows), plus every check of "CSS lint rules" above (token-bound values, logical properties, cataloged classes). The same test parses every embedded HTML template and fails on a class in markup that no project stylesheet styles (a cataloged name with no rule renders unstyled just like an invented one), except a page hook or a `data-js-*`/state name that sits beside a styled class; the two lists together are the complete gate |
+| **Lint gate** | A CSS lint test runs in `make test` (Phase 1, no Node and no `package.json`): a unit test in the package that embeds the static files parses every embedded project stylesheet (not the vendored and generated-theme files of the exemption) with a pure-Rust CSS parser (the `lightningcss` crate) and fails on an unlayered rule, `!important`, an ID selector, a selector above `(0,4,1)` in `components`, and a descendant or child selector whose subject is the class of ANOTHER component (a component styles only its own elements: `.search-form-input`, never `.search-form-row > .input`) or a bare element under a generic or foreign component class (a component's own block may style its own `dt`, `dd`, `th`, `td`, `pre`, `code`, `input` and `label`, and `.site-footer` its `p` rows), plus every check of "CSS lint rules" above (token-bound values, logical properties, cataloged classes). The same test parses every embedded HTML template and fails on a class in markup that no project stylesheet styles (a cataloged name with no rule renders unstyled just like an invented one), except a page hook or a `data-js-*`/state name that sits beside a styled class; the two lists together are the complete gate |
 
 ## Reuse Before Creating
 
@@ -24871,15 +24927,15 @@ This rule governs the entire spec — it is not restricted to buttons, not restr
 
 | Rule | Implementation |
 |------|----------------|
-| **Every submit button** | Applies to every `<button type="submit">` and `<input type="submit">` on every page, by the kind of form it submits. A `method="post"` or `method="get"` form (search, filter, export): every rule below. A `method="dialog"` form (a modal's Close and Cancel): exempt, it only closes the dialog. A submit button outside its form (a modal's Confirm) is linked with `form="{form-id}"` and follows the rules of the form it names |
+| **Every submit button** | Applies to every `<button type="submit">` and `<input type="submit">` on every page, by the kind of form it submits. A `method="post"` or `method="get"` form (search, filter, export): every rule below. A `method="dialog"` form (a modal's Close and Cancel): exempt, it only closes the dialog. A submit button outside its form (a modal's Confirm) is linked with `form="{form-id}"` and follows the rules of the form it names. A submit control that has a `name` is ALWAYS a `<button type="submit">`, never an `<input type="submit">`: its label is its content, so showing the loading text never changes the `value` it submits. An `<input type="submit">` is allowed only without a `name` (nothing is submitted for it) |
 | **Single submit only** | Clickable once: from the first submit until the response, a second click, tap or Enter does nothing. With JavaScript, `app.js` blocks any repeat `submit` of that form and marks the button `aria-busy="true"` and `aria-disabled="true"`; it never sets `disabled` during submission, because a disabled button drops its own `name`/`value` from the submitted data |
-| **Show action state** | The button shows it is working: the `.btn[aria-busy="true"]` spinner plus the loading text from `data-loading-text` (Saving..., Searching..., Loading...); never a silent wait |
+| **Show action state** | The button shows it is working: the `.btn[aria-busy="true"]` spinner plus the loading text from `data-loading-text` (Saving..., Searching..., Loading...); never a silent wait. A replaced `<input type="submit">` cannot draw the `::before` spinner, so it shows the loading text as its `value` and `aria-busy` styling only |
 | **Works without JavaScript** | Every action is a real `<form method="post" action="…">` (or `method="get"`) whose submit button is inside it or linked with `form="…"`, and it works with JavaScript off: the server processes it and answers with a redirect and a server-rendered result or flash message (Post/Redirect/Get, so refreshing the result page never submits again; "Step forms" below are the one exception), and the browser's own loading indicator is the progress state. A repeat that arrives while the first submission is still running is stopped by the server ("In-flight guard" below) |
 | **Step forms** | A POST that renders the next step with `200` instead of redirecting (a contact form's review and edit steps, 2FA and passkey enrolment, the setup-token step of the setup wizard) is the one exception to Post/Redirect/Get. The in-flight guard applies to it the same way, and a step that saves state (a pending enrolment, the setup session) reuses what the first submission saved, so it never creates a second one |
 | **In-flight guard** | The server runs one submission of the same form at a time: it keys each state-changing POST on the session (or the owner cookie, or for an anonymous caller the client address), the method, the path and a hash of the body, in memory. A duplicate that arrives while the first is still running waits for it and receives the same response (the same redirect or the same rendered step), without running the action again. The key is dropped 5 seconds after the first finishes, so nothing is stored, nothing survives a restart and a deliberate second submission later runs normally. There is no hidden form field for this |
 | **HTML and CSS first** | No HTML attribute or CSS selector can yet see that a form is submitting: a `:submitting` pseudo-class (CSS Working Group proposal, 2026) and a `preventmultiplesubmits` attribute (WHATWG proposal) are not in any browser. Until one ships, the small `app.js` block below is the only script, a progressive enhancement over the guard above; when browsers ship it, the busy styles move to that selector and the script is removed |
 | **Re-enable on complete** | After an error response the button returns to its normal state so the user can retry; a page restored from the back/forward cache (`pageshow` with `persisted`) starts ready again |
-| **Preserve width** | Button width does not change when the text changes |
+| **Preserve width** | Button width does not change when the text changes: `app.js` records it in the custom property `--btn-hold-width`, which `.btn[aria-busy]` reads as its `min-width`. That CSSOM custom-property write is the one runtime style write the inline-style rules ("No Inline Styles" and the CSP `style-src` row) allow: it adds no `style` attribute to the markup the server sends, so the rendered-page test (which inspects server-rendered HTML) and the CSP `style-src` both stay satisfied |
 
 **Loading Text Examples:**
 
@@ -24906,21 +24962,24 @@ This rule governs the entire spec — it is not restricted to buttons, not restr
 
 ```javascript
 // app.js: every form submits once and shows it is working; without JS the plain POST still works
+// the label of a submit control: a <button> has text content, an <input type="submit"> has its value
+const labelOf = (btn) => (btn.tagName === 'INPUT' ? btn.value : btn.textContent);
+const setLabel = (btn, text) => { if (btn.tagName === 'INPUT') btn.value = text; else btn.textContent = text; };
 function setBusy(form, busy) {
   // form.elements also holds submit buttons linked from outside with form="…"
   Array.from(form.elements).filter((el) => el.type === 'submit').forEach((btn) => {
     if (busy) {
-      btn.dataset.idleText ??= btn.textContent;
-      // hold the width so the loading text never resizes the button
-      btn.style.minWidth = `${btn.offsetWidth}px`;
+      btn.dataset.idleText ??= labelOf(btn);
+      // hold the width so the loading text never resizes the button: the one runtime style write, a CSS custom property read by .btn[aria-busy]
+      btn.style.setProperty('--btn-hold-width', `${btn.offsetWidth}px`);
       btn.setAttribute('aria-busy', 'true');
       btn.setAttribute('aria-disabled', 'true');
-      if (btn.dataset.loadingText) btn.textContent = btn.dataset.loadingText;
+      if (btn.dataset.loadingText) setLabel(btn, btn.dataset.loadingText);
     } else {
       btn.removeAttribute('aria-busy');
       btn.removeAttribute('aria-disabled');
-      if (btn.dataset.idleText) btn.textContent = btn.dataset.idleText;
-      btn.style.minWidth = '';
+      if (btn.dataset.idleText) setLabel(btn, btn.dataset.idleText);
+      btn.style.removeProperty('--btn-hold-width');
     }
   });
   if (busy) form.dataset.submitting = 'true'; else delete form.dataset.submitting;
@@ -24941,8 +25000,8 @@ window.addEventListener('pageshow', (event) => {
 ```
 
 ```css
-/* busy submit button: a spinner before the label, width held by app.js, no second click */
-.btn[aria-busy="true"] { pointer-events: none; }
+/* busy submit button: a spinner before the label, width held by --btn-hold-width (set by app.js), no second click */
+.btn[aria-busy="true"] { pointer-events: none; min-width: var(--btn-hold-width, auto); }
 .btn[aria-busy="true"]::before {
   content: "";
   display: inline-block;
@@ -24951,7 +25010,7 @@ window.addEventListener('pageshow', (event) => {
   height: 1em;
   border-radius: 50%;
   border: 2px solid currentColor;
-  border-right-color: transparent;
+  border-inline-end-color: transparent;
   animation: btn-spin 0.8s linear infinite;
 }
 @keyframes btn-spin { to { transform: rotate(360deg); } }
@@ -25097,7 +25156,7 @@ window.addEventListener('pageshow', (event) => {
 |-----------|---------------------------------------|
 | Button | default, hover, active, `:focus-visible`, disabled, loading (`aria-busy`, spinner, stable width) |
 | Link | default, hover, `:focus-visible`, current page (`aria-current="page"`) |
-| Input, select, textarea | default, hover, focus, invalid (`aria-invalid` plus a message), disabled, read-only |
+| Input, select, textarea | default, hover, focus, invalid (`aria-invalid` plus a message), disabled, read-only (`readonly` on an input or textarea; a `<select>` has no such attribute, so a read-only select is drawn as a read-only `.input` text field showing the chosen label, with a hidden field carrying the value when it must still be submitted, never as `disabled`, which is its own state and is not submitted) |
 | Toggle, checkbox, radio | off, on, focus, off+disabled, on+disabled, indeterminate (checkbox) |
 | Tile or card picker | default, hover, selected (check mark), focus, disabled |
 | Badge, status | ok, warning, error, info, neutral (never color alone: an icon or text too) |
@@ -25108,7 +25167,7 @@ window.addEventListener('pageshow', (event) => {
 | Search form, filter bar | default, the submit states of "Submit Button Behavior", invalid query (`aria-invalid` plus a message), no results (an `.empty-state` below) |
 | Result item | default, hover, `:focus-visible` on its link, a long title and a long URL (wrap, never overflow) |
 | Pagination | first page (Previous disabled), middle page, last page (Next disabled), one page (not shown), `:focus-visible` |
-| Tag | default, hover, `:focus-visible`, removable |
+| Tag | default, hover, `:focus-visible`, removable (only for a project that uses `.tag--removable`; the gallery draws it with an inert form whose action is `#`, so no project feature or route is needed) |
 | Stat | a short and a long value, wrapping at 320 px |
 | Progress | determinate, indeterminate |
 
@@ -27684,12 +27743,12 @@ fn render_fallback_error(status: StatusCode, wants_json: bool) -> Response {
 {# Extends public layout #}
 {% extends "public.html" %}
 {% block content %}
-<div class="error-page">
-  <h1>{{ status_code }}</h1>
-  <h2>{{ status_text }}</h2>
+<section class="stack text-center" aria-labelledby="error-title">
+  <h1 class="page-title" id="error-title">{{ status_code }}</h1>
+  <p class="page-lead">{{ status_text }}</p>
   <p>{{ message }}</p>
   <a href="/" class="btn">Go Home</a>
-</div>
+</section>
 {% endblock %}
 ```
 
@@ -28606,6 +28665,8 @@ pub struct IndexPage {
 
 **All styles MUST be in CSS files, not HTML elements.**
 
+**The one runtime exception:** a script may write a CSS custom property through the CSSOM (`element.style.setProperty('--btn-hold-width', …)`, "Submit Button Behavior"). It never writes a `style` attribute in markup the server sends or a template renders, and no other property is set from script.
+
 ### Frontend UI Elements
 
 **NEVER use default JavaScript UI elements. ALWAYS use custom styled components.**
@@ -29014,7 +29075,7 @@ server:
 
 | Rule | Behavior |
 |------|----------|
-| **Format** | `md` is Markdown, rendered by the project's Markdown renderer with every heading level shifted down by two (`#` renders as `<h3>`, `##` as `<h4>`, capped at `<h6>`), because each card already has its one `<h2>` and the page its one `<h1>`; the same shift applies to the headings of an `html` body. `html` is a fragment (no `<html>`, `<head>` or `<body>`). `txt` is plain text: HTML-escaped, a blank line starts a paragraph. `header` and `footer` are `html` only |
+| **Format** | `md` is Markdown, rendered by the project's Markdown renderer with its headings re-leveled so levels are never skipped: the shallowest heading level present in the body becomes `<h3>` (a body that starts with `##` gets `<h3>` for it, not `<h4>`), each deeper level keeps its offset from it but is never more than one level below the heading before it, and nothing goes below `<h6>`, because each card already has its one `<h2>` and the page its one `<h1>`; the same re-leveling applies to the headings of an `html` body. `html` is a fragment (no `<html>`, `<head>` or `<body>`). `txt` is plain text: HTML-escaped, a blank line starts a paragraph. `header` and `footer` are `html` only |
 | **Sanitizing** | Every body is sanitized before it renders; nothing the operator writes can run script. `header` and `footer` use the strict policy of "Footer Customization → Custom HTML Validation". `about`, `privacy` and `terms` (after Markdown rendering) use the same policy plus `table`, `thead`, `tbody`, `tr`, `th`, `td`, `pre`, `code`, `blockquote`, `hr`, `dl`, `dt`, `dd`, `sup`, `sub`, so ordinary documents keep their tables and code blocks. No policy allows `<h1>`: the page title is the page's one `<h1>`, and the card already has its one `<h2>`, so a heading in any operator body, Markdown or HTML, is `<h3>` or lower (the two-level shift of the Format row: `#` and an HTML `<h1>` become `<h3>`, `<h2>` becomes `<h4>`, capped at `<h6>`) |
 | **Language** | A `body` map picks the request's resolved language (PART 30 → "I18N & A11Y"), then its `default` key, then the built-in content. A plain string is used for every language |
 | **Variables** | The placeholders of "Footer Customization → Available Footer Variables" work in every body |
@@ -31921,6 +31982,35 @@ The acknowledgement template is sent only after the accepted security report is 
 | `{ip}` | Source IP address |
 | `{details}` | Event details |
 
+### update_available
+| Variable | Description |
+|----------|-------------|
+| `{current_version}` | Running version |
+| `{new_version}` | Newest eligible version |
+| `{channel}` | Release channel (`stable`, `beta` or `devel`) |
+
+### update_installed
+| Variable | Description |
+|----------|-------------|
+| `{previous_version}` | Version before the update |
+| `{new_version}` | Version now installed |
+
+### update_failed
+| Variable | Description |
+|----------|-------------|
+| `{version}` | Version that could not be installed |
+| `{stage}` | Where it failed: `checksum` or `replace` |
+| `{reason}` | Failure reason (never contains paths outside the data directories or credentials) |
+
+### maintenance_recovered
+| Variable | Description |
+|----------|-------------|
+| `{cause}` | `self_healing` or `operator_restart` |
+| `{recovered_at}` | When the server left maintenance mode |
+| `{status}` | Health status after recovery (`healthy` or `degraded`) |
+
+**Data and translation rules for these variables.** Every value is plain text built server-side from the event record, never from request input. Versions are formatted without grouping separators; times use the same locale-aware date/time formatting as `{timestamp}`. The enumerated values (`channel`, `stage`, `cause`, `status`) are sent as stable slugs and, per PART 31, translated to display words BEFORE rendering when the template shows them to a reader; an unknown value is sent as-is, never dropped. A template that omits a variable is valid (the default templates use all of them), and one that names an unlisted variable gets the same save-time unknown-variable warning as any other template.
+
 ### backup_complete / backup_failed
 | Variable | Description |
 |----------|-------------|
@@ -32407,7 +32497,7 @@ Every project MUST include these scheduled tasks:
 | `cve_update` | Daily at 05:00 | Download/update CVE (NVD) and Trivy vulnerability databases; NVD failures are non-fatal and preserve the last valid data | Yes |
 | `update_check` | Daily at 06:00 | Check release channel for a newer version — notify-only unless `update.auto_install: true` (default false); honors `update.defer_days` | Yes |
 | `token_cleanup` | Every 15 minutes | Delete used or expired simple-captcha challenges and apply the owner idle purge (`server.tokens.idle_purge_days`, PART 8). Expired linked tokens are NOT deleted: they stay listed as expired until the owner revokes them or changes their expiry | No |
-| `public_ip_refresh` | On startup and every 12 hours (`@every 12h`) | Refresh interface-derived public IPv4/IPv6 addresses used for URL display when no higher-priority host source resolves | Yes |
+| `public_ip_refresh` | On startup and every 12 hours (`@every 12h`) | Refresh the server's public addresses used for URL display when no higher-priority host source resolves: IPv4 by external lookup (containers and NAT hide the real address), IPv6 from the local interfaces' global unicast address (one source per family) | Yes |
 | `ip_block_cleanup` | Every minute | Lift IP blocks whose duration has expired ("IP Block Management") | No |
 | `log_rotation` | Daily at 00:00 UTC | Rotate and compress old logs; this task's cron is always evaluated in UTC, independent of `server.scheduler.timezone` (PART 11 → "Rotation Schedule") | No |
 | `backup_daily` | Daily at 02:00 | Full backup + daily incremental (2 files per run and 3 on disk; the first run has no previous full, so it creates only the full backup, "Incremental Backup Contract") | Yes |
@@ -34347,7 +34437,7 @@ groups:
 
 **Remote restore and mismatched key material.** A restore into a remote database compares the archive's `installation_secret` and PGP fingerprint with the live remote rows. When they differ, the archive's secrets and `pgp.*` files are NOT installed (the live remote key material stays authoritative, because other nodes use it), the restore logs one `restore.key_material_kept` WARN naming the mismatch, and reports encrypted under the archived key stay unreadable unless the operator imports that key explicitly (`--maintenance pgp import`).
 
-**Remote database (libSQL/Turso driver):** the remote database itself is never part of a backup (its `app_secrets` rows are the one exception, exported as `app_secrets.json`), and that is neither an error nor a warning (a remote database is backed up by its own provider; the backup writes one `info` line naming the driver). On restore with a remote driver configured there is no `server.db` to restore: the archive's `app_secrets.json` is applied to the remote database ONLY when its `app_secrets` rows are absent (a new setup generates them exactly as at first start), and a remote database that already holds data is left untouched. An archive taken with the SQLite driver seeds an empty remote database from its `server.db`, exactly as a new setup initializes it.
+**Remote database (libSQL/Turso driver):** the remote database itself is never part of a backup (its `app_secrets` rows are the one exception, exported as `app_secrets.json`), and that is neither an error nor a warning (a remote database is backed up by its own provider; the backup writes one `info` line naming the driver and records it as the manifest field `source_driver`). On restore with a remote driver configured there is no `server.db` to restore: the archive's `app_secrets.json` is applied to the remote database ONLY when its `app_secrets` rows are absent (a new setup generates them exactly as at first start), and a remote database that already holds data is left untouched. An archive taken with the SQLite driver (manifest `source_driver` is `sqlite`; an older archive without the field counts as SQLite exactly when its `contents` list `server.db`) seeds an empty remote database from its `server.db`, exactly as a new setup initializes it.
 
 ### What Is in server.db
 
@@ -34381,6 +34471,7 @@ groups:
     "template/",
     "ssl/"
   ],
+  "source_driver": "sqlite",
   "encrypted": true,
   "encryption_method": "AES-256-GCM",
   "type": "full",
@@ -34812,7 +34903,7 @@ part of a chain.
 | **Order in the 02:00 run** | Daily incremental FIRST (previous full -> `T0`), then the new full at `T0`. An incremental taken after the new full would cover an empty interval, which is the bug this order prevents |
 | **Base** | The most recent full on disk before this run. Hourly incremental: the newest full (including today's). The daily and the hourly incremental coexist on disk (one of each, each replaced by its own task) and may name different fulls: the exemption from pruning applies to both bases |
 | **Cumulative** | An incremental holds EVERY change since its base's `snapshot_at`, not since the previous incremental; each new run replaces the old one |
-| **Manifest fields** | `manifest.json` of every archive: `type` (`full`/`incremental`), `snapshot_at` (UTC ISO 8601), `sha256`; incrementals add `base_backup` (file name), `base_sha256`, `deleted` (list of paths removed since the base) |
+| **Manifest fields** | `manifest.json` of every archive: `type` (`full`/`incremental`), `snapshot_at` (UTC ISO 8601), `source_driver` (the database driver the server ran with when the archive was made: `sqlite`, `postgres`, `mysql`, `mariadb`, `libsql` or `mssql`; in an encrypted archive it is inside the ciphertext and covered by the AES-GCM tag, in a plain one it is only as trustworthy as the file, so restore uses it ONLY to decide seeding, never to skip a check), `sha256`; incrementals add `base_backup` (file name), `base_sha256`, `deleted` (list of paths removed since the base) |
 | **Changed-file detection** | Compare each file's size + mtime + SHA-256 against the base manifest's file list (the full's manifest lists `path`, `size`, `mtime` (Unix seconds) and `sha256` for every file). Changed or new files go in the archive, removed ones in `deleted` |
 | **Database** | A SQLite database that changed is stored whole in the incremental (no page-level delta) |
 | **Archive format** | Same `tar.gz[.enc]` and encryption as a full; contains only changed/new files plus `manifest.json` |
@@ -35675,6 +35766,22 @@ mode <mode>                           - Set application mode
   development                         - Dev-friendly defaults (debug features require --debug)
 
 setup                                 - Initialize first-run state or perform privileged recovery; never reset existing configuration
+
+setup-token                           - Rotate the pending first-run token
+                                        Root + interactive terminal; refused after setup completes; prints the new token once
+
+pgp export private | import | delete  - Security keypair operations
+                                        server.token OR root, typed action phrase and reason; every use is audited
+
+security export TRACKING_ID --output FILE
+                                      - Write the encrypted security report of one tracking ID to a file for the maintainer
+
+secret rotate {name}                  - Rotate a generated secret (installation_secret, encryption_key, a metrics token ...)
+                                        server.token OR root; the two root secrets need a typed confirmation
+
+token                                 - Show the masked server.token (adm_ plus its last 4 characters)
+
+scheduler history {task}              - Show the run history of one scheduled task
 
 Examples:
   {project_name} --maintenance backup
@@ -36554,9 +36661,9 @@ fn service_main(_arguments: Vec<std::ffi::OsString>) {
 
 | Target | Purpose | Output Location | When to Use |
 |--------|---------|-----------------|-------------|
-| `build` | Debug binaries, all 7 platforms (symbols kept, no optimization) | `$PROJECT_TMP_DIR/rust/bin/` | Active coding, debugging, cross-platform verification |
+| `build` | Debug binaries, all 6 platforms (symbols kept, no optimization) | `$PROJECT_TMP_DIR/rust/bin/` | Active coding, debugging, cross-platform verification |
 | `test` | Lints, vulnerability scan, unit tests with coverage, then the binary checks (start, `--help`, `--version`, CLI) | Coverage report | Before every commit |
-| `release` | Production binaries, all 7 platforms (stripped, optimized), source archive and checksums; never tags or publishes | `$PROJECT_TMP_DIR/rust/release/` | Checking the production artifacts locally |
+| `release` | Production binaries, all 6 platforms (stripped, optimized), source archive and checksums; never tags or publishes | `$PROJECT_TMP_DIR/rust/release/` | Checking the production artifacts locally |
 | `docker` | Build the host-platform container image locally (no push: CI/CD publishes) | `$REGISTRY` tags | Container deployment |
 | `clean` | Remove `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/` | none | Fresh start |
 | `help` | List the targets (the default goal) | Terminal | Finding the right target |
@@ -36708,7 +36815,6 @@ $PROJECT_TMP_DIR/rust/bin/
 ├── {project_name}-darwin-amd64
 ├── {project_name}-darwin-arm64
 ├── {project_name}-windows-amd64.exe
-├── {project_name}-windows-arm64.exe
 ├── {project_name}-freebsd-amd64
 ├── {project_name}-cli-linux-amd64      # CLI distributions
 ├── {project_name}-cli-linux-arm64
@@ -36729,7 +36835,7 @@ $PROJECT_TMP_DIR/rust/bin/
 |----|---------------|
 | Linux | amd64, arm64 |
 | macOS (Darwin) | amd64, arm64 |
-| Windows | amd64, arm64 |
+| Windows | amd64 |
 | FreeBSD | amd64 (arm64 is Go-only — Rust Tier 3, no prebuilt std) |
 
 ## Makefile Implementation
@@ -36790,9 +36896,9 @@ CARGO_CACHE   ?= $(PROJECT_TMP_DIR)/rust/cargo
 SCCACHE_CACHE ?= $(PROJECT_TMP_DIR)/rust/sccache
 CARGO_TARGET  ?= $(PROJECT_TMP_DIR)/rust/target
 
-# Build targets — space-separated so the shell for-loops split correctly (all 7 platforms)
+# Build targets — space-separated so the shell for-loops split correctly (all 6 platforms)
 # freebsd/arm64 omitted — aarch64-unknown-freebsd is Rust Tier 3 (no prebuilt std, not in the build image)
-PLATFORMS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 freebsd/amd64
+PLATFORMS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 freebsd/amd64
 
 # Resource limits — overrideable; prevents any single container from starving concurrent agent builds
 # 8g, not 4g or 6g: a full test run is killed (exit 137) at 4g; 6g was the earlier default and left no headroom beside the Go projects' vulnerability scan, so the limit is the same 8g in every template
@@ -36862,7 +36968,6 @@ build: clean
 				darwin/amd64) TARGET="x86_64-apple-darwin" ;; \
 				darwin/arm64) TARGET="aarch64-apple-darwin" ;; \
 				windows/amd64) TARGET="x86_64-pc-windows-gnu" ;; \
-				windows/arm64) TARGET="aarch64-pc-windows-gnullvm" ;; \
 				freebsd/amd64) TARGET="x86_64-unknown-freebsd" ;; \
 				*) echo "Unknown platform: $$platform"; exit 1 ;; \
 			esac; \
@@ -36901,7 +37006,6 @@ release:
 				darwin/amd64) TARGET="x86_64-apple-darwin" ;; \
 				darwin/arm64) TARGET="aarch64-apple-darwin" ;; \
 				windows/amd64) TARGET="x86_64-pc-windows-gnu" ;; \
-				windows/arm64) TARGET="aarch64-pc-windows-gnullvm" ;; \
 				freebsd/amd64) TARGET="x86_64-unknown-freebsd" ;; \
 				*) echo "Unknown platform: $$platform"; exit 1 ;; \
 			esac; \
@@ -37089,7 +37193,7 @@ All Docker builds use persistent Rust crate caching to avoid re-downloading depe
 1. **Runs `clean` first** (removes previous build artifacts)
 2. Creates cache directories if needed
 3. Fetches crates (cached)
-4. Builds the DEBUG binaries under `$PROJECT_TMP_DIR/rust/bin/`: the local platform (`{project_name}`, plus `-cli` and `-agent` when they exist) and every platform (`{project_name}-{os}-{arch}`, 7 platforms)
+4. Builds the DEBUG binaries under `$PROJECT_TMP_DIR/rust/bin/`: the local platform (`{project_name}`, plus `-cli` and `-agent` when they exist) and every platform (`{project_name}-{os}-{arch}`, 6 platforms)
 5. Debug build: the `dev` cargo profile (debug info, no optimization), so a debugger or a backtrace shows real source lines; version info is still embedded via `build.rs` and env vars
 6. All builds via Docker (`casjaysdev/rust:latest`), in ONE container for the whole target (dependencies, the local binary and every platform in a single `sh -c` run, never a container per platform)
 7. Debug binaries are for development, debugging and the binary checks of `make test`; they are never published
@@ -37097,7 +37201,7 @@ All Docker builds use persistent Rust crate caching to avoid re-downloading depe
 ### `make release`
 
 1. Empties `$PROJECT_TMP_DIR/rust/release/` first and does not run `clean`
-2. Builds the PRODUCTION binaries for every platform into `$PROJECT_TMP_DIR/rust/release/{project_name}-{os}-{arch}` (7 platforms; the CLI and agent binaries too when they exist)
+2. Builds the PRODUCTION binaries for every platform into `$PROJECT_TMP_DIR/rust/release/{project_name}-{os}-{arch}` (6 platforms; the CLI and agent binaries too when they exist)
 3. Production build: the `release` cargo profile from `Cargo.toml` (optimized, stripped, LTO), release-only source path remapping, static musl binaries for Linux, version info embedded via `build.rs` and env vars
 4. Writes `$PROJECT_TMP_DIR/rust/release/version.txt` with the current version (unprefixed)
 5. Creates the source archive (excludes `.git`, `.github`, `.gitea`, `.forgejo`, `binaries/`, `releases/`) and generates `sha256.txt` / `sha512.txt` for every other staged release asset; neither manifest includes itself or the other manifest
@@ -37125,13 +37229,15 @@ All Docker builds use persistent Rust crate caching to avoid re-downloading depe
 7. Then runs `./tests/run_tests.sh` (the basic tier of Phase 2): it builds the host-platform debug binaries and checks that the server starts without errors and that `--help`, `--version` and the CLI work
 8. A green `make test` means the local toolchain gates and basic binary tier pass for the same commit; it does not assert that provider-specific CI jobs such as secret scanning, workflow-policy, or conditional image scanning passed. The pre-commit gate tests the tree being committed (uncommitted changes outside the commit are stashed, or a clean checkout of the commit is used), never a working tree that CI cannot see
 
+**Test host and static linking.** The `casjaysdev/rust` image's host is `x86_64-unknown-linux-musl`, and a static-linked host cannot build proc-macro crates (`askama_derive`, `thiserror`, `serde_derive`, ...): Cargo stops with "cannot produce proc-macro for `...` as the target `x86_64-unknown-linux-musl` does not support these crate types". So `+crt-static` is NEVER set through `RUSTFLAGS`, `[build] rustflags` or a `[target.*]` entry that a command without `--target` reads; the unit-test commands (`cargo test`, `cargo clippy`, `cargo llvm-cov`) run with no static flag and no `--target`, which builds and runs the tests on the image's host (dynamic musl). The static flag belongs to the release and cross builds only, passed on a command that names `--target` (`--config "target.{triple}.rustflags=['-C','target-feature=+crt-static']"`), which keeps build scripts and proc-macros out of its reach, and the artifact is then checked static (`file`/`ldd`) as the build steps require. Verified in the image: a crate using `askama` tests green with no flag, fails with the error above under `RUSTFLAGS="-C target-feature=+crt-static"`, and builds and tests green with `--target x86_64-unknown-linux-musl` plus the `--config` form.
+
 **When to use (Local Development - NOT CI/CD):**
 
 | Command | Purpose | Output | When to Use |
 |---------|---------|--------|-------------|
-| `make build` | **Debug binaries** | `$PROJECT_TMP_DIR/rust/bin/` (all 7 platforms) | Active coding, debugging, cross-platform verification |
+| `make build` | **Debug binaries** | `$PROJECT_TMP_DIR/rust/bin/` (all 6 platforms) | Active coding, debugging, cross-platform verification |
 | `make test` | **Phase 1 + Phase 2 basic tier** | Coverage report | Before commits; after code changes |
-| `make release` | **Production binaries** | `$PROJECT_TMP_DIR/rust/release/` (all 7 platforms, source archive, checksums) | Checking the production artifacts locally |
+| `make release` | **Production binaries** | `$PROJECT_TMP_DIR/rust/release/` (all 6 platforms, source archive, checksums) | Checking the production artifacts locally |
 | `make docker` | **Container image** | Local image store | Container deployment |
 | `make clean` | **Housekeeping** | removes `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/` | Fresh start |
 | `make help` | **Target list** | Terminal | Finding the right target |
@@ -37256,7 +37362,6 @@ The **only** times binaries are copied are the CI/CD release process, the `make 
 | `{project_name}-darwin-amd64` | macOS AMD64 server binary |
 | `{project_name}-darwin-arm64` | macOS ARM64 (Apple Silicon) server binary |
 | `{project_name}-windows-amd64.exe` | Windows AMD64 server binary |
-| `{project_name}-windows-arm64.exe` | Windows ARM64 server binary |
 | `{project_name}-freebsd-amd64` | FreeBSD AMD64 server binary |
 
 ### CLI Binaries (If Project Has CLI)
@@ -37268,7 +37373,6 @@ The **only** times binaries are copied are the CI/CD release process, the `make 
 | `{project_name}-cli-darwin-amd64` | macOS AMD64 CLI binary |
 | `{project_name}-cli-darwin-arm64` | macOS ARM64 (Apple Silicon) CLI binary |
 | `{project_name}-cli-windows-amd64.exe` | Windows AMD64 CLI binary |
-| `{project_name}-cli-windows-arm64.exe` | Windows ARM64 CLI binary |
 | `{project_name}-cli-freebsd-amd64` | FreeBSD AMD64 CLI binary |
 
 ### Metadata Files (Always)
@@ -38670,10 +38774,6 @@ jobs:
             os: windows
             arch: amd64
             ext: .exe
-          - target: aarch64-pc-windows-gnullvm
-            os: windows
-            arch: arm64
-            ext: .exe
           - target: x86_64-unknown-freebsd
             os: freebsd
             arch: amd64
@@ -38870,10 +38970,6 @@ jobs:
             os: windows
             arch: amd64
             ext: .exe
-          - target: aarch64-pc-windows-gnullvm
-            os: windows
-            arch: arm64
-            ext: .exe
           - target: x86_64-unknown-freebsd
             os: freebsd
             arch: amd64
@@ -39065,10 +39161,6 @@ jobs:
           - target: x86_64-pc-windows-gnu
             os: windows
             arch: amd64
-            ext: .exe
-          - target: aarch64-pc-windows-gnullvm
-            os: windows
-            arch: arm64
             ext: .exe
           - target: x86_64-unknown-freebsd
             os: freebsd
@@ -39725,10 +39817,6 @@ jobs:
             os: windows
             arch: amd64
             ext: .exe
-          - target: aarch64-pc-windows-gnullvm
-            os: windows
-            arch: arm64
-            ext: .exe
           - target: x86_64-unknown-freebsd
             os: freebsd
             arch: amd64
@@ -39915,10 +40003,6 @@ jobs:
             os: windows
             arch: amd64
             ext: .exe
-          - target: aarch64-pc-windows-gnullvm
-            os: windows
-            arch: arm64
-            ext: .exe
           - target: x86_64-unknown-freebsd
             os: freebsd
             arch: amd64
@@ -40101,10 +40185,6 @@ jobs:
           - target: x86_64-pc-windows-gnu
             os: windows
             arch: amd64
-            ext: .exe
-          - target: aarch64-pc-windows-gnullvm
-            os: windows
-            arch: arm64
             ext: .exe
           - target: x86_64-unknown-freebsd
             os: freebsd
@@ -40761,20 +40841,6 @@ build:windows-amd64:
   rules:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
 
-build:windows-arm64:
-  <<: *rust-build
-  stage: build
-  script:
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm
-    - cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-arm64.exe
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
-  artifacts:
-    paths:
-      - ${PROJECT_NAME}-windows-arm64*.exe
-    expire_in: 1 week
-  rules:
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
-
 build:freebsd-amd64:
   <<: *rust-build
   stage: build
@@ -40826,7 +40892,6 @@ release:
     - build:darwin-amd64
     - build:darwin-arm64
     - build:windows-amd64
-    - build:windows-arm64
     - build:freebsd-amd64
     - test
   script:
@@ -40872,8 +40937,6 @@ release:
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-darwin-arm64?job=build:darwin-arm64"
         - name: "${PROJECT_NAME}-windows-amd64.exe"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-windows-amd64.exe?job=build:windows-amd64"
-        - name: "${PROJECT_NAME}-windows-arm64.exe"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-windows-arm64.exe?job=build:windows-arm64"
         - name: "${PROJECT_NAME}-freebsd-amd64"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-freebsd-amd64?job=build:freebsd-amd64"
         - name: "${PROJECT_NAME}-${RELEASE_VERSION}-sbom.cdx.json"
@@ -40901,13 +40964,12 @@ build:beta:
     - export COMMIT_ID="${CI_COMMIT_SHA:0:7}"
     - export BUILD_EPOCH="$(date -u +%s)"
   script:
-    # Build all 7 platforms via cargo zigbuild
+    # Build all 6 platforms via cargo zigbuild
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-amd64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-arm64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin && cp target/x86_64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-amd64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin && cp target/aarch64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-arm64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-amd64.exe
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-arm64.exe
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} ${PROJECT_NAME}-freebsd-amd64
     # Build CLI if exists
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-amd64; fi
@@ -40915,7 +40977,6 @@ build:beta:
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-amd64; fi
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-arm64; fi
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-amd64.exe; fi
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-freebsd-amd64; fi
     # SBOM ships in every channel (cargo-cyclonedx is pre-installed in casjaysdev/rust:latest)
     - cargo cyclonedx --format json --override-filename ${PROJECT_NAME}-${VERSION}-sbom
@@ -40973,8 +41034,6 @@ release:beta:
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-darwin-arm64?job=build:beta"
         - name: "${PROJECT_NAME}-windows-amd64.exe"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-windows-amd64.exe?job=build:beta"
-        - name: "${PROJECT_NAME}-windows-arm64.exe"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-windows-arm64.exe?job=build:beta"
         - name: "${PROJECT_NAME}-freebsd-amd64"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-freebsd-amd64?job=build:beta"
         - name: "${PROJECT_NAME}-${RELEASE_VERSION}-sbom.cdx.json"
@@ -40989,7 +41048,7 @@ release:beta:
     - if: $CI_COMMIT_TAG =~ /^\d{14}-beta$/
 
 # =============================================================================
-# DEVEL PLATFORM-BINARY RELEASE (Scheduled + main push) - All 7 platforms; not the :devel container image
+# DEVEL PLATFORM-BINARY RELEASE (Scheduled + main push) - All 6 platforms; not the :devel container image
 # =============================================================================
 
 build:devel:
@@ -41002,13 +41061,12 @@ build:devel:
     - echo "RELEASE_VERSION=${COMMIT_ID}" > release.env
     - export BUILD_EPOCH="$(date -u +%s)"
   script:
-    # Build all 7 platforms via cargo zigbuild
+    # Build all 6 platforms via cargo zigbuild
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-amd64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-arm64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin && cp target/x86_64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-amd64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin && cp target/aarch64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-arm64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-amd64.exe
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-arm64.exe
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} ${PROJECT_NAME}-freebsd-amd64
     # Build CLI if exists
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-amd64; fi
@@ -41016,7 +41074,6 @@ build:devel:
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-amd64; fi
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-arm64; fi
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-amd64.exe; fi
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-freebsd-amd64; fi
     # SBOM ships in every channel (cargo-cyclonedx is pre-installed in casjaysdev/rust:latest)
     - cargo cyclonedx --format json --override-filename ${PROJECT_NAME}-${VERSION}-sbom
@@ -41084,8 +41141,6 @@ release:devel:
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/${PROJECT_NAME}-darwin-arm64?job=build:devel"
         - name: "${PROJECT_NAME}-windows-amd64.exe"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/${PROJECT_NAME}-windows-amd64.exe?job=build:devel"
-        - name: "${PROJECT_NAME}-windows-arm64.exe"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/${PROJECT_NAME}-windows-arm64.exe?job=build:devel"
         - name: "${PROJECT_NAME}-freebsd-amd64"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/${PROJECT_NAME}-freebsd-amd64?job=build:devel"
         - name: "${PROJECT_NAME}-${RELEASE_VERSION}-sbom.cdx.json"
@@ -41296,7 +41351,7 @@ Jenkins provides equivalent functionality to GitHub Actions, Gitea Actions, and 
 | Setting | Value |
 |---------|-------|
 | Agents | `arm64`, `amd64` (both required) |
-| Build | All 7 platforms in parallel |
+| Build | All 6 platforms in parallel |
 | Triggers | Tag push (release and `*-beta`), main, scheduled daily |
 
 ## Triggers (Matching GitHub Actions)
@@ -41507,25 +41562,6 @@ pipeline {
                         '''
                     }
                 }
-                stage('Windows ARM64') {
-                    agent { label 'amd64' }
-                    steps {
-                        sh '''
-                            docker run --rm \
-                                --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-                                -v ${WORKSPACE}:/app \
-                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
-                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
-                                -v ${SCCACHE_CACHE}:/root/.cache/sccache \
-                                -v ${CARGO_TARGET}:/app/target \
-                                -w /app \
-                                casjaysdev/rust:latest \
-                                cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm
-                            cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${BINDIR}/${PROJECT_NAME}-windows-arm64.exe
-                        '''
-                    }
-                }
                 // FreeBSD
                 stage('FreeBSD AMD64') {
                     agent { label 'amd64' }
@@ -41650,25 +41686,6 @@ pipeline {
                         '''
                     }
                 }
-                stage('CLI Windows ARM64') {
-                    agent { label 'amd64' }
-                    steps {
-                        sh '''
-                            docker run --rm \
-                                --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-                                -v ${WORKSPACE}:/app \
-                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
-                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
-                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
-                                -v ${SCCACHE_CACHE}:/root/.cache/sccache \
-                                -v ${CARGO_TARGET}:/app/target \
-                                -w /app \
-                                casjaysdev/rust:latest \
-                                cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli
-                            cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${BINDIR}/${PROJECT_NAME}-cli-windows-arm64.exe
-                        '''
-                    }
-                }
                 stage('CLI FreeBSD AMD64') {
                     agent { label 'amd64' }
                     steps {
@@ -41697,7 +41714,7 @@ pipeline {
             agent { label 'amd64' }
             steps {
                 sh '''
-                    for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+                    for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
                         os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=".exe"
                         docker run --rm -v ${WORKSPACE}:/app -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} -v ${GO_CACHE}:/usr/local/share/go/pkg/mod -v ${GO_BUILD}:/usr/local/share/go/cache -w /app -e CGO_ENABLED=0 -e GOOS=$os -e GOARCH=$arch casjaysdev/go:latest \
                             go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-cli-gui-${os}-${arch}${ext} ./src/client
@@ -42437,7 +42454,7 @@ Use mode `0700` for the project root and run directories when they may hold cred
 | **Project-scoped concurrency** | At most ONE toolchain container (a `make` target, a `tests/*.sh` script or an ad-hoc run) for this project at any moment; coordinate only within this repository. Independent repositories may run concurrently and must not wait on a host-wide make/container lock. Sub-agents and forks never start containers: the main session runs the gate |
 | **Bounded** | Every routine container run has a time ceiling: the Makefile prefix wraps `docker run` in `timeout -k 30 $(DOCKER_TIMEOUT)` (default `3600`), and a script or an ad-hoc run does the same. Routine `make test` never includes performance, stress or soak runs. The 24-hour soak and 500,000-connection acceptance checks are explicit, manually started performance runs with their own documented resource and time limits; never pass their opt-in settings through the routine test target or its container. A timed-out run is diagnosed, never retried with the same value. The signal is forwarded to the container's PID 1, and anything that survives is removed by exact name (Docker Container Rules) |
 | **Teardown even on failure** | A script that starts a container, sidecar, network or volume removes it in a `trap cleanup EXIT INT TERM` handler registered BEFORE the first one starts (see "Test Scripts (tests/ directory)") - a failed or interrupted run leaves nothing behind |
-| **Browser sidecar** | The E2E `chromedp/headless-shell` sidecar lives only while `tests/e2e.sh` runs; it is never left running afterward |
+| **Browser sidecar** | The E2E WebDriver sidecar (`selenium/standalone-chromium`, or Chromium with `chromedriver` in the test image) lives only while `tests/e2e.sh` runs; it is never left running afterward |
 | **One shared buildx builder** | `multiarch-builder` serves every project; never a builder per project (each is a long-lived buildkit container) |
 | **Caches are mounts, not containers** | Compile and download caches are host directories mounted into each run; a long-lived container is never kept just to hold a warm cache |
 | **End-of-task check** | Before reporting done, `docker ps -a --filter "name=^{project_name}-"` lists nothing; anything listed is removed by exact name (Docker Container Rules) |
@@ -44121,7 +44138,7 @@ The table is illustrative — the rule is universal: enumerate IDEA.md's feature
 - **Responsive**: 375×812 viewport — no horizontal scroll, navigation usable (PART 16 mobile-first rules)
 - **i18n (PART 30)**: switching language changes rendered strings
 - **Forms**: validation errors render server-side (Tier 2) and inline (Tier 3); CSRF protection enforced on browser form POSTs (PART 16 → CSRF)
-- **Error pages**: 404 and 500 render the PART 16 themed error pages, not blank bodies or stack traces; the suite starts the server with `--debug` and triggers the 500 with `GET /debug/error500`, sending `Authorization: Bearer {operator token}` (the `server.token` read from the test server's `secrets.yml`) as an extra header for that one request (chromedp: `network.SetExtraHTTPHeaders`; thirtyfour: the DevTools command `Network.setExtraHTTPHeaders`), because the debug route stays operator-token protected, which exists only while the debug flag is on (production has no such route)
+- **Error pages**: 404 and 500 render the PART 16 themed error pages, not blank bodies or stack traces; the suite starts the server with `--debug` and triggers the 500 with `GET /debug/error500`, sending `Authorization: Bearer {operator token}` (the `server.token` read from the test server's `secrets.yml`) as an extra header for that one request (thirtyfour: the DevTools command `Network.setExtraHTTPHeaders`), because the debug route stays operator-token protected, which exists only while the debug flag is on (production has no such route)
 - **Static assets**: every referenced CSS/JS/image/font loads with 200
 - **Console**: zero JavaScript errors on every page visited (Tier 3)
 
@@ -44139,7 +44156,7 @@ The table is illustrative — the rule is universal: enumerate IDEA.md's feature
 | `make test` | Gates, unit and route tests, then the basic binary checks (`tests/run_tests.sh`) — the commit gate; NEVER runs E2E | Before every commit |
 | `./tests/e2e.sh` | Full E2E suite (all three tiers) | On demand: beta testing, pre-release, after major frontend work |
 
-`./tests/e2e.sh` follows the same manual, developer-initiated pattern as `./tests/incus.sh` and is Docker-wrapped: the E2E container needs Chromium + `chromedriver` (installed in the test image, or a headless-shell-style sidecar with chromedriver). In CI, E2E is at most a manually triggered job (`workflow_dispatch`) that uploads failure artifacts — it is never a required check and never blocks commits, merges, or releases. The sidecar starts under the `{project_name}-` name prefix, and `tests/e2e.sh` removes it in its `trap cleanup EXIT INT TERM` handler even when the run fails: a sidecar never outlives the script.
+`./tests/e2e.sh` follows the same manual, developer-initiated pattern as `./tests/incus.sh` and is Docker-wrapped: the E2E container needs Chromium + `chromedriver` (installed in the test image, or the `selenium/standalone-chromium` sidecar). In CI, E2E is at most a manually triggered job (`workflow_dispatch`) that uploads failure artifacts — it is never a required check and never blocks commits, merges, or releases. The sidecar starts under the `{project_name}-` name prefix, and `tests/e2e.sh` removes it in its `trap cleanup EXIT INT TERM` handler even when the run fails: a sidecar never outlives the script.
 
 ### AI Exploratory Pass (Discovery Only — NEVER the Gate)
 
@@ -44644,7 +44661,7 @@ Documentation uses MkDocs Material theme with dark/light/auto switching.
 | `translating.md` | ✓ | Translation guide for translators (format, glossary, review, credits) |
 | `stylesheets/dark.css` | Optional | Dark theme customization |
 | `stylesheets/light.css` | Optional | Light theme customization |
-| `requirements.txt` | ✓ | Python dependencies for MkDocs |
+| `requirements.txt` | ✓ | Python dependencies for MkDocs: the file is `docs/requirements.txt`, inside `docs/` and never at the repository root (the Read the Docs `requirements:` path below names it) |
 
 ## mkdocs.yml Template
 
@@ -49708,7 +49725,7 @@ display:
 - Accessibility requirements
 - Testing specific modes
 
-**Auto-detection remains default.** Config override is for users who explicitly want to force a mode. When both a display and an interactive terminal exist, the GUI wins; the TUI is only the fallback when no display is available. A command argument always beats every display mode.
+**Auto-detection remains default.** Config override is for users who explicitly want to force a mode. A remote session (SSH or Mosh) always uses the TUI, even when `DISPLAY` is set through X11 forwarding ("Why remote sessions skip GUI"); otherwise, when both a display and an interactive terminal exist, the GUI wins, and the TUI is only the fallback when no display is available. A command argument always beats every display mode.
 
 | Condition | Result |
 |-----------|--------|
@@ -53166,7 +53183,7 @@ make docker
 - [ ] Static binary, no exceptions
 - [ ] Single binary with ALL assets embedded
 - [ ] No external runtime dependencies beyond the documented overlay daemons (`tor`, `i2pd`: used only when present, the server runs without them)
-- [ ] Builds for 7 platforms (3 OS × 2 arch + freebsd/amd64)
+- [ ] Builds for 6 platforms (linux and darwin × 2 arch, windows/amd64, freebsd/amd64)
 - [ ] Binary handles ALL initialization (no setup scripts)
 - [ ] Creates directories on first run
 - [ ] Sets permissions based on run context
@@ -53857,7 +53874,7 @@ make docker
 
 ### Build Requirements
 
-- [ ] All 7 platforms built (3 OS × 2 arch + freebsd/amd64)
+- [ ] All 6 platforms built (linux and darwin × 2 arch, windows/amd64, freebsd/amd64)
 - [ ] Static binary for all builds
 - [ ] Version injected via build flags
 - [ ] Checksums generated (SHA256)
@@ -54578,7 +54595,7 @@ Implement the required client, then any project-specific optional features:
 ### Phase 3: Polish & Release
 
 1. **Run full test suite** - Ensure everything works
-2. **Build all 7 platforms** - Verify cross-platform builds
+2. **Build all 6 platforms** - Verify cross-platform builds
 3. **Test Docker images** - All compose files work
 4. **Complete README.md** - Production-first documentation
 5. **Complete LICENSE.md** - Include all embedded licenses
@@ -54629,7 +54646,7 @@ Implement the required client, then any project-specific optional features:
 - [ ] `ci.yml` and `release.yml` use `container: image: casjaysdev/rust:latest` — no `ensure-build-image` pre-flight, no `build-toolchain.yml`
 - [ ] CI/CD workflows configured
 - [ ] Automated builds work
-- [ ] Multi-platform builds work (7 platforms)
+- [ ] Multi-platform builds work (6 platforms)
 
 ### Documentation
 
@@ -54694,7 +54711,7 @@ Implement the required client, then any project-specific optional features:
 
 A successfully bootstrapped project should:
 
-✅ Compile to a single static binary for all 7 platforms
+✅ Compile to a single static binary for all 6 platforms
 ✅ Run in Docker with proper configuration
 ✅ Have working WebUI with theme support (light/dark/auto)
 ✅ Configure all server settings via `server.yml` (no admin web UI, no runtime mutation API)
