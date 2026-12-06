@@ -71408,13 +71408,14 @@ impl DomainService {
 /// IP lookup services, asked in this order; the first is the default. Each answers the caller's
 /// address as plain text over whichever family the request used; a service that does not answer
 /// one family (some are IPv4-only) is skipped for it.
+/// Plain http on purpose: the answer is one bare address used only as a display and DNS-instruction hint, never a credential, and it is parsed as an IP before use.
 const IP_LOOKUP_SERVICES: [&str; 6] = [
-    "https://ifcfg.us",
-    "https://ifconfig.co",
-    "https://ifconfig.me/ip",
-    "https://api.ipify.org",
-    "https://icanhazip.com",
-    "https://checkip.amazonaws.com",
+    "http://ifcfg.us",
+    "http://ifconfig.co",
+    "http://ifconfig.me/ip",
+    "http://api.ipify.org",
+    "http://icanhazip.com",
+    "http://checkip.amazonaws.com",
 ];
 
 // discover_public_ips discovers our public IP addresses
