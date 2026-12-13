@@ -3718,10 +3718,7 @@ struct Config {
 
 **YAML comments - same rule:**
 ```yaml
-# Enable multi-user mode
-enabled: false
-
-# User registration creation mode (when enabled)
+# User registration mode
 # Options: open (default), private
 registration:
   mode: open
@@ -4410,7 +4407,7 @@ ls -la docker/
 | **No references** | Zero mentions of users, orgs, or custom domains in code |
 | **No conditionals** | No `if multi_user_enabled` or `if orgs_enabled` checks |
 | **No stubs** | No placeholder functions, empty tables, or "future" comments |
-| **No config options** | No `user.enabled`, `org.enabled` or similar toggle settings for a part the project does not use: the key table's `user.enabled` (default `false`, admin-only versus multi-user) exists only where PART 34 is implemented |
+| **No config options** | No `user.enabled: false` or similar toggle settings |
 | **No UI elements** | No hidden/disabled menu items for unused features |
 
 **The code should be written as if the unused features never existed.**
@@ -9241,7 +9238,6 @@ metrics:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `user.preferences.use_tor_network` | `null` | Per-user Tor outbound: empty inherits `tor.use_network` |
-| `user.enabled` | `false` | Multi-user mode (false: admin only) |
 | `user.registration.mode` | `open` | `open` (self-registration) or `private` (admin adds users) |
 | `user.registration.require_email_verification` | `true` | Require a verified e-mail; automatic when SMTP is unavailable |
 | `user.registration.email_verify_ttl` | `48h` | Verification link lifetime, 1h to 7d |
@@ -9267,7 +9263,6 @@ metrics:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `org.enabled` | `true` | Organizations and teams |
 | `org.creation.mode` | `open` | `open`, `invite`, `admin_only` or `disabled` |
 | `org.profile.default_visibility` | `public` | Visibility of a new organization profile |
 | `org.members.default_role` | `member` | Role of a new member |
@@ -18646,7 +18641,7 @@ pub fn extract_context_from_path(
 
 ### Auth Routes
 
-**ALL projects require auth routes. The same routes handle both Server Admins and regular users (if multi-user enabled).** Registration, email verification, direct-user activation and user-invite routes (the browser routes and their API mirrors alike) exist only while multi-user mode is on (`user.enabled`): with it off they are not mounted and answer `404` in the route tables, the page inventory, the auth API inventory and the OpenAPI document (`x-mounted-when`: multi-user enabled); the Server Admin invite and every login route always exist.
+**ALL projects require auth routes. The same routes handle both Server Admins and regular users (when PART 34 is implemented).** Registration, email verification, direct-user activation and user-invite routes (the browser routes and their API mirrors alike) exist only when the project implements PART 34 (multi-user): otherwise they are not mounted and answer `404` in the route tables, the page inventory, the auth API inventory and the OpenAPI document (`x-mounted-when`: multi-user implemented); the Server Admin invite and every login route always exist.
 
 **Required Routes (all projects).** The OIDC, LDAP, SAML and external-username rows below are part of every project's embedded route superset, so the route table and the embedded OpenAPI document stay identical across projects; each carries `x-mounted-when` and is mounted only while at least one provider of that kind is configured and enabled (the external-username row: while any OIDC, LDAP or SAML provider is). Until then the route is not mounted, answers the router's normal `404` and is absent from the served OpenAPI document ("Optional routes" of the OpenAPI rules; the same rule as "Provider route mount conditions"); a project whose IDEA.md excludes SSO therefore ships them dormant and needs no provider code beyond the template:
 
@@ -22928,7 +22923,7 @@ pub struct FeaturesInfo {
     pub cache: CacheInfo,
 
     // --- PROJECT-SPECIFIC: Add when optional features are used ---
-    // When used, show actual status (admin can enable/disable):
+    // When used, show actual status (true when the project implements the PART):
     //
     // PART 34: pub multi_user: bool,
     // PART 35: pub organizations: bool,
@@ -23292,9 +23287,9 @@ pub struct StatsInfo {
         <li class="feature-enabled">🌍 GeoIP (always active)</li>
         <!-- PROJECT-SPECIFIC: If using optional PARTS, show actual status -->
         <!-- <li class="feature-enabled">👥 Multi-User</li> -->           <!-- if enabled -->
-        <!-- <li class="feature-disabled">👥 Multi-User</li> -->          <!-- if disabled by admin -->
+        <!-- <li class="feature-disabled">👥 Multi-User</li> -->          <!-- if the project does not implement it -->
         <!-- <li class="feature-enabled">🏢 Organizations</li> -->
-        <!-- <li class="feature-disabled">🏢 Organizations</li> -->       <!-- if disabled by admin -->
+        <!-- <li class="feature-disabled">🏢 Organizations</li> -->       <!-- if the project does not implement it -->
       </ul>
     </section>
 
@@ -23600,9 +23595,9 @@ features.geoip: active
 features.cache.fallback: false
 # features.database.fallback: false is printed here only with a remote primary database (this example is local SQLite)
 # PROJECT-SPECIFIC: If using optional PARTS, show actual status
-# features.multi_user: true       (or false if admin disabled)
-# features.organizations: false   (disabled by admin)
-# Mapping: features.multi_user is the effective user.enabled (PART 34); features.organizations is true only when Multi-User is true AND orgs.enabled (PART 35) is true, and is false (never absent) otherwise
+# features.multi_user: true       (false if the project does not implement PART 34)
+# features.organizations: false   (false if the project does not implement PART 35)
+# Mapping: features.multi_user is true when the project implements PART 34; features.organizations is true only when it also implements PART 35, and both are false (never absent) otherwise
 
 # 7. Checks
 checks.database: ok
@@ -36220,7 +36215,7 @@ page:
 |-----------|--------------|----------------|
 | **Admin** | `/server/{admin_path}/**` ONLY | Admin credentials (username/password) |
 | **Guest/Anon** | `/**` (except `/server/{admin_path}`) | None |
-| **Normal User** | `/**` (except `/server/{admin_path}`) | User account (if multi-user enabled) |
+| **Normal User** | `/**` (except `/server/{admin_path}`) | User account (when PART 34 is implemented) |
 
 **Admin credentials are stored in `users.db` (admins table), NOT in config file.**
 
@@ -37272,7 +37267,7 @@ Admin Panel Header:
 - Project name/logo at top
 - No links to the public site of its own: the login page is not a shell exception, so it carries the shared header and footer (including the shell's brand link to `/`), and the card adds no further public links
 - Version number at bottom (small)
-- No standing "Forgot password" link on the page: the only place the link appears is the generic failed-login message (see "Generic Errors"), and only when `user.enabled` is true (admins recover with their recovery keys or the CLI)
+- No standing "Forgot password" link on the page: the only place the link appears is the generic failed-login message (see "Generic Errors"), and only when the project implements PART 34 (admins recover with their recovery keys or the CLI)
 - The operator-token form submits only by POST with CSRF protection after initial setup. It sends only the `server_token` field; account-credential fields and `server_token` are mutually exclusive, and ambiguous or invalid submissions receive the same generic login error. The field is cleared after every response and its value is never echoed, logged, or stored in browser storage. A valid token creates the persistent server-side admin session; refreshes never re-submit it.
 
 ### Dashboard (`/server/{admin_path}`)
@@ -38876,7 +38871,7 @@ fn generate_agent_connection_command(server_url: &str, token: &str, org_slug: Op
 }
 ```
 
-**Scope and route resolution.** The token prefix says the scope (`adm_` admin, `usr_` user, `org_` organization); the agent builds its register route from it. An `org_` token alone does not name its organization, so the enrollment carries the slug: the generated command ends with `--org {slug}` (the flag is also read from `{PROJECT_NAME}_AGENT_ORG` and `auth.org`), the slug is shown with the token, and an `org_` token with no slug is an error ("an organization agent needs --org"), never a guess and never an enumeration of organizations. `adm_` and `usr_` agents need no slug. Organization agents exist only when organizations are enabled (PART 35, `orgs.enabled` true): with them disabled the `org_` prefix, the `--org` flag, the `auth.org` key and the `/orgs/{slug}/agents` routes are absent, and every other rule of this PART is unchanged.
+**Scope and route resolution.** The token prefix says the scope (`adm_` admin, `usr_` user, `org_` organization); the agent builds its register route from it. An `org_` token alone does not name its organization, so the enrollment carries the slug: the generated command ends with `--org {slug}` (the flag is also read from `{PROJECT_NAME}_AGENT_ORG` and `auth.org`), the slug is shown with the token, and an `org_` token with no slug is an error ("an organization agent needs --org"), never a guess and never an enumeration of organizations. `adm_` and `usr_` agents need no slug. Organization agents exist only when the project implements organizations (PART 35): without them the `org_` prefix, the `--org` flag, the `auth.org` key and the `/orgs/{slug}/agents` routes are absent, and every other rule of this PART is unchanged.
 
 **Agent Name Default:**
 ```rust
@@ -65845,7 +65840,7 @@ fn generate_agent_command(server_url: &str, token: &str) -> String {
 | User | `usr_` (scope `agent`) | User settings | `/api/{api_version}/users/agents/*` |
 | Org | `org_` (scope `agent`) | Org settings | `/api/{api_version}/orgs/{slug}/agents/*` |
 
-The Org row, `--org` and `auth.org` exist only when organizations are enabled (PART 35, `orgs.enabled` true); with organizations disabled there is no `org_` token, no `--org` flag, no `auth.org` key and no `/orgs/{slug}/agents` route (it answers 404), and only the Admin and User rows apply.
+The Org row, `--org` and `auth.org` exist only when the project implements organizations (PART 35); without them there is no `org_` token, no `--org` flag, no `auth.org` key and no `/orgs/{slug}/agents` route (it answers 404), and only the Admin and User rows apply.
 
 ```rust
 use rand::Rng;
@@ -66564,9 +66559,6 @@ Add this section to the project's `SPEC.md` (create the file when it is missing)
 **Config setting** (the whole user configuration lives under `user` (singular), never a top-level `users:`):
 ```yaml
 user:
-  # Enable multi-user mode
-  enabled: true
-
   registration:
     # Registration mode: open, private
     # Default: anyone can self-register
@@ -67382,7 +67374,7 @@ User receives the `password_reset_admin` email (PART 18):
 | Scenario | Error Message |
 |----------|---------------|
 | Username/email taken | `Unable to complete registration. [Forgot credentials?](/server/auth/password/forgot)` |
-| Login failed (any reason) | `Invalid credentials.` followed by `[Forgot password?](/server/auth/password/forgot)` only when `user.enabled` is true |
+| Login failed (any reason) | `Invalid credentials.` followed by `[Forgot password?](/server/auth/password/forgot)` only when the project implements PART 34 |
 | Reset request | `If an account exists, instructions have been sent.` |
 
 **Why Generic Errors?**
@@ -67755,7 +67747,7 @@ auth:
           - "platform-admins"
           - "infra-admins"
           - "ops-admins"
-        # Map external groups to user roles (if multi-user enabled)
+        # Map external groups to user roles (when PART 34 is implemented)
         role_mapping:
           admin: ["admins", "administrators", "app-admins", "app-administrators", "platform-admins"]
           moderator: ["moderators", "support", "support-staff", "helpdesk", "reviewers"]
@@ -67817,7 +67809,7 @@ auth:
           - "cn=app-administrators,ou=groups,dc=example,dc=com"
           - "cn=platform-admins,ou=groups,dc=example,dc=com"
           - "cn=infra-admins,ou=groups,dc=example,dc=com"
-        # Map LDAP groups to user roles (if multi-user enabled)
+        # Map LDAP groups to user roles (when PART 34 is implemented)
         role_mapping:
           admin:
             - "cn=admins,ou=groups,dc=example,dc=com"
@@ -67890,7 +67882,7 @@ auth:
         sign_requests: true
         # Allowed clock skew when validating assertion NotBefore/NotOnOrAfter
         clock_skew: 2m
-        # Require explicit provisioning by default; set true only when automatic account creation is intended (ONLY if multi-user enabled)
+        # Require explicit provisioning by default; set true only when automatic account creation is intended (ONLY when PART 34 is implemented)
         auto_register: false
         # Map SAML assertion attributes to user fields
         attribute_mapping:
@@ -67916,7 +67908,7 @@ auth:
           - "server-admins"
           - "app-administrators"
           - "platform-admins"
-        # Map SAML group assertions to user roles (if multi-user enabled)
+        # Map SAML group assertions to user roles (when PART 34 is implemented)
         role_mapping:
           admin: ["admins", "administrators", "app-admins", "app-administrators", "platform-admins"]
           moderator: ["moderators", "support", "support-staff", "helpdesk", "reviewers"]
@@ -67961,11 +67953,11 @@ auth:
 - External identity support for Server Admins MUST include OIDC, LDAP, and SAML 2.0 (SAML is feature-gated at build time; see PART 3)
 - OIDC, LDAP, and SAML MUST each support multiple named providers
 - All OIDC, LDAP, and SAML providers MUST be manageable from the Admin WebUI under `/server/{admin_path}/security/auth/*`
-- If `user.enabled: true`, the same provider definitions MUST also apply the regular-user auth rules (`auto_register`, username resolution, and `role_mapping`)
-- If `user.enabled: false`, those same providers remain valid for Server Admin auth only
+- When the project implements PART 34, the same provider definitions MUST also apply the regular-user auth rules (`auto_register`, username resolution, and `role_mapping`)
+- When it does not, those same providers remain valid for Server Admin auth only
 - Provider identity is part of the stored source value: `oidc:{provider}`, `ldap:{provider}`, or `saml:{provider}`
 
-**Why regular-user OIDC/LDAP/SAML support matters:** organizations that already run OIDC, LDAP, or SAML expect the app to plug into their existing identity infrastructure instead of forcing a second local account system. When multi-user mode is enabled, the project MUST support regular-user external login so the app fits into the operator's existing SSO/directory environment.
+**Why regular-user OIDC/LDAP/SAML support matters:** organizations that already run OIDC, LDAP, or SAML expect the app to plug into their existing identity infrastructure instead of forcing a second local account system. When the project implements PART 34, the project MUST support regular-user external login so the app fits into the operator's existing SSO/directory environment.
 
 **Common OIDC providers to support cleanly:**
 
@@ -68222,7 +68214,7 @@ auth:
 | OIDC Providers | Section | List of configured OIDC providers with add/edit/remove/test actions |
 | LDAP Providers | Section | List of configured LDAP providers with add/edit/remove/test actions |
 | SAML Providers | Section | List of configured SAML providers with add/edit/remove/test actions, SP metadata download, and SP signing/encryption cert management (auto-generated self-signed or admin-supplied) |
-| Applies To | Readonly summary | Server Admin auth always; regular-user auth too when multi-user mode is enabled |
+| Applies To | Readonly summary | Server Admin auth always; regular-user auth too when the project implements PART 34 |
 | Admin Groups | Tag input | Per-provider groups that grant Server Admin access |
 | Role Mapping | Table | Per-provider mapping from external groups to application roles |
 | Test Connection | Button | Test one selected OIDC/LDAP/SAML provider (SAML: fetch/parse IdP metadata, validate SP cert, dry-run AuthnRequest) |
@@ -68275,9 +68267,6 @@ The routes are in the Auth API table and the exact steps are under "SAML API-mod
 
 ```yaml
 user:
-  # Enable multi-user mode (default: disabled = admin-only)
-  enabled: false
-
   registration:
     # Registration mode: open (default), private
     # - open: Anyone can self-register; Server Admin may also invite or directly create users
@@ -69908,7 +69897,7 @@ mysql://[username[:password]@]host[:port]/database[?params]
          ▼
 3. Configure application via admin panel
    - Set branding, SSL, etc.
-   - Create users (if multi-user mode)
+   - Create users (when PART 34 is implemented)
          │
          ▼
 4. Ready to migrate to cluster?
