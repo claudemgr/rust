@@ -18631,7 +18631,7 @@ Compliance status is an implementation checklist, not a certification claim. Eac
 
 | Data Type | Protection | Method |
 |-----------|------------|--------|
-| Login passwords | Always hashed | Argon2id |
+| Login passwords (only where a project defines account login) | Always hashed | Argon2id |
 | Backup password (`backup.encryption.password`) | Encrypted at rest (`enc:v1:`), never hashed, because the server must use it | AES-256-GCM at rest; Argon2id derives the archive key from it |
 | API tokens | Always hashed | SHA-256 |
 | Backups | Encrypted if password set | AES-256-GCM (derived key) |
@@ -40789,7 +40789,7 @@ If signing or attestation is required but keys/permissions are unavailable, stop
 
 **CI/CD workflows MUST:**
 - Use explicit `cargo --config .cargo/release-paths.toml build --release` commands with all flags visible
-- Never use local host paths for caches; a provider-native cache (`actions/cache` on GitHub, Gitea and Forgejo, `cache:` on GitLab) is optional, and no template workflow is required to define one
+- Never use a host path for caches other than the canonical project-scoped root `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}` (bind-mounted into containers; no checkout, home-directory or provider-specific tree); a provider-native cache (`actions/cache` on GitHub, Gitea and Forgejo, `cache:` on GitLab) is optional, and no template workflow is required to define one
 - Set VERSION, COMMIT_ID, BUILD_EPOCH explicitly; derive BUILD_DATE from BUILD_EPOCH (never a second independent `date` call)
 - Build all platforms in matrix: the Release, Beta and Devel workflows build every target; the CI workflow's `build` job is a compile gate for the container's own platform
 - Auto-cancel older in-progress runs for the same ref on push workflows targeting `main`
