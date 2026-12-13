@@ -5219,7 +5219,7 @@ web:
 server:
   fqdn: app.example.com
 db:
-  driver: postgres
+  driver: libsql
   url: ${DATABASE_URL}
 cache:
   type: valkey
