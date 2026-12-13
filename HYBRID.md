@@ -407,7 +407,8 @@ The deliverable for each supported target is **one statically linked binary** th
 | `x86_64-unknown-linux-musl` | fully static (musl libc) | Default Linux release target |
 | `aarch64-unknown-linux-musl` | fully static (musl libc) | Default ARM64 Linux release target |
 | `x86_64-unknown-freebsd` / `x86_64-unknown-netbsd` / `x86_64-unknown-openbsd` (and aarch64 equivalents) | native BSD libc, statically linked where the platform supports it | NOT musl — opt-in per IDEA.md |
-| `x86_64-pc-windows-gnu` | static CRT via `-C target-feature=+crt-static` | Single `.exe`; `casjaysdev/rust:latest` ships no MSVC toolchain — use `-gnu`, never `-msvc` |
+| `x86_64-pc-windows-gnu` | static CRT via `-C target-feature=+crt-static` | Single `.exe`; `casjaysdev/rust:latest` ships no MSVC toolchain — use `-gnu`/`-gnullvm`, never `-msvc` |
+| `aarch64-pc-windows-gnullvm` | static CRT via `-C target-feature=+crt-static` | Single `.exe`; use `-gnullvm`, not `-msvc` |
 | `x86_64-apple-darwin` / `aarch64-apple-darwin` | system frameworks only (Apple disallows static libSystem) | "Static" means: no third-party dynamic libraries; only Apple-provided frameworks |
 
 **Rules:**
@@ -1312,7 +1313,7 @@ Distribution artifact names follow the schema:
 | `{arch}` | `amd64`, `arm64`, `armv7`, `i686`, `riscv64`, … (`x86_64` → `amd64`, `aarch64` → `arm64`) |
 | `{.ext}` | `.exe` on Windows; empty everywhere else |
 
-**Normalization rules:** strip the `-musl` libc suffix (`x86_64-unknown-linux-musl` → `linux-amd64`, NOT `linux-amd64-musl` — static linkage is the project default so it's redundant to call out); strip the vendor token (`unknown`, `pc`, `apple`); strip the ABI token (`gnu`, `msvc`, `eabihf`, …) unless multiple ABIs of the same `{platform}-{arch}` ship in the same release, in which case append `-{abi}` after `{arch}`. `apple-darwin` → `darwin`; `pc-windows-gnu` → `windows`; `unknown-linux-musl` → `linux` — artifact names use Go-style OS/arch terms so Go and Rust releases are named identically.
+**Normalization rules:** strip the `-musl` libc suffix (`x86_64-unknown-linux-musl` → `linux-amd64`, NOT `linux-amd64-musl` — static linkage is the project default so it's redundant to call out); strip the vendor token (`unknown`, `pc`, `apple`); strip the ABI token (`gnu`, `msvc`, `eabihf`, …) unless multiple ABIs of the same `{platform}-{arch}` ship in the same release, in which case append `-{abi}` after `{arch}`. `apple-darwin` → `darwin`; `pc-windows-gnu`/`pc-windows-gnullvm` → `windows`; `unknown-linux-musl` → `linux` — artifact names use Go-style OS/arch terms so Go and Rust releases are named identically.
 
 **Worked examples:**
 
@@ -1322,6 +1323,7 @@ Distribution artifact names follow the schema:
 | `aarch64-unknown-linux-musl` | `{project_name}-linux-arm64` |
 | `armv7-unknown-linux-musleabihf` | `{project_name}-linux-armv7` |
 | `x86_64-pc-windows-gnu` | `{project_name}-windows-amd64.exe` |
+| `aarch64-pc-windows-gnullvm` | `{project_name}-windows-arm64.exe` |
 | `x86_64-apple-darwin` | `{project_name}-darwin-amd64` |
 | `aarch64-apple-darwin` | `{project_name}-darwin-arm64` |
 | `x86_64-unknown-freebsd` | `{project_name}-freebsd-amd64` |
@@ -1975,7 +1977,7 @@ cd /path/to/project && docker build -f docker/Dockerfile .
 | OS | Required |
 |----|----------|
 | Linux | YES |
-| FreeBSD | YES (amd64 is the required build target; arm64 is excluded: `aarch64-unknown-freebsd` is a Rust Tier 3 target, so the matrix is 6 platforms) |
+| FreeBSD | YES (amd64 is the required build target; arm64 is excluded: `aarch64-unknown-freebsd` is a Rust Tier 3 target, so the matrix is 7 platforms) |
 | OpenBSD, NetBSD | No required build: the BSD paths and `doas` rules apply to a build someone makes for them, and no architecture is required |
 | macOS (Intel and Apple Silicon) | YES |
 | Windows | YES |
@@ -6252,7 +6254,7 @@ Before proceeding, confirm you understand:
 |------|-------------|
 | Rust edition | Use the current stable Rust edition declared in `Cargo.toml` |
 | Toolchain channel | Stable by default; toolchain version pinned in `rust-toolchain.toml` |
-| Targets | Static targets pre-installed in the Docker image: `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, the Windows GNU target `x86_64-pc-windows-gnu` with `+crt-static` (`aarch64-pc-windows-gnullvm` is in the image but paused: it does not link yet, `dockersrc/rust/TODO.AI.md`) — the image ships no MSVC toolchain, so `*-pc-windows-msvc` is NOT buildable — Apple Silicon + x86_64 macOS. `x86_64-unknown-freebsd` is pre-installed; other BSD targets (`netbsd`, `openbsd`, aarch64 equivalents) are opt-in via `rustup target add` when IDEA.md declares them in scope (PART 0 → "Single Static Binary") |
+| Targets | Static targets pre-installed in the Docker image: `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, Windows GNU targets (`x86_64-pc-windows-gnu`, `aarch64-pc-windows-gnullvm`) with `+crt-static` — the image ships no MSVC toolchain, so `*-pc-windows-msvc` is NOT buildable — Apple Silicon + x86_64 macOS. `x86_64-unknown-freebsd` is pre-installed; other BSD targets (`netbsd`, `openbsd`, aarch64 equivalents) are opt-in via `rustup target add` when IDEA.md declares them in scope (PART 0 → "Single Static Binary") |
 | Formatting | `rustfmt` is required; default `max_width = 100` — do not override without a `rustfmt.toml` |
 | Linting | `clippy` is required |
 | Testing | `cargo test` is required |
@@ -6393,6 +6395,8 @@ rustflags = ["-C", "target-feature=+crt-static"]
 [target.x86_64-pc-windows-gnu]
 rustflags = ["-C", "target-feature=+crt-static"]
 
+[target.aarch64-pc-windows-gnullvm]
+rustflags = ["-C", "target-feature=+crt-static"]
 ```
 
 Release commands use the same Cargo `--config` path-remapping argument shown in the Rust API and SERVER templates before every `build` or `zigbuild --release` invocation. Debug and test builds omit it.
@@ -6441,6 +6445,7 @@ $PROJECT_TMP_DIR/rust/bin/
 ├── {project_name}-darwin-amd64
 ├── {project_name}-darwin-arm64
 ├── {project_name}-windows-amd64.exe
+├── {project_name}-windows-arm64.exe
 ├── {project_name}-freebsd-amd64
 ├── {project_name}-cli-linux-amd64      # Client distributions (if applicable)
 ├── {project_name}-cli-linux-arm64
@@ -6461,7 +6466,7 @@ $PROJECT_TMP_DIR/rust/bin/
 |----|---------------|
 | Linux | amd64, arm64 |
 | macOS (Darwin) | amd64, arm64 |
-| Windows | amd64 |
+| Windows | amd64, arm64 |
 | FreeBSD | amd64 (arm64 excluded: Rust Tier 3) |
 
 ## Makefile
@@ -6470,9 +6475,9 @@ $PROJECT_TMP_DIR/rust/bin/
 
 | Target | Purpose | Output Location | When to Use |
 |--------|---------|-----------------|-------------|
-| `build` | Debug binaries, all 6 platforms (symbols kept, no optimization) | `$PROJECT_TMP_DIR/rust/bin/` | Active coding, debugging, cross-platform verification |
+| `build` | Debug binaries, all 7 platforms (symbols kept, no optimization) | `$PROJECT_TMP_DIR/rust/bin/` | Active coding, debugging, cross-platform verification |
 | `test` | Lints, vulnerability scan, unit tests with coverage, then the binary checks (start, `--help`, `--version`, CLI) | Coverage report | Before every commit |
-| `release` | Production binaries, all 6 platforms (stripped, optimized), source archive and checksums; never tags or publishes | `$PROJECT_TMP_DIR/rust/release/` | Checking the production artifacts locally |
+| `release` | Production binaries, all 7 platforms (stripped, optimized), source archive and checksums; never tags or publishes | `$PROJECT_TMP_DIR/rust/release/` | Checking the production artifacts locally |
 | `docker` | Build the host-platform container image locally (no push: CI/CD publishes) | `$REGISTRY` tags | Container deployment |
 | `clean` | Remove `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/` | none | Fresh start |
 | `help` | List the targets (the default goal) | Terminal | Finding the right target |
@@ -6532,9 +6537,9 @@ CARGO_CACHE   ?= $(PROJECT_TMP_DIR)/rust/cargo
 SCCACHE_CACHE ?= $(PROJECT_TMP_DIR)/rust/sccache
 CARGO_TARGET  ?= $(PROJECT_TMP_DIR)/rust/target
 
-# Build targets — space-separated so the shell for-loops split correctly (all 6 platforms)
+# Build targets — space-separated so the shell for-loops split correctly (all 7 platforms)
 # freebsd/arm64 omitted — aarch64-unknown-freebsd is Rust Tier 3 (no prebuilt std, not in the build image)
-PLATFORMS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 freebsd/amd64
+PLATFORMS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 freebsd/amd64
 
 # Resource limits — overrideable; prevents any single container from starving concurrent agent builds
 # 8g, not 4g or 6g: a full test run is killed (exit 137) at 4g; 6g was the earlier default and left no headroom beside the Go projects' vulnerability scan, so the limit is the same 8g in every template
@@ -6603,6 +6608,7 @@ build: clean
 				darwin/amd64) TARGET="x86_64-apple-darwin" ;; \
 				darwin/arm64) TARGET="aarch64-apple-darwin" ;; \
 				windows/amd64) TARGET="x86_64-pc-windows-gnu" ;; \
+				windows/arm64) TARGET="aarch64-pc-windows-gnullvm" ;; \
 				freebsd/amd64) TARGET="x86_64-unknown-freebsd" ;; \
 				*) echo "Unknown platform: $$platform"; exit 1 ;; \
 			esac; \
@@ -6648,6 +6654,7 @@ release:
 				darwin/amd64) TARGET="x86_64-apple-darwin" ;; \
 				darwin/arm64) TARGET="aarch64-apple-darwin" ;; \
 				windows/amd64) TARGET="x86_64-pc-windows-gnu" ;; \
+				windows/arm64) TARGET="aarch64-pc-windows-gnullvm" ;; \
 				freebsd/amd64) TARGET="x86_64-unknown-freebsd" ;; \
 				*) echo "Unknown platform: $$platform"; exit 1 ;; \
 			esac; \
@@ -6758,7 +6765,7 @@ help:
 1. **Runs `clean` first** (removes previous build artifacts)
 2. Creates cache directories if needed
 3. Fetches crates (cached)
-4. Builds the DEBUG binaries under `$PROJECT_TMP_DIR/rust/bin/`: the local platform (`{project_name}`, plus `-cli` and `-agent` when they exist) and every platform (`{project_name}-{os}-{arch}`, 6 platforms)
+4. Builds the DEBUG binaries under `$PROJECT_TMP_DIR/rust/bin/`: the local platform (`{project_name}`, plus `-cli` and `-agent` when they exist) and every platform (`{project_name}-{os}-{arch}`, 7 platforms)
 5. Debug build: the `dev` cargo profile (debug info, no optimization), so a debugger or a backtrace shows real source lines; version info is still embedded via `build.rs` and env vars
 6. All builds via Docker (`casjaysdev/rust:latest`), in ONE container for the whole target (dependencies, the local binary and every platform in a single `sh -c` run, never a container per platform)
 7. Debug binaries are for development, debugging and the binary checks of `make test`; they are never published
@@ -6766,7 +6773,7 @@ help:
 **`make release`**
 
 1. Empties `$PROJECT_TMP_DIR/rust/release/` first and does not run `clean`
-2. Builds the PRODUCTION binaries for every platform into `$PROJECT_TMP_DIR/rust/release/{project_name}-{os}-{arch}` (6 platforms; the CLI and agent binaries too when they exist)
+2. Builds the PRODUCTION binaries for every platform into `$PROJECT_TMP_DIR/rust/release/{project_name}-{os}-{arch}` (7 platforms; the CLI and agent binaries too when they exist)
 3. Production build: the `release` cargo profile from `Cargo.toml` (optimized, stripped, LTO), release-only source path remapping, static musl binaries for Linux, version info embedded via `build.rs` and env vars
 4. Writes `$PROJECT_TMP_DIR/rust/release/version.txt` with the current version (unprefixed)
 5. Creates the source archive (excludes `.git`, `.github`, `.gitea`, `binaries/`, `releases/`) and generates `sha256.txt` / `sha512.txt` for every other staged release asset; neither manifest includes itself or the other manifest
@@ -6800,9 +6807,9 @@ help:
 
 | Command | Purpose | Output | When to Use |
 |---------|---------|--------|-------------|
-| `make build` | **Debug binaries** | `$PROJECT_TMP_DIR/rust/bin/` (all 6 platforms) | Active coding, debugging, cross-platform verification |
+| `make build` | **Debug binaries** | `$PROJECT_TMP_DIR/rust/bin/` (all 7 platforms) | Active coding, debugging, cross-platform verification |
 | `make test` | **Phase 1 + Phase 2 basic tier** | Coverage report | Before commits; after code changes |
-| `make release` | **Production binaries** | `$PROJECT_TMP_DIR/rust/release/` (all 6 platforms, source archive, checksums) | Checking the production artifacts locally |
+| `make release` | **Production binaries** | `$PROJECT_TMP_DIR/rust/release/` (all 7 platforms, source archive, checksums) | Checking the production artifacts locally |
 | `make docker` | **Container image** | Local image store | Container deployment |
 | `make clean` | **Housekeeping** | removes `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/` | Fresh start |
 | `make help` | **Target list** | Terminal | Finding the right target |
@@ -6893,7 +6900,7 @@ make release
 ## Release Artifacts
 
 - Primary binary follows the naming schema `{project_name}-{platform}-{arch}{.ext}` defined above — single statically linked file, `-musl`/vendor/ABI tokens stripped
-- Each release MUST publish artifacts for at minimum: `{project_name}-linux-amd64`, `{project_name}-linux-arm64`, `{project_name}-darwin-amd64`, `{project_name}-darwin-arm64`, `{project_name}-windows-amd64.exe`, `{project_name}-freebsd-amd64` (the 6-platform matrix; freebsd/arm64 is excluded as a Rust Tier 3 target; a subset is acceptable only when IDEA.md narrows platform scope); CLI client artifacts (`{project_name}-cli-*`) are published for the same platform matrix when `src/client/` exists
+- Each release MUST publish artifacts for at minimum: `{project_name}-linux-amd64`, `{project_name}-linux-arm64`, `{project_name}-darwin-amd64`, `{project_name}-darwin-arm64`, `{project_name}-windows-amd64.exe`, `{project_name}-windows-arm64.exe`, `{project_name}-freebsd-amd64` (the 7-platform matrix; freebsd/arm64 is excluded as a Rust Tier 3 target; a subset is acceptable only when IDEA.md narrows platform scope); CLI client artifacts (`{project_name}-cli-*`) are published for the same platform matrix when `src/client/` exists
 - A static-linkage verification step is part of release: `ldd` / `otool -L` / `dumpbin /dependents` output is captured and checked against an allowlist (kernel vDSO, Apple system frameworks, Windows kernel32/user32 etc.) — anything outside the allowlist fails the release
 - No companion files (no `.so`, `.dylib`, `.dll`, no asset bundles, no font directories) ship next to the binary
 - Include two aggregate checksum manifests covering every release asset — `sha256.txt` (SHA-256) and `sha512.txt` (SHA-512), standard `{hash}  {filename}` format — uploaded as release assets, never per-artifact sidecar files; computed LAST, after `version.txt`/source-archive/SBOM are added to the binaries directory, over the full and identical file list (`FILES="$(ls)"` captured once, reused for both manifests) so the two manifests always cover the same asset set and never hash each other
@@ -6910,6 +6917,7 @@ make release
 | `{project_name}-darwin-amd64` | macOS AMD64 binary |
 | `{project_name}-darwin-arm64` | macOS ARM64 (Apple Silicon) binary |
 | `{project_name}-windows-amd64.exe` | Windows AMD64 binary |
+| `{project_name}-windows-arm64.exe` | Windows ARM64 binary |
 | `{project_name}-freebsd-amd64` | FreeBSD AMD64 binary |
 
 ### Client Binaries (If Project Has a Companion Client)
@@ -6921,6 +6929,7 @@ make release
 | `{project_name}-cli-darwin-amd64` | macOS AMD64 client binary |
 | `{project_name}-cli-darwin-arm64` | macOS ARM64 (Apple Silicon) client binary |
 | `{project_name}-cli-windows-amd64.exe` | Windows AMD64 client binary |
+| `{project_name}-cli-windows-arm64.exe` | Windows ARM64 client binary |
 | `{project_name}-cli-freebsd-amd64` | FreeBSD AMD64 client binary |
 
 ### Metadata Files (Always)
@@ -40287,7 +40296,7 @@ This binary is one deliverable with two consumption modes (PART 2 → "Applicati
 
 | Artifact class | Produced by | Where |
 |---|---|---|
-| Native per-platform binaries (6-target matrix: linux/darwin × amd64/arm64 + windows/amd64 + freebsd/amd64 — `aarch64-unknown-freebsd` is Rust Tier 3 with no prebuilt std, so there is no FreeBSD ARM64 leg; darwin targets are pure-Rust/bundled-C only — the build image ships no Apple SDK, so crates linking macOS frameworks cannot build) | `cargo --config .cargo/release-paths.toml zigbuild --release --target $TARGET` | `release.yml` / `beta.yml` / `devel.yml` build job |
+| Native per-platform binaries (7-target matrix: linux/darwin/windows × amd64/arm64 + freebsd/amd64 — `aarch64-unknown-freebsd` is Rust Tier 3 with no prebuilt std, so there is no FreeBSD ARM64 leg; darwin targets are pure-Rust/bundled-C only — the build image ships no Apple SDK, so crates linking macOS frameworks cannot build) | `cargo --config .cargo/release-paths.toml zigbuild --release --target $TARGET` | `release.yml` / `beta.yml` / `devel.yml` build job |
 | Server-mode Docker image | `docker buildx build` against `docker/Dockerfile` | `docker.yml` |
 | Database migration check | Run migrations against a throwaway DB container before the image is tagged/pushed; fail the job on migration error (PART 10 → "Database") | `docker.yml` or a dedicated `migrate-check` job gating `build-standard` |
 
@@ -41031,6 +41040,10 @@ jobs:
             os: windows
             arch: amd64
             ext: .exe
+          - target: aarch64-pc-windows-gnullvm
+            os: windows
+            arch: arm64
+            ext: .exe
           - target: x86_64-unknown-freebsd
             os: freebsd
             arch: amd64
@@ -41249,6 +41262,10 @@ jobs:
             os: windows
             arch: amd64
             ext: .exe
+          - target: aarch64-pc-windows-gnullvm
+            os: windows
+            arch: arm64
+            ext: .exe
           - target: x86_64-unknown-freebsd
             os: freebsd
             arch: amd64
@@ -41450,6 +41467,10 @@ jobs:
           - target: x86_64-pc-windows-gnu
             os: windows
             arch: amd64
+            ext: .exe
+          - target: aarch64-pc-windows-gnullvm
+            os: windows
+            arch: arm64
             ext: .exe
           - target: x86_64-unknown-freebsd
             os: freebsd
@@ -42132,6 +42153,10 @@ jobs:
             os: windows
             arch: amd64
             ext: .exe
+          - target: aarch64-pc-windows-gnullvm
+            os: windows
+            arch: arm64
+            ext: .exe
           - target: x86_64-unknown-freebsd
             os: freebsd
             arch: amd64
@@ -42341,6 +42366,10 @@ jobs:
             os: windows
             arch: amd64
             ext: .exe
+          - target: aarch64-pc-windows-gnullvm
+            os: windows
+            arch: arm64
+            ext: .exe
           - target: x86_64-unknown-freebsd
             os: freebsd
             arch: amd64
@@ -42534,6 +42563,10 @@ jobs:
           - target: x86_64-pc-windows-gnu
             os: windows
             arch: amd64
+            ext: .exe
+          - target: aarch64-pc-windows-gnullvm
+            os: windows
+            arch: arm64
             ext: .exe
           - target: x86_64-unknown-freebsd
             os: freebsd
@@ -43197,6 +43230,20 @@ build:windows-amd64:
   rules:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
 
+build:windows-arm64:
+  <<: *rust-build
+  stage: build
+  script:
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm
+    - cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-arm64.exe
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
+  artifacts:
+    paths:
+      - ${PROJECT_NAME}-windows-arm64*.exe
+    expire_in: 1 week
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
+
 build:freebsd-amd64:
   <<: *rust-build
   stage: build
@@ -43252,6 +43299,7 @@ release:
     - build:darwin-amd64
     - build:darwin-arm64
     - build:windows-amd64
+    - build:windows-arm64
     - build:freebsd-amd64
     - test
   script:
@@ -43302,6 +43350,8 @@ release:
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-darwin-arm64?job=build:darwin-arm64"
         - name: "${PROJECT_NAME}-windows-amd64.exe"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-windows-amd64.exe?job=build:windows-amd64"
+        - name: "${PROJECT_NAME}-windows-arm64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-windows-arm64.exe?job=build:windows-arm64"
         - name: "${PROJECT_NAME}-freebsd-amd64"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-freebsd-amd64?job=build:freebsd-amd64"
   rules:
@@ -43320,12 +43370,13 @@ build:beta:
     - export BUILD_EPOCH="$(date -u +%s)"
     - export BUILD_DATE="$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")"
   script:
-    # Build all 6 platforms via cargo zigbuild
+    # Build all 7 platforms via cargo zigbuild
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-amd64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-arm64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin && cp target/x86_64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-amd64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin && cp target/aarch64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-arm64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-amd64.exe
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-arm64.exe
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} ${PROJECT_NAME}-freebsd-amd64
     # Build CLI if exists
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-amd64; fi
@@ -43333,6 +43384,7 @@ build:beta:
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-amd64; fi
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-arm64; fi
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-amd64.exe; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-freebsd-amd64; fi
     # VERSION is exported via dotenv so release:beta consumes the exact same
     # timestamp instead of recomputing it and risking drift
@@ -43398,13 +43450,15 @@ release:beta:
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-darwin-arm64?job=build:beta"
         - name: "${PROJECT_NAME}-windows-amd64.exe"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-windows-amd64.exe?job=build:beta"
+        - name: "${PROJECT_NAME}-windows-arm64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-windows-arm64.exe?job=build:beta"
         - name: "${PROJECT_NAME}-freebsd-amd64"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-freebsd-amd64?job=build:beta"
   rules:
     - if: $CI_COMMIT_TAG =~ /^\d{14}-beta$/
 
 # =============================================================================
-# DEVEL BUILDS (daily schedule + eligible code-changing main push) - All 6 platforms
+# DEVEL BUILDS (daily schedule + eligible code-changing main push) - All 7 platforms
 # =============================================================================
 
 build:devel:
@@ -43419,12 +43473,13 @@ build:devel:
     - export BUILD_EPOCH="$(date -u +%s)"
     - export BUILD_DATE="$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")"
   script:
-    # Build all 6 platforms via cargo zigbuild
+    # Build all 7 platforms via cargo zigbuild
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-amd64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-arm64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin && cp target/x86_64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-amd64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin && cp target/aarch64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-arm64
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-amd64.exe
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-arm64.exe
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} ${PROJECT_NAME}-freebsd-amd64
     # Build CLI if exists
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-amd64; fi
@@ -43432,6 +43487,7 @@ build:devel:
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-amd64; fi
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-arm64; fi
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-amd64.exe; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-freebsd-amd64; fi
   artifacts:
     paths:
@@ -43503,6 +43559,8 @@ release:devel:
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/${PROJECT_NAME}-darwin-arm64?job=build:devel"
         - name: "${PROJECT_NAME}-windows-amd64.exe"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/${PROJECT_NAME}-windows-amd64.exe?job=build:devel"
+        - name: "${PROJECT_NAME}-windows-arm64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/${PROJECT_NAME}-windows-arm64.exe?job=build:devel"
         - name: "${PROJECT_NAME}-freebsd-amd64"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/${PROJECT_NAME}-freebsd-amd64?job=build:devel"
   rules:
@@ -43703,7 +43761,7 @@ Jenkins provides equivalent functionality to GitHub Actions, Gitea Actions, and 
 | Setting | Value |
 |---------|-------|
 | Agents | `arm64`, `amd64` (both required) |
-| Build | All 6 platforms in parallel |
+| Build | All 7 platforms in parallel |
 | Triggers | Tag push (release and `*-beta`), main, scheduled daily |
 
 ## Triggers (Matching GitHub Actions)
@@ -43909,6 +43967,24 @@ pipeline {
                         '''
                     }
                 }
+                stage('Windows ARM64') {
+                    agent { label 'amd64' }
+                    steps {
+                        sh '''
+                            docker run --rm \
+                                --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
+                                -v ${WORKSPACE}:/app \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
+                                -v ${SCCACHE_CACHE}:/root/.cache/sccache \
+                                -v ${CARGO_TARGET}:/app/target \
+                                -w /app \
+                                casjaysdev/rust:latest \
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm
+                            cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${BINDIR}/${PROJECT_NAME}-windows-arm64.exe
+                        '''
+                    }
+                }
                 // FreeBSD
                 stage('FreeBSD AMD64') {
                     agent { label 'amd64' }
@@ -44027,6 +44103,24 @@ pipeline {
                         '''
                     }
                 }
+                stage('CLI Windows ARM64') {
+                    agent { label 'amd64' }
+                    steps {
+                        sh '''
+                            docker run --rm \
+                                --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
+                                -v ${WORKSPACE}:/app \
+                                -v ${CARGO_CACHE}/registry:/usr/local/share/cargo/registry \
+                                -v ${CARGO_CACHE}/git:/usr/local/share/cargo/git \
+                                -v ${SCCACHE_CACHE}:/root/.cache/sccache \
+                                -v ${CARGO_TARGET}:/app/target \
+                                -w /app \
+                                casjaysdev/rust:latest \
+                                cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli
+                            cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${BINDIR}/${PROJECT_NAME}-cli-windows-arm64.exe
+                        '''
+                    }
+                }
                 stage('CLI FreeBSD AMD64') {
                     agent { label 'amd64' }
                     steps {
@@ -44054,7 +44148,7 @@ pipeline {
             agent { label 'amd64' }
             steps {
                 sh '''
-                    for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+                    for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
                         os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=".exe"
                         docker run --rm -v ${WORKSPACE}:/app -v ${GO_CACHE}:/usr/local/share/go/pkg/mod -v ${GO_BUILD}:/usr/local/share/go/cache -w /app -e CGO_ENABLED=0 -e GOOS=$os -e GOARCH=$arch casjaysdev/go:latest \
                             go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-cli-gui-${os}-${arch}${ext} ./src/client
@@ -51424,7 +51518,7 @@ All gates run inside the project Docker image — never on the host.
 - [ ] `LICENSE.md` regenerated and committed if `Cargo.lock` changed; CI license-drift check is green
 - [ ] Release materials accurately identify the project license and separately licensed components; required copyleft, source, relinking, replacement, and notice obligations are met
 - [ ] Artifact filenames follow `{project_name}-{platform}-{arch}{.ext}` with `-musl`/vendor/ABI tokens stripped
-- [ ] Artifacts cover the supported target matrix declared in IDEA.md (defaults: `{project_name}-linux-{amd64,arm64}`, `{project_name}-windows-amd64.exe`, `{project_name}-darwin-{amd64,arm64}`)
+- [ ] Artifacts cover the supported target matrix declared in IDEA.md (defaults: `{project_name}-linux-{amd64,arm64}`, `{project_name}-windows-{amd64,arm64}.exe`, `{project_name}-darwin-{amd64,arm64}`)
 - [ ] SBOM generated via `cargo-cyclonedx` and published with the release; provenance/attestation included when the platform supports it
 - [ ] Packaging metadata matches the supported server (web frontend + REST/GraphQL) and client (CLI/TUI) surfaces
 - [ ] Backup and restore were exercised against a built release binary, not just in-tree via `cargo test`
