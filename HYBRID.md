@@ -41234,7 +41234,6 @@ jobs:
           subject-path: binaries/*
 
       - name: Create Release
-        # v3.0.2
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
@@ -41430,7 +41429,6 @@ jobs:
           subject-path: binaries/*
 
       - name: Create Release
-        # v3.0.2
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
         with:
           tag_name: ${{ needs.version.outputs.tag }}
@@ -41643,7 +41641,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
       - name: Create Release
-        # v3.0.2
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
         with:
           tag_name: devel
@@ -42342,12 +42339,25 @@ jobs:
           sha256sum $FILES > sha256.txt
           sha512sum $FILES > sha512.txt
 
+      - name: Generate release notes
+        run: |
+          # the change set since the previous tag of the same kind, plus a breaking-changes section (BREAKING CHANGE in a commit message)
+          git fetch --quiet --tags --unshallow 2>/dev/null || git fetch --quiet --tags
+          PREV="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${{ env.RELEASE_TAG }}^" 2>/dev/null || true)"
+          RANGE="${PREV:+$PREV..}${{ env.RELEASE_TAG }}"
+          {
+            echo "## Changes"
+            git log --no-merges --format='- %s (%h)' "$RANGE"
+            BREAKING="$(git log --no-merges --format='- %s (%h)' --grep='BREAKING CHANGE' "$RANGE")"
+            if [ -n "$BREAKING" ]; then echo; echo "## Breaking changes"; echo "$BREAKING"; fi
+          } > release-notes.md
+
       - name: Create Release
-        # v3.0.2
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           files: binaries/*
+          body_path: release-notes.md
 ```
 
 ## Beta Workflow (Gitea/Forgejo Actions)
@@ -42529,13 +42539,26 @@ jobs:
           sha256sum $FILES > sha256.txt
           sha512sum $FILES > sha512.txt
 
+      - name: Generate release notes
+        run: |
+          # the change set since the previous tag of the same kind, plus a breaking-changes section (BREAKING CHANGE in a commit message)
+          git fetch --quiet --tags --unshallow 2>/dev/null || git fetch --quiet --tags
+          PREV="$(git describe --tags --abbrev=0 --match '*-beta' "${{ env.RELEASE_TAG }}^" 2>/dev/null || true)"
+          RANGE="${PREV:+$PREV..}${{ env.RELEASE_TAG }}"
+          {
+            echo "## Changes"
+            git log --no-merges --format='- %s (%h)' "$RANGE"
+            BREAKING="$(git log --no-merges --format='- %s (%h)' --grep='BREAKING CHANGE' "$RANGE")"
+            if [ -n "$BREAKING" ]; then echo; echo "## Breaking changes"; echo "$BREAKING"; fi
+          } > release-notes.md
+
       - name: Create Release
-        # v3.0.2
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
         with:
           tag_name: ${{ needs.version.outputs.tag }}
           name: ${{ env.VERSION }}
           files: binaries/*
+          body_path: release-notes.md
           prerelease: true
 ```
 
@@ -42738,7 +42761,6 @@ jobs:
             "${{ gitea.server_url }}/api/v1/repos/${{ gitea.repository }}/tags/devel" || true
 
       - name: Create Release
-        # v3.0.2
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
         with:
           tag_name: devel
