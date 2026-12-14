@@ -22577,7 +22577,7 @@ zone "example.com" {
 
 | Priority | Source |
 |----------|--------|
-| 1 | Reverse Proxy Headers (`X-Forwarded-Host`, etc.) |
+| 1 | Reverse Proxy Headers (`X-Forwarded-Host`, etc.), only from a trusted original TCP peer (PART 12 "Trusted Proxies"); then the request `Host` header under the rule of PART 8 "Resolution Order" |
 | 2 | `DOMAIN` env var |
 | 3 | `gethostname()` |
 | 4 | `$HOSTNAME` env var |
@@ -22637,7 +22637,13 @@ pub fn get_host_from_request(
         }
     }
 
-    // 2. Fall back to static resolution
+    // 2. The request Host header, when it is a valid host name and DOMAIN is empty or lists it
+    // (PART 8 "Resolution Order": the request Host header rule)
+    if let Some(host) = allowed_request_host(headers) {
+        return host;
+    }
+
+    // 3. Fall back to static resolution
     get_fqdn(project_name, dev_mode)
 }
 
