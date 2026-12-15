@@ -42252,6 +42252,10 @@ docker:build:
         --label "org.opencontainers.image.url=${CI_PROJECT_URL}" \
         --label "org.opencontainers.image.source=${CI_PROJECT_URL}" \
         --label "org.opencontainers.image.documentation=${CI_PROJECT_URL}" \
+        --label "maintainer={maintainer_name} <{maintainer_email}>" \
+        --label "org.opencontainers.image.schema-version=${VERSION}" \
+        --label "org.opencontainers.image.vcs-type=Git" \
+        --label "com.github.containers.toolbox=false" \
         --annotation "manifest:org.opencontainers.image.vendor=${PROJECT_ORG}" \
         --annotation "manifest:org.opencontainers.image.authors=${PROJECT_ORG}" \
         --annotation "manifest:org.opencontainers.image.title=${PROJECT_NAME}" \
@@ -42264,6 +42268,10 @@ docker:build:
         --annotation "manifest:org.opencontainers.image.url=${CI_PROJECT_URL}" \
         --annotation "manifest:org.opencontainers.image.source=${CI_PROJECT_URL}" \
         --annotation "manifest:org.opencontainers.image.documentation=${CI_PROJECT_URL}" \
+        --annotation "manifest:maintainer={maintainer_name} <{maintainer_email}>" \
+        --annotation "manifest:org.opencontainers.image.schema-version=${VERSION}" \
+        --annotation "manifest:org.opencontainers.image.vcs-type=Git" \
+        --annotation "manifest:com.github.containers.toolbox=false" \
         $TAGS \
         --push \
         .
@@ -42314,6 +42322,10 @@ docker:build-devel:
         --label "org.opencontainers.image.url=${CI_PROJECT_URL}" \
         --label "org.opencontainers.image.source=${CI_PROJECT_URL}" \
         --label "org.opencontainers.image.documentation=${CI_PROJECT_URL}" \
+        --label "maintainer={maintainer_name} <{maintainer_email}>" \
+        --label "org.opencontainers.image.schema-version=${CI_COMMIT_SHA:0:7}" \
+        --label "org.opencontainers.image.vcs-type=Git" \
+        --label "com.github.containers.toolbox=false" \
         --annotation "manifest:org.opencontainers.image.vendor=${PROJECT_ORG}" \
         --annotation "manifest:org.opencontainers.image.authors=${PROJECT_ORG}" \
         --annotation "manifest:org.opencontainers.image.title=${PROJECT_NAME}" \
@@ -42326,6 +42338,10 @@ docker:build-devel:
         --annotation "manifest:org.opencontainers.image.url=${CI_PROJECT_URL}" \
         --annotation "manifest:org.opencontainers.image.source=${CI_PROJECT_URL}" \
         --annotation "manifest:org.opencontainers.image.documentation=${CI_PROJECT_URL}" \
+        --annotation "manifest:maintainer={maintainer_name} <{maintainer_email}>" \
+        --annotation "manifest:org.opencontainers.image.schema-version=${CI_COMMIT_SHA:0:7}" \
+        --annotation "manifest:org.opencontainers.image.vcs-type=Git" \
+        --annotation "manifest:com.github.containers.toolbox=false" \
         -t $CI_REGISTRY_IMAGE:devel \
         --push \
         .
@@ -43097,6 +43113,10 @@ pipeline {
                             --label "org.opencontainers.image.url=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --label "org.opencontainers.image.source=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --label "org.opencontainers.image.documentation=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
+                            --label "maintainer={maintainer_name} <{maintainer_email}>" \
+                            --label "org.opencontainers.image.schema-version=${VERSION}" \
+                            --label "org.opencontainers.image.vcs-type=Git" \
+                            --label "com.github.containers.toolbox=false" \
                             --annotation "manifest:org.opencontainers.image.vendor=${PROJECT_ORG}" \
                             --annotation "manifest:org.opencontainers.image.authors=${PROJECT_ORG}" \
                             --annotation "manifest:org.opencontainers.image.title=${PROJECT_NAME}" \
@@ -43109,6 +43129,10 @@ pipeline {
                             --annotation "manifest:org.opencontainers.image.url=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --annotation "manifest:org.opencontainers.image.source=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --annotation "manifest:org.opencontainers.image.documentation=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
+                            --annotation "manifest:maintainer={maintainer_name} <{maintainer_email}>" \
+                            --annotation "manifest:org.opencontainers.image.schema-version=${VERSION}" \
+                            --annotation "manifest:org.opencontainers.image.vcs-type=Git" \
+                            --annotation "manifest:com.github.containers.toolbox=false" \
                             ${tags} \
                             --push \
                             .
@@ -43156,6 +43180,10 @@ pipeline {
                             --label "org.opencontainers.image.url=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --label "org.opencontainers.image.source=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --label "org.opencontainers.image.documentation=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
+                            --label "maintainer={maintainer_name} <{maintainer_email}>" \
+                            --label "org.opencontainers.image.schema-version=${VERSION}" \
+                            --label "org.opencontainers.image.vcs-type=Git" \
+                            --label "com.github.containers.toolbox=false" \
                             --annotation "manifest:org.opencontainers.image.vendor=${PROJECT_ORG}" \
                             --annotation "manifest:org.opencontainers.image.authors=${PROJECT_ORG}" \
                             --annotation "manifest:org.opencontainers.image.title=${PROJECT_NAME}" \
@@ -43168,6 +43196,10 @@ pipeline {
                             --annotation "manifest:org.opencontainers.image.url=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --annotation "manifest:org.opencontainers.image.source=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
                             --annotation "manifest:org.opencontainers.image.documentation=https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}" \
+                            --annotation "manifest:maintainer={maintainer_name} <{maintainer_email}>" \
+                            --annotation "manifest:org.opencontainers.image.schema-version=${VERSION}" \
+                            --annotation "manifest:org.opencontainers.image.vcs-type=Git" \
+                            --annotation "manifest:com.github.containers.toolbox=false" \
                             -t ${REGISTRY}:devel \
                             --push \
                             .
@@ -47497,6 +47529,8 @@ LANG=es_ES.UTF-8 {project_name}-cli --help
 
 **Every project ships `docs/translating.md` (ReadTheDocs page, linked from `CONTRIBUTING`/README) with the content of this section, so a translator can contribute without reading the code. `en.json` is the single source: translators never edit it, they translate it.**
 
+**The guide describes the workflow, never an attribution.** `docs/translating.md` states how translations are produced (an AI drafts, humans refine) as process documentation, exactly as this section does; it never carries an AI credit, a per-language or per-file "translated by" line for an AI, or any other AI attribution (PART 0 → "NEVER"). The credits it keeps are the human translators and reviewers, by name or handle as they choose.
+
 | Topic | Rule |
 |-------|------|
 | **Who and how** | AI first, humans refine. A developer is usually fluent in one language (often English or their native one) and perhaps a second, so the AI assistant writes the translations in every supported language it is fluent in, and a human translator corrects them whenever they notice a problem. Anyone may also translate or fix a language by hand: open a pull request (or send the file to the maintainer) containing ONE locale file `{lang}.json`, plus the registry/config lines from "Adding New Languages" for a new language. Updating an existing language is the same: edit that language's file only (a translator who wants credit adds their name to that file's `meta.translators`; the maintainer updates the `docs/translating.md` credits and the README at merge) |
@@ -48293,33 +48327,17 @@ pub struct TorConfig {
     // Outbound network settings
     pub use_network: bool,
 
-    // Performance settings
-    // 1-128, default 32
-    // 10-300s, default 60
-    // 10-300s, default 60 (control_port file wait)
-    // 30-600s, default 180
-    // Security settings
-    // 10-500, default 100
-    // default true
-    // Bandwidth settings
-    // e.g., "1 MB" per second
-    // e.g., "2 MB" per second
-    // e.g., "100 GB", "unlimited"
-    // Hidden service settings
-    // 3-10, default 3
-    // 1-65535, default 80
 }
 
 // default_tor_config returns the default Tor configuration
 pub fn default_tor_config() -> TorConfig {
     TorConfig {
-        // auto-detect
+        enabled: true,
+        // empty = auto-detect
         binary: String::new(),
         expose: false,
         contact_email: String::new(),
-        use_network: false,
-        // default 100GB per month
-        virtual_port: 80
+        use_network: false
     }
 }
 
@@ -48864,7 +48882,7 @@ DisableDebuggerAttachment 1
 | `HiddenServiceMaxStreams {max_streams_per_circuit}` | a fixed value (100) | Streams one rendezvous circuit may carry |
 | `HiddenServiceMaxStreamsCloseCircuit {0 or 1}` | a fixed value (true → 1) | Close the circuit when the stream limit is exceeded, instead of dropping the extra stream |
 
-**Interpolation:** every value in the generated torrc is a fixed value ("Fixed Values") or the `tor.*` setting named in the table above, and is written as a plain literal (integers in decimal); no `{name}` placeholder is ever left in the file. The four settings that map to Tor options are: `circuit_timeout` → `CircuitBuildTimeout` (with `LearnCircuitBuildTimeout 0`), `max_streams_per_circuit` → `HiddenServiceMaxStreams`, `close_circuit_on_stream_limit` → `HiddenServiceMaxStreamsCloseCircuit`, and `num_intro_points` → `HiddenServiceNumIntroductionPoints`.
+**Interpolation:** every value in the generated torrc is a fixed value ("Fixed Values") or follows from `tor.use_network` (the SOCKS lines), and is written as a plain literal (integers in decimal); no `{name}` placeholder is ever left in the file. The circuit cap, circuit build timeout, introduction points, stream limit and stream-limit behavior in the table above are constants and are never read from a configuration key.
 
 **Runtime Port Detection:**
 - Ports are NEVER hardcoded or saved - always detected at runtime
