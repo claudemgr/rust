@@ -8330,7 +8330,7 @@ metrics:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `data.dir` | `{data_dir}` | Data directory (`--data`, then `DATA_DIR`, then this key) |
-| `data.cve.source` | `"https://services.nvd.nist.gov/rest...` | NVD (NIST National Vulnerability Database) |
+| `data.cve.source` | `"https://services.nvd.nist.gov/rest/json/cves/2.0"` | NVD (NIST National Vulnerability Database) |
 | `data.cve.api_key` | `""` | Optional NVD API key (secret) |
 | `data.trivy.enabled` | `false` | Aqua Trivy vulnerability database (optional, for container scanning) |
 | `data.trivy.source` | `"ghcr.io/aquasecurity/trivy-db:2"` | Trivy database source (OCI layer, schema version 2) |
@@ -8393,7 +8393,7 @@ metrics:
 | `log.error.file` | `error.log` | Error log file name inside `log.dir` |
 | `log.custom` | `""` | Format string used when a kind's `type` is `custom` |
 | `log.rotate` | `weekly,50MB` | Rotation policy for every log: `{daily\|weekly\|monthly}[,{size}]` |
-| `log.keep` | `none` | Rotated files kept; `none` keeps what the rotation policy leaves |
+| `log.keep` | `none` | Rotated files kept: `none` deletes each file right after rotation, `N` keeps N files, `Nd`, `Nw` and `Nm` keep files for N days, weeks or months ("Retention Options") |
 | `log.access.rotate` | `monthly` | Rotation policy of the access log, overriding `log.rotate` |
 | `log.server.type` | `text` | Server log format |
 | `log.error.type` | `text` | Error log format |
@@ -8414,8 +8414,8 @@ metrics:
 | `log.syslog.tls_ca_file` | `""` | CA bundle for the syslog server |
 | `log.syslog.tls_client_cert_file` | `""` | Client certificate for mutual TLS to syslog |
 | `log.syslog.tls_client_key_file` | `""` | Client key for mutual TLS to syslog |
-| `log.audit.file` | `audit.log` | Audit log file name inside `log.dir` |
-| `log.audit.keep` | `none` | none, N, Nd, Nw, Nm |
+| `log.audit.file` | `audit.log` | Audit log file name inside `log.dir`: 1–64 characters of `[A-Za-z0-9._-]`; a name that ends in `.anchor` or equals another log file of the server (`server.log`, `access.log`, `error.log`, `security.log`, `debug.log`) is invalid, because the anchor `{stem}.anchor` or the other stream would share the file |
+| `log.audit.keep` | `none` | none, N, Nd, Nw, Nm, or `forever` (never deleted) ("Audit Log Retention") |
 | `log.audit.group` | `""` | System mode: an existing group that may read the audit log; empty = none |
 | `log.audit.include_user_agent` | `true` | Add the User-Agent to audit entries |
 
@@ -8446,8 +8446,8 @@ metrics:
 | `metrics.grafana.token` | `""` | Bearer token for Grafana scrapes (secret) |
 | `metrics.include_system` | `true` | Include system metrics (CPU, memory, disk) |
 | `metrics.include_runtime` | `true` | Include runtime metrics |
-| `metrics.duration_buckets` | `[0.001, 0.005, 0.01, 0.025, 0.05, 0...` | Histogram buckets for request duration (seconds) |
-| `metrics.size_buckets` | `[100, 1000, 10000, 100000, 1000000,...` | Histogram buckets for request size (bytes) |
+| `metrics.duration_buckets` | `[0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10]` | Histogram buckets for request duration (seconds) |
+| `metrics.size_buckets` | `[100, 1000, 10000, 100000, 1000000, 10000000]` | Histogram buckets for request size (bytes) |
 
 #### `ssl.*`: TLS
 
@@ -8494,7 +8494,7 @@ metrics:
 |-----|---------|-------------|
 | `compression.enabled` | `true` | Compress responses (gzip, brotli) when the client accepts it |
 | `compression.level` | `5` | Compression level 1-9 |
-| `compression.types` | `- text/html - text/css - text/javas...` | MIME types to compress |
+| `compression.types` | `[text/html, text/css, text/javascript, application/json, application/xml]` | MIME types to compress |
 
 #### `web.*`: Web
 
@@ -8529,7 +8529,7 @@ metrics:
 | `web.csp.reports_sample_rate` | `1.0` | Share of CSP violation reports that are stored, `0.0` to `1.0` |
 | `web.robots.allow` | `- / - /api` | `robots.txt` Allow lines |
 | `web.robots.deny` | `- /server/{admin_path}` | `robots.txt` Disallow lines |
-| `web.security.report_url` | `"https://github.com/{project_org}/{...` | Primary contact — GitHub private vulnerability reporting |
+| `web.security.report_url` | `"https://github.com/{project_org}/{project_name}/security/advisories/new"` | Primary contact — GitHub private vulnerability reporting |
 | `web.security.keyservers` | `- keys.openpgp.org` | PGP keyservers the security key is published to |
 | `web.security.expires` | `"{1year}"` | Auto-calculated 1 year from generation |
 | `web.llms.include_endpoints` | `true` | Auto-generate endpoint list from routes |
@@ -8553,7 +8553,7 @@ metrics:
 | `security.encryption_key_version` | `1` | Version of the at-rest key, raised by each rotation; kept in `secrets.yml` next to the key (not a secret itself) |
 | `security.blocklists.enabled` | `true` | Master enable/disable for all blocklist enforcement |
 | `security.blocklists.extra_sources` | `[]` | Blocklist sources the operator adds (the built-in firehol_level1 is always on) |
-| `security.allowlist` | `# IPv4 - cidr: 10.0.0.0/8 descripti...` | IPs and CIDR ranges that bypass blocklists and country blocking |
+| `security.allowlist` | `[]` | IPs and CIDR ranges that bypass blocklists and country blocking (the entries of the configuration example are illustrative, never defaults) |
 | `security.reports.retention_days` | `365` | Days closed security reports are kept |
 | `security.blocked_ips` | `[]` | IPs and CIDR ranges blocked at start (list) |
 
@@ -8658,7 +8658,7 @@ metrics:
 | `contact.abuse.webhooks_generic` | `""` | Generic webhook URL for abuse contact messages |
 | `contact.dpo.name` | `""` | Data protection officer name |
 | `contact.dpo.email` | `""` | Data protection officer e-mail |
-| `contact.general.email` | `""` | General contact e-mail; empty = none |
+| `contact.general.email` | `""` | General contact e-mail; empty means there is no PUBLIC general address (`{api_contact}` is omitted and the privacy page's DPO fallback shows no address) while delivery to the `general` recipient still goes to `contact.admin.email` ("Resolution Order Per Role") |
 | `contact.general.webhooks_telegram` | `""` | Telegram webhook URL for general contact messages |
 | `contact.general.webhooks_discord` | `""` | Discord webhook URL for general contact messages |
 | `contact.general.webhooks_slack` | `""` | Slack webhook URL for general contact messages |
@@ -8791,13 +8791,13 @@ metrics:
 |-----|---------|-------------|
 | `privacy.data.sold` | `false` | Declare that user data is sold (true selects the sale notice) |
 | `privacy.data.stored_on_server` | `true` | Where is user data stored? All data on this server (not third-party cloud) |
-| `privacy.data.sharing` | `- condition: "analytics" when: "Tra...` | When data MAY be shared with third parties |
+| `privacy.data.sharing` | `[{condition: analytics, when: "Tracking configured (tracking.type set) AND user consents", data: "Anonymized: page views, browser type, country"}, {condition: email, when: "SMTP configured for sending emails", data: "Email address, message content"}, {condition: user_initiated, when: "User explicitly shares content (social buttons, exports)", data: "Whatever user chooses to share"}]` | When data MAY be shared with third parties |
 | `privacy.retention.period` | `""` | How long user data is kept (shown on the privacy page; empty = the translated built-in text) |
 | `privacy.retention.export_available` | `true` | Can users export their data? |
 | `privacy.retention.deletion_available` | `true` | Can users delete their account? |
 | `privacy.consent.show_until_acknowledged` | `true` | Show the banner until the visitor acts |
-| `privacy.consent.message` | `"In accordance with the EU GDPR law...` | Non-essential cookies and tracking are OPT-IN |
-| `privacy.consent.message_if_sold` | `"In accordance with the EU GDPR law...` | Banner message when `privacy.data.sold` is `true` (dynamic) |
+| `privacy.consent.message` | `"In accordance with the EU GDPR law this message is being displayed. We use cookies for essential site functionality and, with your consent, for preferences and analytics. Your data is stored on our servers and is never sold."` | Non-essential cookies and tracking are OPT-IN |
+| `privacy.consent.message_if_sold` | `"In accordance with the EU GDPR law this message is being displayed. We use cookies for essential site functionality and, with your consent, for preferences and analytics. Your data may be shared with or sold to third parties as described in our Privacy Policy."` | Banner message when `privacy.data.sold` is `true` (dynamic) |
 | `privacy.consent.policy_text` | `"Privacy Policy"` | Privacy policy link |
 | `privacy.consent.policy_url` | `"/server/privacy"` | Privacy policy URL |
 | `privacy.consent.policy_version` | `"1"` | Policy version recorded with every consent event |
@@ -8839,7 +8839,7 @@ metrics:
 |-----|---------|-------------|
 | `third_party.maps.enabled` | `false` | The project's source sets the default |
 | `third_party.maps.provider` | `openstreetmap` | openstreetmap or custom |
-| `third_party.maps.tile_url` | `"https://tile.openstreetmap.org/{z}...` | Map tile URL template |
+| `third_party.maps.tile_url` | `"https://tile.openstreetmap.org/{z}/{x}/{y}.png"` | Map tile URL template |
 | `third_party.maps.attribution` | `"© OpenStreetMap contributors"` | Map attribution text |
 | `third_party.maps.proxy` | `false` | `true`: the server fetches the tiles and no browser contacts the provider (required for Tor and I2P visitors) |
 | `third_party.maps.geocoder_url` | `"https://nominatim.openstreetmap.org"` | Geocoder URL |
@@ -8894,7 +8894,7 @@ metrics:
 | `page.contact.captcha` | `simple` | Captcha type: `simple`, `recaptcha` or `hcaptcha` |
 | `page.contact.captcha_site_key` | `""` | Provider keys, required only for recaptcha and hcaptcha (ignored for simple) |
 | `page.contact.captcha_secret_key` | `""` | Captcha secret (secret) |
-| `page.contact.success_message` | `"Thank you for your message. We'll ...` | Success message after form submission |
+| `page.contact.success_message` | `"Thank you for your message. We'll respond soon."` | Success message after form submission |
 | `page.help.content` | `""` | Help page content (markdown supported) Project-specific - must be defined per application |
 | `page.help.mcp` | `""` | MCP help section (#project), appended after the base MCP help sections |
 
@@ -12825,11 +12825,16 @@ The app automatically watches config files and hot-reloads what it can. Settings
 use std::sync::{Arc, RwLock};
 use std::time::SystemTime;
 
-// ConfigManager watches server.yml, server.d/ and secrets.yml for changes and applies hot-reload or
+// ConfigManager watches server.yml, server.d/, secrets.yml and {data_dir}/assets/ for changes and applies hot-reload or
 // signals restart-required. Configuration is file-only — no runtime mutation.
 pub struct ConfigManager {
+    // The PART 5 file set: server.yml (config_path), every server.d/ drop-in, secrets.yml and the files of {data_dir}/assets/
     config_path: String,
-    last_file_mod_time: RwLock<Option<SystemTime>>,
+    drop_in_dir: String,
+    secrets_path: String,
+    assets_dir: String,
+    // Fingerprint (path, size and modification time of every file of the set) at the last load
+    last_file_set: RwLock<String>,
     // True if restart-required settings changed
     pending_restart: RwLock<bool>,
     // Which settings need restart
@@ -12847,25 +12852,25 @@ impl ConfigManager {
         });
     }
 
-    // check_file_changes watches server.yml, server.d/ and secrets.yml for external edits and hot-reloads.
+    // check_file_changes watches server.yml, server.d/, secrets.yml and {data_dir}/assets/ for external edits and hot-reloads.
     fn check_file_changes(&self) {
-        let meta = match std::fs::metadata(&self.config_path) {
-            Ok(m) => m,
+        let stamp = match file_set_stamp(&self.config_path, &self.drop_in_dir, &self.secrets_path, &self.assets_dir) {
+            Ok(s) => s,
             Err(_) => return
         };
-        let mod_time = meta.modified().ok();
         {
-            let last = self.last_file_mod_time.read().expect("invariant: lock not poisoned");
-            if *last == mod_time {
+            let last = self.last_file_set.read().expect("invariant: lock not poisoned");
+            if *last == stamp {
                 return;
             }
         }
-        *self.last_file_mod_time.write().expect("invariant: lock not poisoned") = mod_time;
+        *self.last_file_set.write().expect("invariant: lock not poisoned") = stamp;
 
-        let new_config = match load_config_from_file(&self.config_path) {
+        // Re-merge every layer of the file set in the PART 5 precedence; a bad file rejects the whole reload (config.reload_rejected) and the running configuration stays
+        let new_config = match load_merged_config(&self.config_path, &self.drop_in_dir, &self.secrets_path, &self.assets_dir) {
             Ok(c) => c,
             Err(e) => {
-                tracing::error!("Config file parse error: {}", e);
+                tracing::error!("Config reload rejected: {}", e);
                 return;
             }
         };
@@ -13240,7 +13245,7 @@ CREATE INDEX IF NOT EXISTS idx_api_tokens_active   ON api_tokens(revoked_at) WHE
 
 **Legacy integer token key (upgrades).** A database created with an integer `api_tokens.id` keeps that column as its internal key (a primary key is never converted and the table is never rebuilt). The migration adds `public_id TEXT` (nullable) with a unique index, fills it with a UUID v7 for every row, and from then on every URL, JSON body, log line and audit event uses `public_id` only: the integer is never exposed, never accepted from a client and never logged. New rows of such a database get both values. A fresh database has the canonical `id` as UUID v7 and no `public_id`.
 
-**`audit_log` is a queryable mirror, `audit.log` is the authoritative record ("Audit Logging"):** every event is appended to the append-only `audit.log` FIRST (ULID `id`, hash chain, fsync), then inserted into `audit_log` on a best-effort basis; the entry's ULID is kept inside `details` as `audit_id` and the table `id` is only a local row number. A failed insert is logged (`audit.mirror_failed`) and never blocks or drops the event. The daily `security_cleanup` task deletes mirror rows older than 90 days; this fixed database-mirror retention is independent of `audit.log` rotation/retention. The file is never edited from the table. When the two disagree the file wins; the table may be dropped at any time and refills from new events.
+**`audit_log` is a queryable mirror, `audit.log` is the authoritative record ("Audit Logging"):** every event is appended to the append-only `audit.log` FIRST (ULID `id`, hash chain, fsync), then inserted into `audit_log` on a best-effort basis; the entry's ULID is kept inside `details` as `audit_id` and the table `id` is only a local row number. A failed insert is logged (`audit.mirror_failed`) and never blocks or drops the event. The daily `security_cleanup` task deletes mirror rows older than 90 days; this fixed database-mirror retention is independent of `audit.log` rotation/retention. The file is never edited from the table. When the two disagree the file wins; the table may be dropped at any time and refills from new events. **Mirror retention:** the daily `security_cleanup` task deletes mirror rows older than one horizon, which is not a separate key: `log.audit.keep` when it is an age (`Nd`, `Nw`, `Nm`), 90 days when it is `none` or a file count `N` (the mirror is a query convenience: the file is the record), and never when it is `forever`; the horizon is never shorter than the strictest minimum of the enabled compliance standards (the "Audit log retention (min)" row of the compliance matrix).
 
 
 **Configuration is never stored in the database.** The merged files (`server.yml`, `server.d/*`, `secrets.yml`) are the only source of operator-editable settings (PART 5); the database holds resource state only.
@@ -18276,7 +18281,7 @@ proxy:
 | **Proto** | `X-Forwarded-Proto`, `X-Forwarded-Ssl`, `X-Url-Scheme`, `Front-End-Https` |
 | **Port** | `X-Forwarded-Port`, `X-Real-Port` |
 | **Base path** | `X-Forwarded-Prefix`, `X-Forwarded-Path`, `X-Script-Name` |
-| **Client IP** | `X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, `X-Client-IP` (pinned by `client_ip_header`; resolved by the right-to-left walk) |
+| **Client IP** | `X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, `X-Client-IP` (the six names `auto` tries in this order; `client_ip_header` may instead pin any ONE header name of 1–64 token characters, and then only that header is read; either way it is resolved by the right-to-left walk) |
 
 All of these headers are supported regardless of proxy vendor (Nginx, Caddy, HAProxy, Traefik, Apache, Cloudflare Tunnels, AWS ALB, etc.). Headers from non-trusted peers are dropped before resolution runs, so an attacker reaching the binary directly cannot inject a forged Host into the learned-origins list.
 
@@ -31671,11 +31676,11 @@ Language is detected automatically and changed in Preferences. It is never a hea
 **Example About Page (for a jokes API)** — the page CONTENT, rendered inside the shared page shell of PART 16 (each `<section>` is a card section in `.section-card`); the class names in the example are hook-only names ("Classes" rule) with no stylesheet rule of their own:
 ```html
 <article class="about-page">
-  <h1>JokeAPI</h1>
+  <h1 class="page-title">About</h1>
   <p class="tagline">A free API for random jokes</p>
 
   <section class="description">
-    <h2>About</h2>
+    <h2>Description</h2>
     <p>JokeAPI is a free, open-source REST API that serves random jokes.
     It supports multiple categories, formats, and languages.</p>
   </section>
