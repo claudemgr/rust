@@ -7262,8 +7262,9 @@ static VALID_PATH_SEGMENT: once_cell::sync::Lazy<regex::Regex> =
 // normalize_path cleans a path for safe use
 // - Strips leading/trailing slashes
 // - Collapses multiple slashes (// → /)
-// - Removes path traversal (.., .)
+// - Drops "." segments; a ".." segment refuses the whole path (traversal is rejected, never resolved)
 // - Returns empty string for invalid input
+// safe_path validates BEFORE this runs and its segment rule rejects every dot segment, so none reaches this helper through safe_path
 pub fn normalize_path(input: &str) -> String {
     if input.is_empty() {
         return String::new();
@@ -7300,11 +7301,12 @@ pub fn validate_path_segment(segment: &str) -> Result<(), PathError> {
     if segment.len() > 64 {
         return Err(PathError::PathTooLong);
     }
-    if !VALID_PATH_SEGMENT.is_match(segment) {
-        return Err(PathError::InvalidPath);
-    }
+    // Dot segments are traversal, not merely invalid characters: checked before the character rule
     if segment == "." || segment == ".." {
         return Err(PathError::PathTraversal);
+    }
+    if !VALID_PATH_SEGMENT.is_match(segment) {
+        return Err(PathError::InvalidPath);
     }
     Ok(())
 }
@@ -7432,7 +7434,7 @@ pub async fn handle_file_request(
 
 ### HTTP Request Path Middleware
 
-**This middleware MUST run early in the chain — immediately after URL normalization and request-ID assignment, and always before auth and route handlers.**
+**This middleware MUST run early in the chain — immediately after request-ID assignment, logging and URL normalization, and always before auth and route handlers.**
 
 ```rust
 // path_security_middleware normalizes paths and blocks traversal attempts
@@ -7549,26 +7551,26 @@ fn setup_middleware(router: Router<AppState>) -> Router<AppState> {
     // (Chaining Router::layer() directly would run LAST-added FIRST — do not do that here.)
     router.layer(
         tower::ServiceBuilder::new()
-            // 1. FIRST - normalize URLs (trailing slash, etc.)
-            .layer(axum::middleware::from_fn(url_normalize_middleware))
-            // 2. Attach request ID (must run before Logging so logs include it)
+            // 1. FIRST - attach the request ID (every response, redirects included, carries X-Request-ID and every log line carries the request_id)
             .layer(axum::middleware::from_fn(request_id_middleware))
-            // 3. Validate paths, block traversal
+            // 2. Log requests (outside every other layer, so a request answered by a later layer, a normalization redirect included, still gets its log entry)
+            .layer(axum::middleware::from_fn(logging_middleware))
+            // 3. Normalize URLs (trailing slash, etc.): its redirects already carry the request ID and are logged
+            .layer(axum::middleware::from_fn(url_normalize_middleware))
+            // 4. Validate paths, block traversal
             .layer(axum::middleware::from_fn(path_security_middleware))
-            // 4. Add security headers
+            // 5. Add security headers
             .layer(axum::middleware::from_fn(security_headers_middleware))
-            // 5. Set allowlisted flag (bypasses blocklist/ratelimit/geoip, NOT auth)
+            // 6. Set allowlisted flag (bypasses blocklist/ratelimit/geoip, NOT auth)
             .layer(axum::middleware::from_fn(allowlist_middleware))
-            // 6. IP/domain blocklist check
+            // 7. IP/domain blocklist check
             .layer(axum::middleware::from_fn(blocklist_middleware))
-            // 7. Rate limiting
+            // 8. Rate limiting
             .layer(axum::middleware::from_fn(rate_limit_middleware))
-            // 8. Country blocking
+            // 9. Country blocking
             .layer(axum::middleware::from_fn(geoip_middleware))
-            // 9. Check auth
-            .layer(axum::middleware::from_fn(auth_middleware))
-            // 10. Log requests (after RequestID so logs carry the request_id)
-            .layer(axum::middleware::from_fn(logging_middleware)),
+            // 10. Check auth
+            .layer(axum::middleware::from_fn(auth_middleware)),
     )
 }
 ```
@@ -23822,7 +23824,7 @@ router.route("/:slug/:sub", get(slug_handler))
 
 ### URL Normalization Middleware
 
-**ALL routes MUST normalize URLs before processing. Apply this middleware FIRST in the chain.**
+**ALL routes MUST normalize URLs before processing. Apply this middleware right after the request ID and the logger, which run first so that a normalization redirect already carries `X-Request-ID` and gets its log entry.**
 
 ```rust
 // url_normalize_middleware normalizes URLs for consistent routing
@@ -23885,16 +23887,16 @@ async fn url_normalize_middleware(
 
 ```rust
 // Execution order (request flows top to bottom):
-// 1.  url_normalize_middleware    - normalize URLs (trailing slash, etc.)
-// 2.  request_id_middleware       - attach request ID (must run before Logging so logs include it)
-// 3.  path_security_middleware    - validate paths, block traversal
-// 4.  security_headers_middleware - add security headers
-// 5.  allowlist_middleware        - set allowlisted flag (bypasses blocklist/ratelimit/geoip, NOT auth)
-// 6.  blocklist_middleware        - IP/domain blocklist check
-// 7.  rate_limit_middleware       - rate limiting
-// 8.  geoip_middleware            - country blocking
-// 9.  auth_middleware             - authentication
-// 10. logging_middleware          - log requests (carries request_id)
+// 1.  request_id_middleware       - attach request ID (first: every response carries it, redirects included)
+// 2.  logging_middleware          - log requests (outermost after request_id: a request answered by a later layer is still logged with its request_id)
+// 3.  url_normalize_middleware    - normalize URLs (trailing slash, etc.)
+// 4.  path_security_middleware    - validate paths, block traversal
+// 5.  security_headers_middleware - add security headers
+// 6.  allowlist_middleware        - set allowlisted flag (bypasses blocklist/ratelimit/geoip, NOT auth)
+// 7.  blocklist_middleware        - IP/domain blocklist check
+// 8.  rate_limit_middleware       - rate limiting
+// 9.  geoip_middleware            - country blocking
+// 10. auth_middleware             - authentication
 ```
 
 ### No JavaScript-Disabled Broken State
@@ -27614,7 +27616,7 @@ Preferences aren't tied to identity — any two guests who set the same `theme`/
 
 | No. | Rule | Exact behavior |
 |-----|------|----------------|
-| 1 | **Exportable set** | `theme`, `lang`, and every `{project_name}_pref_{key}` cookie. Nothing else, ever: not `cookie_consent`, `ccpa_opt_out`, `{project_name}_build`, session/CSRF cookies, or any credential cookie. A request parameter outside the set is **ignored** (reported in `ignored`), never applied. Control fields (the CSRF token, `code`, `redirect`, `action`, `consent_form`, `consent_preferences`, `consent_analytics`, `ccpa_opt_out`) are not preferences and never appear in `ignored`; the consent and CCPA fields are writable only through rule 17 and are never exported or imported |
+| 1 | **Exportable set** | `theme`, `lang`, and every `{project_name}_pref_{key}` cookie. Nothing else, ever: not `cookie_consent`, `ccpa_opt_out`, `{project_name}_build`, session/CSRF cookies, or any credential cookie. A request parameter outside the set is **ignored** (reported in `ignored`), never applied. Control fields (the CSRF token, `code`, `redirect`, `action`, `consent_form`, `consent_preferences`, `consent_analytics`, `ccpa_opt_out`) are not preferences and never appear in `ignored`; the consent and CCPA fields are writable only through rule 17 and are never exported or imported. `cookie_consent` is NOT a control field: a parameter of that name is outside the set like any other excluded name, so it IS reported in `ignored` (the example below shows it) and never applied |
 | 2 | **Canonical query** | `theme` and `lang` always present (effective value: the cookie, else the default), then each app preference only when its cookie is set and valid. Keys sorted ascending (bytewise); encoded as `application/x-www-form-urlencoded`. Example: `lang=fr&{project_name}_pref_sort=name&theme=dark`. The same preferences always produce the same string |
 | 3 | **Full URL** | `{origin}/server/preferences/sync/import?{canonical query}`; `{origin}` is resolved per request by the URL-resolution rules (PART 8 → "Resolution Order"), never a cached value. If no origin resolves, the full URL is empty; never substitute an origin-relative path for an absolute URL |
 | 4 | **Short code** | `base64url` (RFC 4648 §5 URL-safe alphabet) of the UTF-8 canonical query, **no padding**. Decoders MUST accept padded and unpadded input |
