@@ -4533,7 +4533,7 @@ web:
 
 metrics:
   loki:
-    url: https://loki.example.com
+    url: https://loki.example.com/loki/api/v1/push
     token:
       push: ""
 ```
@@ -4683,7 +4683,7 @@ metrics:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `metrics.loki.url` | `""` | Loki push URL; empty = no Loki forwarding |
+| `metrics.loki.url` | `""` | Full Loki push URL, which MUST end in `/loki/api/v1/push` ("Loki sink"); empty = no Loki forwarding |
 | `metrics.loki.token.push` | `""` | Bearer token sent to Loki on every push (secret, set by the operator, never generated) |
 | `metrics.loki.token.pull` | `""` | Token that protects `/server/metrics/loki` (secret, generated into `secrets.yml` when unset) |
 | `metrics.loki.enabled` | `false` | Forward logs to Loki; requires a valid `metrics.loki.url` |
@@ -4771,7 +4771,7 @@ metrics:
 | `web.headers.honor_sec_gpc` | `true` | Treat a `Sec-GPC: 1` request as an opt-out of sale and sharing |
 | `web.headers.honor_dnt` | `false` | DNT is dead in modern browsers — off by default |
 | `web.headers.sec_fetch_validation` | `true` | Reject cross-site state-changing requests on frontend routes only (a CSRF defense layer) |
-| `web.headers.server_timing_in_debug_only` | `true` | never emit Server-Timing in production |
+| `web.headers.server_timing_in_debug_only` | `true` | `true`: Server-Timing is emitted in debug mode only; `false`: it is never emitted, not even in debug mode. The production prohibition is absolute and no value of this key lifts it ("Server-Timing (Debug Mode Only)") |
 | `web.headers.clear_site_data_on_consent_withdrawal` | `true` | Send `Clear-Site-Data` when consent is withdrawn |
 | `web.headers.clear_site_data_execution_contexts` | `false` | `true`: token-revocation responses also send `executionContexts`, which reloads open SPA tabs (Forget, which revokes nothing, never does) |
 | `web.headers.nel_enabled` | `true` | Send Network Error Logging headers |
@@ -4827,7 +4827,7 @@ metrics:
 | `security.ip_block.max_duration` | `7d` | Longest block |
 | `security.reports.retention_days` | `365` | Days closed security reports are kept |
 | `security.mfa.enabled` | `false` | Require two-factor authentication for administrators |
-| `security.mfa.methods` | `totp` | Allowed two-factor methods |
+| `security.mfa.methods` | `[totp, passkey]` | Allowed two-factor methods: a YAML list (a JSON array in the API) of `totp` and `passkey`, at least one; only a listed method can be enrolled and counts toward the requirement of `security.mfa.enabled`; an empty list or another value is invalid |
 | `security.blocked_ips` | `[]` | IPs and CIDR ranges blocked at start (list) |
 
 #### `import.*`: Archive import
@@ -5256,7 +5256,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Area | Fixed values |
 |------|--------------|
-| Tor | 32 circuits pending, startup timeout 60 s, circuit build timeout 60 s, bootstrap timeout 180 s, safe logging on, 100 streams per circuit with the circuit closed at the limit, bandwidth 1 MB/s with a 2 MB/s burst, monthly cap 100 GB, 3 introduction points, virtual port 80 |
+| Tor | 32 circuits pending, startup timeout 60 s, circuit build timeout 60 s, bootstrap timeout 180 s, safe logging on, 100 streams per circuit with the circuit closed at the limit, bandwidth 1 MB/s with a 2 MB/s burst, monthly cap 100 GB (Tor's own accounting for its process only, never a project bandwidth cap: an aggregate cap shared by several services is a project-specific key that IDEA.md `## Business logic` defines with its own key name, unit and default, never a `tor.*` key), 3 introduction points, virtual port 80 |
 | I2P | virtual port 80, tunnel length 3 inbound and outbound, 5 tunnels inbound and outbound, signature type 7 (EdDSA-SHA512-Ed25519), bootstrap timeout 300 s |
 | Audit log | every event category is recorded (authentication, configuration, security, tokens, users, backup, server); the per-token usage events are off |
 | Loki | batch 1000 lines, flush every 1 s, queue 10,000, the `service` label is `{project_name}`; authentication follows what is set (`metrics.loki.token.push` is a bearer token, `metrics.loki.username` with `metrics.loki.password` is Basic) |
@@ -11953,7 +11953,7 @@ cli:
 | Event | Producer | Description |
 |-------|----------|-------------|
 | `cli.update_started` | Server | A CLI binary download was served: logged with the OS-arch, the served version and the client IP |
-| `cli.token_rejected` | Server | The server answered `401 TOKEN_INVALID` to a bearer request from a CLI (User-Agent `{project_name}-cli/...`; the cause, revoked, expired or unknown, is recorded in this event only and never sent to the caller) (User-Agent `{project_name}-cli/...`): logged with `token_prefix_sha256[:8]` (the stable hash, never a plaintext prefix), never the token |
+| `cli.token_rejected` | Server | The server answered `401 TOKEN_INVALID` to a bearer request from a CLI (User-Agent `{project_name}-cli/...`): logged with `token_prefix_sha256[:8]` (the stable hash, never a plaintext prefix), never the token; the event records no cause, because a revoked, an expired and an unknown token get the same answer and the same event |
 | `cli.update_completed` | CLI | The CLI restarted on the new version (old version, new version, OS-arch) |
 | `cli.update_checksum_invalid` | CLI | The SHA-256 did not match the published checksum (versions, OS-arch) |
 | `cli.update_forced` | CLI | The CLI is below `cli_min_version` and refuses further requests (current version, minimum) |
@@ -12053,7 +12053,7 @@ display:
 | Config Value | Behavior |
 |--------------|----------|
 | `auto` (default) | Detect in priority order: GUI if a display is available (and GUI support is built in), else TUI if an interactive terminal, else error |
-| `gui` | Force GUI mode (reports `gui_unavailable` and exits if no display is available — never degrades to TUI) |
+| `gui` | Force GUI mode (reports `gui_unavailable` and exits if no display is available or the GUI is not built into the binary — never degrades to TUI) |
 | `tui` | Force TUI mode (reports `tui_unavailable` and exits when there is no interactive terminal or `TERM=dumb`: a dumb terminal cannot draw the TUI and no configuration overrides that, PART 7 "TERM=dumb Handling"; never degrades to CLI output) |
 
 **Why config override exists:**
@@ -12270,6 +12270,7 @@ impl DisplayEnv {
         if self.terminal_type == "dumb" {
             return DisplayMode::Cli;
         }
+        // The environment allows a GUI: a client built without GUI support maps this result (PART 33 "Display Environment Detection (CLI-Specific)")
         if self.has_display && !self.is_ssh && !self.is_mosh {
             return DisplayMode::Gui;
         }
@@ -12449,6 +12450,8 @@ if env.is_auto_detect_display_mode_gui() {
     // DisplayModeHeadless (no display, no TTY, no command given) - usage error, exit 2: the interactive app cannot run
 }
 ```
+
+**Detection reports the environment; the binary applies what it was built with.** `detect_display_env()` returns `DisplayMode::Gui` whenever a local display exists, whatever the binary can do. A client built without GUI support (the default: no `gui` cargo feature) maps that result before it acts: to `DisplayMode::Tui` when an interactive terminal exists and `TERM` is not `dumb`, and otherwise to `DisplayMode::Headless` (a command given still runs as CLI). `display.mode: gui` in such a binary reports `gui_unavailable` and exits, like a missing display, and never degrades to TUI. Only a build with the `gui` feature opens a window. The server and the agent have no GUI mode and never map.
 
 #### CLI Display Mode Hierarchy
 
@@ -16010,7 +16013,9 @@ impl Paste {
 
 **When this specification renames one of its own columns to the canonical name (for example the scheduler tables: in `scheduler_tasks`, `task_id` becomes `id` and `task_name` becomes `name`; in `scheduler_history`, `ran_at` becomes `started_at` while its `task_id` stays, being the logical foreign key to `scheduler_tasks.id`), a database created with the old name is upgraded in place by the schema step.** The step runs `ALTER TABLE ... RENAME COLUMN old TO new` only when the table's column list shows the old name and not the new one, so it is idempotent. SQLite and libSQL both support `RENAME COLUMN`, and the column list comes from `PRAGMA table_info`. Data is kept, nothing is dropped and no alias or duplicate column remains, so "Never destructive" holds. A column that is missing after the rename (for example `finished_at` on an old history table) is added with the plain `ADD COLUMN` rule. This exception covers only columns whose canonical name this specification defines; a project's own columns follow "Handling Column Renames".
 
-**A primary key is never converted by the schema step.** `admins.id` is `INTEGER PRIMARY KEY AUTOINCREMENT` from the first release of a project built on this template, so there is no type to migrate; the schema step never rebuilds a table, which keeps "Never destructive" true. An existing table keeps its key, and code treats `admins.id` as an opaque value it only compares. The ONLY exception to "No migration files" is a one-time adoption step for an installation that predates this template: the adopting project writes it in its own code (never in this template), the maintainer runs it ONCE, by hand, before the first start on the new binary (it is not part of startup, not versioned and never repeated), and it adopts the canonical key like this (it is NOT the schema step, so it MAY change the stored type of `admins.id` and rewrite every dependent foreign key column in the same transaction; once it has run, the schema step again preserves whatever type is stored): a backup first, then one transaction that creates the new table, copies every row with its references remapped, swaps the tables and re-checks the foreign keys (`PRAGMA foreign_key_check`).
+**A primary key is never converted by the schema step.** `admins.id` is `INTEGER PRIMARY KEY AUTOINCREMENT` from the first release of a project built on this template, so there is no type to migrate; the schema step never rebuilds a table, which keeps "Never destructive" true. An existing table keeps its key, and code treats `admins.id` as an opaque value it only compares. The ONLY exception to "No migration files" is a one-time adoption step for an installation that predates this template: the adopting project writes it in its own code (never in this template), the maintainer runs it ONCE, by hand, before the first start on the new binary (it is not part of startup, not versioned and never repeated), and it adopts the canonical key like this (it is NOT the schema step, so it MAY change the stored type of `admins.id` and rewrite every dependent foreign key column in the same transaction; once it has run, the schema step again preserves whatever type is stored): a backup first (the driver's own backup, a dump for a remote database), then the swap below: create the new table, copy every row with its references remapped, swap the tables and re-check the foreign keys, in ONE transaction wherever the driver's DDL is transactional ("One-time adoption on every driver").
+
+**One-time adoption on every driver.** The same steps run on SQLite, libSQL, PostgreSQL, MySQL/MariaDB and MSSQL; only the swap and the foreign-key check differ. (1) Create the new table under a temporary name with its canonical key and every canonical column, constraint and index name. (2) Copy every row with its references remapped, then compare the row count of the old and the new table. (3) Check every foreign key that points at the table with the portable query `SELECT COUNT(*) FROM {child} c LEFT JOIN {new} p ON c.{fk} = p.id WHERE c.{fk} IS NOT NULL AND p.id IS NULL`, which must be `0` for each. (4) Swap the names. A failed step before the swap drops the new table and leaves the old one untouched; the old table is dropped only after the swap and the checks succeed. SQLite and libSQL: `PRAGMA foreign_keys` is switched off BEFORE the transaction (it cannot change inside one) and back on after it; the swap is `DROP TABLE {old}` then `ALTER TABLE {new} RENAME TO {old}` in the transaction, and `PRAGMA foreign_key_check` runs before the commit. PostgreSQL and MSSQL: DDL is transactional, so steps 1 to 4 are one transaction; the rename is `ALTER TABLE ... RENAME TO` (PostgreSQL) or `sp_rename` (MSSQL), and indexes, constraints and sequences keep their old names until renamed explicitly, so the step renames them to the canonical names. MySQL and MariaDB: DDL commits implicitly, so only the copy is a transaction and the swap is the single atomic `RENAME TABLE {old} TO {old}_adopted, {new} TO {old}`; the `_adopted` table is dropped by the maintainer after the checks pass, never by the step. The one-time adoption that rebuilds a legacy `security_reports` table follows this contract too.
 
 ### Remote Database Updates
 
@@ -16937,7 +16942,7 @@ web:
     honor_dnt: false
     # reject cross-site state-changers on frontend routes only (CSRF defense layer; never /api/** or compat)
     sec_fetch_validation: true
-    # never emit Server-Timing in production
+    # true: only in debug mode; false: never emitted; never in production either way
     server_timing_in_debug_only: true
     clear_site_data_on_token_revocation: true
     clear_site_data_on_consent_withdrawal: true
@@ -17020,7 +17025,7 @@ Server-Timing: db;dur=12.4, render;dur=3.1, total;dur=18.7
 
 **Production: header is NEVER emitted.** Server-Timing leaks internal subsystem latency (DB, cache, third-party calls) — Tier 3 information per the Public Endpoint Safety Principle (PART 11).
 
-**Debug mode (`--debug` / `DEBUG=true`):** emitted on every response. Useful for in-browser DevTools "Network" panel timing breakdown. The Output Sanitization Pipeline (PART 11) strips it in production by tag.
+**Debug mode (`--debug` / `DEBUG=true`):** emitted on every response while `web.headers.server_timing_in_debug_only` is `true` (with `false` it is never emitted). Useful for in-browser DevTools "Network" panel timing breakdown. The Output Sanitization Pipeline (PART 11) strips it in production by tag.
 
 ## IDEA.md → Header Tightening Auto-Map
 
@@ -18055,19 +18060,22 @@ log:
 
 ### Remote Log Delivery
 
-Remote delivery is optional and disabled by default. Local log files remain the canonical record; remote delivery is asynchronous and must never delay or fail an application request. Each enabled sink has a bounded queue. When full, drop the newest queued event, increment a dropped-events metric, and emit a rate-limited local warning without recursively forwarding that warning. Retry transient network failures with bounded exponential backoff. Redact credentials and configured secrets before either sink receives an event. By default, forward `access`, `server`, `error`, `audit` and `security` events. The `debug` stream is forwarded only when that sink's `forward_debug` is `true` (default `false`; set per sink, so Loki and syslog are independent; never implied by `server.mode` or the debug flag). Even with it on, a sink receives debug events only while debug mode is producing them.
+Remote delivery is optional and disabled by default. Local log files remain the canonical record; remote delivery is asynchronous and must never delay or fail an application request. Each enabled sink has a bounded queue. When full, drop the newest queued event, increment a dropped-events metric, and emit a rate-limited local warning without recursively forwarding that warning. Retry transient network failures with bounded exponential backoff. Redact credentials and configured secrets before either sink receives an event. By default, forward `access`, `server`, `error`, `audit` and `security` events. The `debug` stream is forwarded only when that sink's switch is `true` (`log.syslog.forward_debug` or `metrics.loki.debug`, default `false`; set per sink, so Loki and syslog are independent; never implied by `server.mode` or the debug flag). Even with it on, a sink receives debug events only while debug mode is producing them.
 
 **Loki sink.** Send batches with `POST` to the configured full push URL, which MUST end in `/loki/api/v1/push`. The standard JSON request uses `Content-Type: application/json` and the Loki `{"streams":[{"stream":{...},"values":[["<unix-epoch-nanoseconds>","<log-line>"]] }]}` shape; timestamps are decimal nanosecond strings. An implementation may use Loki's Snappy-compressed Protocol Buffer request format instead. Use low-cardinality labels only (for example `service`, `environment`, and `level`); never use request IDs, user IDs, IP addresses, or paths as labels. Send tenant identity in `X-Scope-OrgID` when configured. Loki authorization is deployment-specific: support bearer and HTTP Basic credentials, store credentials only in `secrets.yml`, and never place them in the URL. HTTPS is recommended. HTTP is allowed only when the URL's host is a loopback or private-network address (a trusted network): that is the one exception this template makes to the server-side fetch rule of PART 5 (HTTPS only), it applies only to the operator-set `metrics.loki.url`, never to a URL a request or a user supplies, and a public host must use HTTPS.
 
-**Remote syslog sink.** The existing `security.log` `syslog` option is a built-in RFC 5424 **format**; by itself it does not send anything to a remote collector. This sink adds remote transport. Emit RFC 5424 messages regardless of the local file format, including its PRI value (`facility * 8 + severity`), timestamp, hostname, app name, process ID, message ID, structured data and correctly escaped message. Map application levels to syslog severity consistently (`error` to `err`, `warn` to `warning`, `info` to `informational`, and `debug`/`trace` to `debug`); security events may use a more severe event-specific mapping. Support UDP per RFC 5426 (default port 514; one message per datagram, best-effort delivery), plain TCP with octet-counting framing per RFC 6587 (default port 514), and TLS over TCP per RFC 5425 (default port 6514). If `address` omits a port, use the transport default; an explicit port overrides it. TLS certificate and hostname verification are enabled by default; require TLS 1.2 or newer and support an optional custom CA and mutual TLS client certificate. Resolve `ca_file`, `client_cert_file` and `client_key_file` inside `{config_dir}/ssl/`; the client private key is mode `0600`. Back up referenced files and restore them to the same paths. Plain UDP/TCP carry no confidentiality or peer authentication; TLS is the recommended transport. Call the setting `tls`, never `SSL`.
+**Remote syslog sink.** The existing `security.log` `syslog` option is a built-in RFC 5424 **format**; by itself it does not send anything to a remote collector. This sink adds remote transport. Emit RFC 5424 messages regardless of the local file format, including its PRI value (`facility * 8 + severity`), timestamp, hostname, app name, process ID, message ID, structured data and correctly escaped message. Map application levels to syslog severity consistently (`error` to `err`, `warn` to `warning`, `info` to `informational`, and `debug`/`trace` to `debug`); security events may use a more severe event-specific mapping. Support UDP per RFC 5426 (default port 514; one message per datagram, best-effort delivery), plain TCP with octet-counting framing per RFC 6587 (default port 514), and TLS over TCP per RFC 5425 (default port 6514). If `address` omits a port, use the transport default; an explicit port overrides it. TLS certificate and hostname verification are enabled by default; require TLS 1.2 or newer and support an optional custom CA and mutual TLS client certificate. Resolve `tls_ca_file`, `tls_client_cert_file` and `tls_client_key_file` inside `{config_dir}/ssl/`; the client private key is mode `0600`. Back up referenced files and restore them to the same paths. Plain UDP/TCP carry no confidentiality or peer authentication; TLS is the recommended transport. Call the setting `tls`, never `SSL`.
 
 ```yaml
 log:
   syslog:
-    enabled: false # requires a valid address when enabled
-    forward_debug: false # true also forwards the debug stream to this sink only
+    # requires a valid address when enabled
+    enabled: false
+    # true also forwards the debug stream to this sink only
+    forward_debug: false
     address: ""
-    transport: udp # udp, tcp, tls
+    # udp, tcp, tls
+    transport: udp
     app_name: "{project_name}"
     facility: user
     tls_verify_peer: true
@@ -18076,26 +18084,25 @@ log:
     tls_client_key_file: ""
 metrics:
   loki:
-    enabled: false # requires a valid url when enabled
-    debug: false # true also forwards the debug stream to this sink only
+    # requires a valid url when enabled
+    enabled: false
+    # true also forwards the debug stream to this sink only
+    debug: false
     url: ""
     tenant: ""
     token:
       # secret: keep in secrets.yml
       push: ""
-    username: "" # secret for Basic authentication
-    password: "" # secret for Basic authentication
+    # secret for Basic authentication
+    username: ""
+    # secret for Basic authentication
+    password: ""
     environment: ""
 ```
 
 ### Log Output Rules
 
-**All log FILES MUST use raw text only:**
-- NO emojis
-- NO ANSI color codes
-- NO special characters or formatting
-- Plain ASCII text only
-- Machine-parseable format
+**Log files are text, never terminal or binary output.** Text-format logs use plain ASCII with one event per line. JSON Lines, CEF, syslog and other configured structured formats retain the punctuation and escaping required by their format; that syntax is not decorative formatting. Every format MUST omit emojis and ANSI codes and use no control characters except the line separator.
 
 **Console output (stdout/stderr) CAN be pretty:**
 - On a TTY, emojis are allowed when enabled by PART 8; `TERM=dumb` always disables them.
@@ -19187,10 +19194,10 @@ These rules apply to **all responses** when the request is detected as a Tor req
 | Rule | Requirement |
 |------|-------------|
 | **Email** | Show `tor.contact_email` only; if unset, omit email entirely from all responses (security.txt, contact pages, error pages, footers). Never fall back to the clearnet contact email. |
-| **I2P email** | I2P responses carry NO email address at all: no I2P contact key exists, so `security.txt`, contact pages, error pages and footers served on the `.b32.i2p` host omit every email contact, and the clearnet contact email (and a user's public-profile email) is never shown there either, exactly as on Tor when `tor.contact_email` is unset |
+| **I2P email** | I2P responses carry NO contact email address of the project, its operator or a user: no I2P contact key exists, so `security.txt`, contact pages, error pages and footers served on the `.b32.i2p` host omit every email contact, and the clearnet contact email (and a user's public-profile email) is never shown there either, exactly as on Tor when `tor.contact_email` is unset. An address a visitor types into the contact form is the visitor's own input, not a contact address: the form works on the I2P host and shows that address back on the review page and in the JSON response of that one submission |
 | **URLs** | All absolute URLs in responses must use `tor.onion_address`. Never embed clearnet FQDN. Applies to: `security.txt`, `llms.txt`, OpenAPI `servers[0].url`, GraphQL endpoint, OAuth redirect URIs, email verification links, pagination links. |
 | **Clearnet links** | Any link that would normally point to the clearnet site must use the onion address or be omitted entirely. |
-| **Third-party and user-authored links** | An operator-authored external link (a privacy-policy URL, a Markdown link) is rendered as plain text without a link, so a Tor visitor's browser never contacts a clearnet host. `/api/autodiscover` answers a Tor request with an empty `urls` (never a clearnet origin) and the onion address only in its dedicated `onion` field, and only when `tor.expose` is `true`: overlay addresses are never in `urls`. |
+| **Third-party and user-authored links** | An operator-authored external link (a privacy-policy URL, a Markdown link, a link inside an operator page body such as `branding.content`) is rendered as plain text without a link, so a Tor visitor's browser never contacts a clearnet host. `/api/autodiscover` answers a Tor request with an empty `urls` (never a clearnet origin) and the onion address only in its dedicated `onion` field, and only when `tor.expose` is `true`: overlay addresses are never in `urls`. |
 | **CORS** | The onion address is added to the CORS allow-list automatically when `tor.onion_address` is set. The clearnet origin must NOT appear in Tor response CORS headers. |
 | **OAuth / external auth** | Redirect URIs must use the onion address. If the OAuth provider does not support `.onion` redirect URIs, that provider is disabled for Tor requests with a `503` error. |
 | **Operator override file** | An operator file that replaces the `security.txt` (or `llms.txt`) body applies to clearnet requests only. Over Tor it is bypassed and the generated Tor variant answers (onion URLs, `tor.contact_email`, no clearnet identifier), because a hand-written body cannot be checked for a clearnet host name |
@@ -19281,7 +19288,7 @@ i18n:
 
 ## Contact Configuration (Server Notification Recipients)
 
-**One unified config tree for every "where do messages go" decision the server makes — admin notifications, security reports, abuse reports, contact-form submissions. Each role supports email AND any number of webhook transports (Telegram, Discord, Slack, generic). An empty `abuse` or `general` email falls back (abuse to general, then admin) for INTERNAL delivery; an explicitly empty `security` email falls back to admin for internal delivery only and omits the public `mailto:`; the admin address is never published. There is one knob to set (`contact.admin.email`); everything else is optional.**
+**One unified config tree for every "where do messages go" decision the server makes — admin notifications, security reports, abuse reports, contact-form submissions. Each role supports email AND one webhook per transport (Telegram, Discord, Slack, generic, and any transport the project declares). An empty `abuse` or `general` email falls back (abuse to general, then admin) for INTERNAL delivery; an explicitly empty `security` email falls back to admin for internal delivery only and omits the public `mailto:`; the admin address is never published. There is one knob to set (`contact.admin.email`); everything else is optional.**
 
 ### Schema
 
@@ -19395,7 +19402,7 @@ contact:
 
 **Severity and priority.** `severity` is `info`, `warning` or `critical` (a success or info event is `info`, a warning is `warning`, an error is `critical`). Pushover `priority` is `0` for `info` and `warning` and `1` for `critical`; the emergency priority `2` is never used because it needs retry and expire parameters. Gotify `priority` is `2` for `info`, `5` for `warning` and `8` for `critical`.
 
-**Additional transports can be plugged in by adding adapters in `src/notify/`. The config schema above is open — any key `webhooks_{name}` under a role is treated as a transport name, and the adapter for that name is invoked.**
+**Additional transports can be plugged in by adding adapters in `src/notify/`, but only a transport that IDEA.md `## Business logic` declares by name exists: its `contact.{role}.webhooks_{name}` key and its `_secret` sibling are then project-specific keys like any other the project defines (the closed rule of the Configuration Key Reference applies to them), and the adapter for that name is invoked. A `webhooks_*` key whose name is neither built in nor declared is unknown and ignored with the one warning of "Unset, empty and invalid values", so an operator can tell a valid extension from a typo.**
 
 **Outbound webhook signing (defense against URL leaks):**
 
@@ -22592,6 +22599,8 @@ See the **"Themes (NON-NEGOTIABLE - PROJECT-WIDE)"** section for the complete th
 - Theme switching is synchronized across all components: the header toggle is a form POST that reloads the page without JavaScript, and `app.js` upgrades it to switch in place with no reload (one contract, "Theme Toggle")
 - BOTH light AND dark themes MUST be easy to read with no color conflicts
 - File locations: `src/swagger/theme.rs` and `src/graphql/theme.rs`
+- Every color below is the value of a `ThemePalette` role ("Unified Color Palette") or of a page-only role of `common.css` (hover, active, code and tint backgrounds, `on-error`, elevated surfaces; PART 16 → "CSS Variable Reference"), and the Rust palette is the source of truth for the palette roles: `common.css` carries the same literal values (a unit test asserts that every palette role equals its `common.css` token in both themes), the page-only roles live only in `common.css`, and the generated theme files (`swagger-theme.css`, `graphql-theme.css`) read `THEME_PALETTE_DARK` and `THEME_PALETTE_LIGHT` instead of defining their own hex values
+- Any value in the examples below that is not exactly a palette role (for example `#959bad`, `#f1fa8c`, or a light-theme value that differs from `THEME_PALETTE_LIGHT`) is illustrative only: the real theme file takes the nearest role (`Border`, `Muted`, `Primary`, `Warning`) and never ships such a literal
 
 ---
 
@@ -23874,7 +23883,7 @@ pub fn is_dev_tld(host: &str, project_name: &str) -> bool {
 
 **Startup Banner - Pretty Console with Icons:**
 
-**IMPORTANT: Logs are ALWAYS raw text. No icons, ASCII art, or special characters in log output.**
+**IMPORTANT: Logs are ALWAYS raw text. No icons, ASCII art or other decoration in log output (the punctuation a configured log format requires is not decoration, "Log Output Rules").**
 
 | Element | Icon | Usage |
 |---------|------|-------|
@@ -25180,7 +25189,7 @@ body {
 | **No empty or unlabeled controls** | A `<select>` always has options and a visible selected default; an input always has a visible `<label>`; a button always has visible text or an `aria-label` plus tooltip. Two controls never share a label (a duplicated "Expiry" with a blank select is a defect) |
 | **Readable measure** | Prose max `72ch`; form columns by intent ("Forms are sized by intent": `--container-xs` for a credential form), centered |
 | **Side columns keep their token width** | An aside or options column is the fixed `--container-aside` (`--container-aside-xl` from `xl`) width and the main column takes the rest (`minmax(0, 1fr)`); a page never splits its content into equal halves, percentages or `1fr 1fr`, and a data table never gets less width than its labels need. The layout test at 1024, 1200 and 1440 px asserts that the aside's computed width equals its token |
-| **Labels never break inside a word** | A label cell (`th`, `dt`, a form `label`, a tile caption) has `overflow-wrap: normal` and `word-break: normal`, wraps only at spaces and is at least `8rem` wide (the key column of a key-value table is `width: max-content` up to `14rem`); a VALUE cell (an IP address, hash, token, URL) is the one that breaks (`.long-string`). A label split as "Decima" / "l" or "Longitu" / "de" is a defect, and the test asserts no label word is split |
+| **Labels never break inside a word** | A label cell (`th`, `dt`, a form `label`, a tile caption) has `overflow-wrap: normal` and `word-break: normal`, wraps only at spaces and is at least `min(8rem, 100%)` wide, never wider than its container, so at 320 px and 200% text size a caption narrows to its card and wraps at spaces instead of overflowing (the key column of a key-value table is `width: max-content` up to `14rem`); a VALUE cell (an IP address, hash, token, URL) is the one that breaks (`.long-string`). A label split as "Decima" / "l" or "Longitu" / "de" is a defect, and the test asserts no label word is split |
 | **A command block wraps at spaces** | A shell command in a `.code-block` (a `curl` line) uses `.code-content--wrap` (`white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: visible`) so it wraps at spaces instead of clipping behind a scroll bar, and its Copy button stays at the end of the first line; a single unbroken token (a hash, an onion address) keeps the horizontal scroll of `.code-content` |
 | **Typography** | Base 16 px, line-height 1.5, a heading scale via CSS variables, `0.875rem` monospace for tokens and code, `font-size >= 16px` on inputs (iOS zoom) |
 | **Contrast and focus** | Text 4.5:1 and UI parts 3:1 in BOTH themes (text in the error color uses `--color-error-text`, and text on an error fill uses `--color-on-error`, which is dark on the dark theme's `#ffb3b3`; both are measured by the conformance test); visible `:focus-visible` ring; `prefers-reduced-motion` honored |
@@ -25902,7 +25911,7 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 - Theme cycling and language choice: a form POST sets the cookie and the server renders the class. JavaScript never writes the cookie or `localStorage` and never reads `matchMedia`; its only part is the optional in-place enhancement of that same POST, which also recomputes the next mode from the live class (the "Theme switch without a reload" row).
 - Loading translations: strings reach the page rendered, or as `data-*` attributes of the element that needs them.
 - Building markup with `innerHTML`, template literals or string concatenation: render on the server, or clone a `<template>` element and set `textContent`.
-- Client-side routing, polling a page that the server can render, and `localStorage` as the source of truth for anything the server already knows.
+- Client-side routing, polling a page that the server can render, and `localStorage` as the source of truth for anything the server already knows. A declared feature that updates live (a chat, a job log) is no exception: it receives server pushes over an EventSource and its no-JavaScript path is the page itself, reloaded by `<meta http-equiv="refresh">`; a row of IDEA.md `### JavaScript features` never makes a loop that refetches rendered content acceptable.
 - Form validation that HTML does (`required`, `pattern`, `min`, `max`, `type`, `:user-invalid`), accordions (`<details name>`), tabs (`:target`), tooltips and menus (`popover`, `:focus-within`), sticky and scroll effects (`position: sticky`, `scroll-snap`), counters (`counter-reset`), smooth scrolling, dark mode (`prefers-color-scheme`, `light-dark()`), parent styling from a child state (`:has()`).
 
 **Budget.** The shared features above total at most 600 lines; the whole `app.js` is at most 1,500 non-blank, non-comment lines. The lint counts them and fails above that. Over the budget means a feature on the "Never" list is in the file: move it, do not raise the number.
@@ -30756,7 +30765,7 @@ pub fn dark_palette() -> ThemePalette {
         info: "#8be9fd".into(),
         surface: "#2b2d3a".into(),
         surface_alt: "#21222c".into(),
-        border: "#44475a".into(),
+        border: "#959bad".into(),
         muted: "#b8c0e0".into()
     }
 }
@@ -31025,7 +31034,7 @@ branding:
 | **Links** | A body MUST NOT link `/server/contact` (PART 15 → "Who can reach the form"). Scripts, styles, forms and frames are stripped by the sanitizer |
 | **Limits** | At most 256 KiB per body. A larger body, an unknown `format` or any other unusable value is ignored, one warning names the key, and the built-in content is used (the "Invalid → default" rule, PART 5) |
 | **Rendering** | One helper returns the final, sanitized, language-resolved HTML: `operator_html(lang: &str, name: &str) -> String` (already sanitized, so the Askama template prints it with `|safe`), where `name` is `header`, `about`, `privacy`, `terms` or `footer`. It returns an empty string when there is no usable entry, and then the built-in content applies. Every template calls it. The only other readers are the JSON responses that carry the content itself (`/api/{api_version}/server/about` and `/api/{api_version}/server/terms`): each calls the source helper `operator_source(lang: &str, name: &str) -> Option<(String, &'static str)>`, which returns the language-resolved body after placeholder substitution as written (not sanitized or rendered: the client renders it), with its configured `format` (`md`, `html` or `txt`; the JSON field names them `markdown`, `html` and `text`), and `None` when there is no usable entry, then the built-in text applies. The JSON `privacy` response (`/api/{api_version}/server/privacy`) carries only the sanitized extension, as its `extension` field from `operator_html(lang, "privacy")` (empty when there is none), and never the source. No other handler reads the configuration itself |
-| **Overlay hosts** | Bodies are served as written. The Tor and I2P privacy rules apply to built-in content only, so an operator must not put clearnet identity into a body that is also shown on `.onion` or `.i2p` |
+| **Overlay hosts** | Bodies are served as written, except that an external clearnet link in a body renders as plain text on a `.onion` or `.i2p` host (relative links and links to the same overlay address stay links; PART 12 → "Third-party and user-authored links"). The other Tor and I2P privacy rules apply to built-in content only, so an operator must not put clearnet identity (names, addresses, images, scripts) into a body that is also shown on `.onion` or `.i2p` |
 
 **Admin panel (SERVER and HYBRID, when enabled):** the Pages editors (About, Privacy, Terms) and the footer editor write these keys to the file that supplies them (PART 5 → "Configuration Files"); there is no separate content file, "Reset to default" removes the entry (the footer editor has its own `footer` page and API, never the pages routes: no `pages/{page}` route accepts `footer`), and a new entry is written as `md` (`html` for header and footer).
 
@@ -33796,7 +33805,7 @@ notify:
 | `Message-ID` | Unique, `<{random}@{fqdn}>`, generated per message |
 | `MIME-Version` | `1.0` |
 | Body | `multipart/alternative` with a non-empty `text/plain; charset=UTF-8` part first and the `text/html; charset=UTF-8` part second; transfer encoding `quoted-printable` or `base64` |
-| `Auto-Submitted` | `auto-generated` on every notification and system email |
+| `Auto-Submitted` | `auto-generated` on every notification and system email (RFC 3834: the server generated it and it answers no received message; a web form or an API call is not a message). A message sent in direct response to a received email uses `auto-replied`; a DSN or MDN follows RFC 3464 or RFC 3798 and never carries `auto-generated`; a Sieve notification (RFC 5436) exists only in a project that implements Sieve, which then uses `auto-notified` with its `owner-email` or `owner-token` parameter |
 | Line format | CRLF line endings, no line over 998 octets (wrap at 78 where the encoding allows) |
 | Header safety | Any value taken from user input is rejected if it contains CR or LF — header injection is never possible |
 
@@ -37189,10 +37198,10 @@ A successful manual `--update check` or `update_check` task upserts the singleto
 
 **Stage, restart, swap (started as root):**
 
-1. The `update_check` task, running as the service user, performs steps 1 to 3 of the Update Flow into `{data_dir}/update/` (`{project_name}.new`; its SHA256 file is informational only) and records `update.staged` (version only). This directory is untrusted staging space: the service may replace, rename, or symlink any entry there.
+1. The `update_check` task, running as the service user, performs steps 1 to 3 of the Update Flow into `{data_dir}/update/` (`{project_name}.new`; its SHA256 file is informational only) and records `update.staged` (version only). This directory is untrusted staging space: the service may replace, rename, or symlink any entry there. The version to verify is named by one more file there, the version selector `{project_name}.new.version` (the staged version string and a newline, written after the binary, owned by the service account, mode `0600`). It only selects which official digest to fetch and is never integrity evidence.
 2. The server shuts down gracefully (PART 8 → shutdown) and exits with code `75` (`EX_TEMPFAIL`), a failure exit, so the supervisor restarts it.
-3. The restart runs as root. Startup step 7b opens the staged `{project_name}.new` without following symlinks, requires a regular file owned by the expected service UID, and copies its bytes through that open file descriptor into a newly created, root-owned, owner-only temporary file in the protected install directory. It never executes, renames, or trusts a path supplied by the service after opening the file. The root phase independently fetches the official digest for that version over HTTPS (TLS verified, short timeout; never from `{data_dir}/update/`) and verifies the protected copy against it. A fetch failure, staging-file validation failure, or digest mismatch is a failure (item 4, fail closed). It then checks that the staged version is newer than the running one, fsyncs the protected copy, preserves the current binary as `.previous`, runs `replaceBinary()` using only the protected copy (step 4), deletes only the staged `{project_name}.new` and digest, writes the internal update-attempt marker, retains the readiness marker area, pending record, and `.previous`, then re-executes the new binary (step 5), which continues at step 6 as the new version.
-4. Any failure (bad checksum, rename error): the staged files are deleted, the old binary keeps running, `update.failed` is recorded and the Server Admins get the `update_failed` notification. The same version is not staged again until the next release.
+3. The restart runs as root. Startup step 7b opens the staged `{project_name}.new` without following symlinks, requires a regular file owned by the expected service UID, and copies its bytes through that open file descriptor into a newly created, root-owned, owner-only temporary file in the protected install directory. It never executes, renames, or trusts a path supplied by the service after opening the file. The root phase opens the version selector the same way (no symlink, regular file, expected service UID, at most 64 bytes), accepts only a valid version string of the active channel's format, and independently fetches the official digest for exactly that version over HTTPS (TLS verified, short timeout; never from `{data_dir}/update/`) and verifies the protected copy against it. A fetch failure, staging-file validation failure, or digest mismatch is a failure (item 4, fail closed). It then checks that the staged version is newer than the running one, fsyncs the protected copy, preserves the current binary as `.previous`, runs `replaceBinary()` using only the protected copy (step 4), deletes only the staged `{project_name}.new`, its digest and the version selector, writes the internal update-attempt marker, retains the readiness marker area, pending record, and `.previous`, then re-executes the new binary (step 5), which continues at step 6 as the new version.
+4. Any failure (bad checksum, rename error, unreadable or invalid version selector): the staged files (binary, digest and version selector) are deleted, the old binary keeps running, `update.failed` is recorded and the Server Admins get the `update_failed` notification. The same version is not staged again until the next release.
 
 **Restart support:** systemd (`Restart=on-failure`), launchd (`KeepAlive`), runit, s6 and rc.d (`daemon -r` restarts the server whenever it exits) restart the service after exit `75`. rc.d counts only when the server's parent process is `daemon` (the rc.d script's `daemon -r`), never merely because `/etc/rc.subr` exists: a server started by hand on a BSD host has no supervisor. OpenRC and SysV do not supervise it: the staged update waits for the next start (boot or `--service restart`) and the Server Admins get the `update_staged` notification (restart to apply).
 
@@ -37201,7 +37210,7 @@ A successful manual `--update check` or `update_check` task upserts the singleto
 **A verified replacement remains pending until the new server reaches readiness once.** The candidate must bind its configured listeners and pass the local readiness check within 60 seconds; its startup watchdog exits nonzero if that deadline expires. Rollback occurs on the next elevated startup if the candidate exited before writing its ready marker. A failure after the first successful readiness is an ordinary runtime failure and does not trigger automatic version rollback.
 
 - Resolve `{current_binary}` as the absolute installed executable path after resolving symlinks. Before replacement, the elevated updater preserves the current binary as a root/Administrator-owned sibling `{current_binary}.previous` on the same filesystem and atomically writes the root-owned, mode-`0600` `{current_binary}.update-pending.json` record beside it with the previous version, attempted version, and install path. It removes any prior `.previous` only after the prior update was finalized and clears any stale `{new_version}.ready` marker.
-- The staged `{project_name}.new` and its informational digest remain in untrusted `{data_dir}/update/`. Startup step 7b opens the staged file without following symlinks, requires a regular file owned by the expected service UID, copies it through the open descriptor into an exclusive root-owned temporary file beside `{current_binary}`, and verifies that protected copy against the release checksum fetched independently over verified HTTPS. The replacement uses only that protected copy; after the atomic swap, delete the staged binary and digest but retain the pending record and `.previous`.
+- The staged `{project_name}.new`, its informational digest and the version selector `{project_name}.new.version` remain in untrusted `{data_dir}/update/`. The selector never outlives its update: it is deleted with the other staged files at the swap, on any failure and when a new update is staged (a leftover of a crash is deleted at the next startup step 7b), so a rollback finds none. Startup step 7b opens the staged file without following symlinks, requires a regular file owned by the expected service UID, copies it through the open descriptor into an exclusive root-owned temporary file beside `{current_binary}`, and verifies that protected copy against the release checksum fetched independently over verified HTTPS. The replacement uses only that protected copy; after the atomic swap, delete the staged binary, digest and version selector but retain the pending record and `.previous`.
 - Re-exec the candidate with the internal `{PROJECT_NAME}_UPDATE_ATTEMPT={new_version}` environment marker, set only by the elevated updater for that child. The candidate skips pending-update recovery only for that matching attempt, starts a 60-second watchdog, and after its listeners are bound and local readiness check succeeds writes `{data_dir}/update/{new_version}.ready`. If not ready by the deadline it exits nonzero; the service manager or next manual elevated start then enters recovery. The ready marker is an availability signal only, never authorization or checksum evidence. Do not emit `update_installed` before readiness.
 - On the next elevated startup, startup step 7b checks `{current_binary}.update-pending.json` before applying another staged version. A matching `{new_version}.ready` marker finalizes the update: record `update.installed` with previous/new versions, remove the marker, pending record and `.previous`, then continue startup. If the marker is absent or does not match, stop the service, restore `.previous`, remove the failed candidate and pending state, record `update.rollback_started` and then `update.rolled_back` (or `update.rollback_failed` when the restore itself fails) with `previous_version`, `attempted_version`, `failure_stage`, and `reason`, and send Server Admins the existing `update_failed` notification with both versions and the failure stage/reason. Never include filesystem paths or secrets in the notification.
 - **Windows handoff of the attempt marker.** The Service Control Manager starts a service with its configured environment, so the elevated updater cannot pass `{PROJECT_NAME}_UPDATE_ATTEMPT` to the restarted service, and the service account cannot write the protected install directory, so the pending record beside the binary stays read-only to it. The marker therefore travels as its own one-shot file in the service-writable update directory: the elevated updater writes `{data_dir}/update/{new_version}.attempt` (owned by the service account, content: the attempted version) before it stops and starts the service through the SCM, and records the same version as `attempt` in `{current_binary}.update-pending.json` (Administrator-owned, unchanged ACL). At startup step 7b the service reads the pending record (read access is enough), and when its `attempt` equals its own version it consumes the marker by renaming `{new_version}.attempt` to `{new_version}.attempt.consumed` (one atomic rename inside its own directory; only the start whose rename succeeds counts) and treats this one start exactly as a start that carried the environment marker (it skips pending-update recovery and runs the 60-second watchdog). A later start that finds only the `.consumed` file and no matching `{new_version}.ready` marker is the failed-attempt case and enters recovery, so the marker works once and cannot be replayed. Finalization and rollback (both elevated) remove the record and both marker files; the service account never gains create or delete rights in the install directory.
@@ -38512,6 +38521,7 @@ Use mode `0700` for the project root and run directories when they may hold cred
 - Tests authentication, API token validation
 - Tests project-specific functionality (from IDEA.md)
 - Run the basic tier with `./tests/run_tests.sh` (it runs `docker.sh` only); `incus.sh`, `virt.sh` and `e2e.sh` are separate, explicit runs by the developer
+- A `tests/*.sh` script never calls `make`: `make test` runs `run_tests.sh`, so a script that called `make build` would make the Makefile gate depend on itself. A script that needs a binary builds its own host-platform debug binary with the direct toolchain-container command of "Testing Workflow" step 1; `make build` there is for a developer or an AI session, never for a script
 - `./tests/*` means executable shell scripts in the repository-root `tests/` directory
 - Minimum required scripts: `./tests/run_tests.sh`, `./tests/docker.sh`, `./tests/incus.sh`, `./tests/e2e.sh` (browser E2E — see "Browser E2E Testing" below; standalone entry point, not invoked by `./tests/run_tests.sh`). `./tests/virt.sh` is OPTIONAL (a project adds it only when a clean OS in a real VM is needed) and is also standalone
 - Additional helper scripts are allowed (for example `./tests/test_content_negotiation.sh`)
@@ -41443,7 +41453,7 @@ jobs:
         run: |
           # GitHub generates the change set; this adds the explicit breaking-changes section in front of it (BREAKING CHANGE in a commit message, otherwise "None")
           git fetch --quiet --tags --unshallow 2>/dev/null || git fetch --quiet --tags
-          PREV="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${{ env.RELEASE_TAG }}^" 2>/dev/null || true)"
+          PREV="$(git describe --tags --abbrev=0 --match '[0-9]*' --match 'v[0-9]*' --match 'V[0-9]*' --exclude '*-beta' "${{ env.RELEASE_TAG }}^" 2>/dev/null || true)"
           RANGE="${PREV:+$PREV..}${{ env.RELEASE_TAG }}"
           BREAKING="$(git log --no-merges --format='- %s (%h)' --grep='BREAKING CHANGE' "$RANGE")"
           { echo "## Breaking changes"; echo "${BREAKING:-None.}"; echo; } > release-notes.md
@@ -42587,7 +42597,7 @@ jobs:
         run: |
           # the change set since the previous tag of the same kind, plus a breaking-changes section (BREAKING CHANGE in a commit message)
           git fetch --quiet --tags --unshallow 2>/dev/null || git fetch --quiet --tags
-          PREV="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${{ env.RELEASE_TAG }}^" 2>/dev/null || true)"
+          PREV="$(git describe --tags --abbrev=0 --match '[0-9]*' --match 'v[0-9]*' --match 'V[0-9]*' --exclude '*-beta' "${{ env.RELEASE_TAG }}^" 2>/dev/null || true)"
           RANGE="${PREV:+$PREV..}${{ env.RELEASE_TAG }}"
           {
             echo "## Changes"
@@ -43621,7 +43631,7 @@ test:
     - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_TAG =~ /^(\d{14}|[vV]?\d+\.\d+\.\d+)-beta$/
-    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
 
 # =============================================================================
 # RELEASE (GitLab Release)
@@ -43837,7 +43847,7 @@ build:devel:
       dotenv: release.env
     expire_in: 1 day
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
     - if: $CI_COMMIT_BRANCH == "main"
       when: manual
       allow_failure: true
@@ -43905,7 +43915,7 @@ release:devel:
         - name: "${PROJECT_NAME}-freebsd-amd64"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/${PROJECT_NAME}-freebsd-amd64?job=build:devel"
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
     - if: $CI_COMMIT_BRANCH == "main"
       when: manual
       allow_failure: true
@@ -44063,6 +44073,8 @@ docker:build:devel:
   rules:
     - if: $CI_COMMIT_TAG
       when: never
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET != "image"
+      when: never
     - if: $CI_COMMIT_BRANCH == "main"
 
 ```
@@ -44089,9 +44101,21 @@ Create in GitLab Project → Build → Pipeline schedules:
 | Interval Pattern | `0 3 * * *` (3am UTC daily) |
 | Cron Timezone | UTC |
 | Target Branch | `main` |
+| Variables | `SCHEDULE_TARGET=binary` |
 | Activated | Yes |
 
-Add a second schedule (Description: `Devel Docker Build`, Interval Pattern: `0 4 * * *`, Target Branch: `main`) so `docker:build:devel` also runs daily in addition to eligible code-changing pushes to `main`.
+Create a second schedule so `docker:build:devel` also runs daily in addition to eligible code-changing pushes to `main`:
+
+| Field | Value |
+|-------|-------|
+| Description | Devel Image Build |
+| Interval Pattern | `0 4 * * *` (4am UTC daily) |
+| Cron Timezone | UTC |
+| Target Branch | `main` |
+| Variables | `SCHEDULE_TARGET=image` |
+| Activated | Yes |
+
+`SCHEDULE_TARGET` is a schedule variable (Pipeline schedules → Variables) that says what a scheduled pipeline runs: `binary` runs the devel binary jobs (`test`, `build:devel` and the jobs that follow it), `image` runs only the devel image job, and a schedule without it runs neither, so the two schedules never start each other's jobs.
 
 ## Variable Mapping
 
@@ -50132,7 +50156,7 @@ On first run, a one-time setup token is generated and displayed once only to an 
 - This applies even to simple apps (e.g., `jokes`, `airports`)
 - Admin panel shows clear prompts encouraging MFA setup
 
-**While `security.mfa.enabled` is `true`**, the admin satisfies it with a verified TOTP secret or a registered passkey (either one; an unverified enrollment and recovery keys alone do not count). An admin without one still signs in, but every request of the admin panel session answers `403 MFA_ENROLLMENT_REQUIRED` with a link to the profile security page, except that page, its enrollment, acknowledgement and reauthentication routes, CSRF refresh and logout. The last factor cannot be removed (`409 MFA_REQUIRED`), and a panel session that turns the requirement on needs a factor first (`409 OWN_2FA_REQUIRED`). Bearer-token use by the client and by automation is not a sign-in and is not affected.
+**While `security.mfa.enabled` is `true`**, the admin satisfies it with a verified TOTP secret or a registered passkey (either one, each only while `security.mfa.methods` lists it; an unverified enrollment and recovery keys alone do not count). An admin without one still signs in, but every request of the admin panel session answers `403 MFA_ENROLLMENT_REQUIRED` with a link to the profile security page, except that page, its enrollment, acknowledgement and reauthentication routes and logout; a `GET` of those pages issues or refreshes the CSRF token like every frontend GET, so there is no CSRF-refresh route to allow. The last factor cannot be removed (`409 MFA_REQUIRED`), and a panel session that turns the requirement on needs a factor first (`409 OWN_2FA_REQUIRED`). Bearer-token use by the client and by automation is not a sign-in and is not affected.
 
 **No exceptions.**
 
@@ -50407,7 +50431,7 @@ On first run, a one-time setup token is generated and displayed once only to an 
 | `/server/{admin_path}/security/ratelimit` | GET | Rate Limiting | Configure rate limits |
 | `/server/{admin_path}/security/firewall` | GET | Firewall | The overview of the active protections (rate limits, blocklists, GeoIP), read-only, with a link to the Allowlist page, which holds the list and its form |
 | `/server/{admin_path}/security/allowlist` | GET | Allowlist | Trusted IPs (bypass blocklist/ratelimit/geoip) |
-| `/server/{admin_path}/network/tor` | GET | Tor | Enable toggle (`tor.enabled`), view .onion address, status |
+| `/server/{admin_path}/network/tor` | GET | Tor | The Tor settings (`tor.enabled`, `tor.use_network`), .onion address, status |
 | `/server/{admin_path}/network/i2p` | GET | I2P | View .b32.i2p address, provider status and tunnel settings |
 | `/server/{admin_path}/network/geoip` | GET | GeoIP | Country blocking, database updates |
 | `/server/{admin_path}/network/blocklists` | GET | Blocklists | IP/domain blocklists |
@@ -50728,7 +50752,7 @@ Every `Setting` below is a key of the "Configuration Key Reference" (the full do
 | `session.user.idle_timeout` | Duration | `24h` | No | User session idle expiry; the UI shows the effective value |
 | `session.extend_on_activity` | Toggle | On | No | Extend on activity |
 | `security.mfa.enabled` | Toggle | Off | No | Require MFA for the admin |
-| `security.mfa.methods` | Checkbox group | TOTP | No | Allowed MFA methods |
+| `security.mfa.methods` | Checkbox group | TOTP and passkey | No | Allowed MFA methods: the form posts one `security.mfa.methods` field per checked box, the API takes the array; at least one stays checked |
 
 #### Backup Section (`/server/{admin_path}/backup`)
 
@@ -50846,10 +50870,12 @@ The paired API routes are inventoried in this table:
 
 #### Tor Section (`/server/{admin_path}/network/tor`)
 
-The Tor page and every Tor page, action and API route are ALWAYS registered (unconditional rows for the route registry and the drift test): whether a Tor binary is installed is runtime state, never a mount condition. Without one the page shows "Tor is not installed" with the status `Stopped`, and every Tor action answers `409 TOR_UNAVAILABLE` and changes nothing.
+The Tor page and every Tor page, action and API route are ALWAYS registered (unconditional rows for the route registry and the drift test): whether a Tor binary is installed is runtime state, never a mount condition. Without one the page shows "Tor is not installed" with the status `Stopped`, and every Tor action answers `409 TOR_UNAVAILABLE` and changes nothing. The editable rows below are the complete set the Tor page and the Tor API edit; every other `tor.*` key is configuration-file only.
 
 | Setting | Control | Default | Restart | Description |
 |---------|---------|---------|---------|-------------|
+| `tor.enabled` | Toggle | `true` | No | Start the hidden service when the `tor` binary is found (only the Tor process restarts) |
+| `tor.use_network` | Toggle | `false` | No | Send outbound requests through Tor |
 | `tor.onion_address` | Readonly | - | - | `.onion` address in the authenticated admin view; public surfaces show it only when `tor.expose` is `true` |
 | `tor.status` | Readonly | - | - | Running/Stopped |
 | `[Copy Address]` | Button | - | - | Copy onion to clipboard |
@@ -51436,7 +51462,7 @@ The admin panel MUST include a scheduler section with:
 
 **Pending admin and completion.** The admin row written by the `account` step is a pending admin until `complete`: it has no session, cannot sign in, and the generated API token authenticates nothing (every route outside setup still treats the instance as not yet set up), so a half-finished setup can never be used as an account. `complete` is ONE transaction: it checks that every required step is `done` and that the generated token is acknowledged (the web `token_ack`; for an API client the disclosure itself is the acknowledgement), then activates the admin row and the token hash, marks setup complete and invalidates the setup token; when any check fails nothing changes and it answers `409 SETUP_STEP_ORDER` naming the pending steps. A restart, a crash or an abandoned wizard loses nothing: the progress is stored data, so the same setup token (or its replacement from `--maintenance setup-token`) resumes at the first pending step with the earlier results intact, and a pending admin never expires or becomes usable on its own.
 
-**Setup web actions (HTML, no JavaScript).** Every row except the first is a form `POST` (CSRF plus the hidden `setup_token`, form-encoded) that calls the same service as the API route of the same name and answers `200` with the next wizard page at the same URL (never a redirect, so no token travels in a URL), except `complete`: once its transaction has committed the setup token is invalid, so it answers `303` to `/server/auth/login` (no token in that URL, no session created). The first row, `POST /server/{admin_path}/setup`, is the explicit token-entry exception: its visible `setup_token` field carries the token the operator typed and it has no CSRF field, because the token is itself the credential and no cookie or hidden value exists yet; a missing or wrong token fails exactly like an invalid Bearer setup token.
+**Setup web actions (HTML, no JavaScript).** Every row except the first is a form `POST` (CSRF plus the hidden `setup_token`, form-encoded) that calls the same service as the API route of the same name and answers `200` with the next wizard page at the same URL (never a redirect, so no token travels in a URL), except `complete`: once its transaction has committed the setup token is invalid, so it answers `303` to `/server/auth/login` (no token in that URL, no session created). The first row, `POST /server/{admin_path}/setup`, is the explicit token-entry exception: its visible `setup_token` field carries the token the operator typed and it has no CSRF field, because the token is itself the credential and no cookie or hidden value exists yet; a missing or wrong token fails exactly like an invalid Bearer setup token. The `200` page that POST renders is the one non-GET response that issues the CSRF token (cookie and hidden field) for the forms that follow, because the token-entry form carries none and the setup page has no earlier issuing GET; every other CSRF token is issued or refreshed on a frontend GET.
 
 | Web action | Form fields | Paired API route |
 |------------|-------------|------------------|
