@@ -38440,7 +38440,7 @@ Create run directories only under `project_temp_root(...).join("runs")`; never c
 | Rust | `$PROJECT_TMP_DIR/rust/{cargo,sccache,target,bin,release}` | Mount `cargo/registry` and `cargo/git` inside the image's `CARGO_HOME` (never over `CARGO_HOME` or `RUSTUP_HOME`), and set `SCCACHE_DIR` and `CARGO_TARGET_DIR` to their matching paths; local binaries and release outputs go in `rust/bin` and `rust/release`. |
 | Android/Kotlin/Java | `$PROJECT_TMP_DIR/android/gradle` and `$PROJECT_TMP_DIR/android/build` | Set `GRADLE_USER_HOME`; configure every module's Gradle build directory under `android/build`. |
 
-Do not put caches or generated outputs in the source checkout, a container workspace, `$HOME/go`, `$HOME/.cache`, `$HOME/.cargo`, `$HOME/.gradle`, or a provider-specific alternate cache path. All CI agents use `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}` for canonical caches, build outputs, coverage, and releases. Where the build starts containers itself (local development and Jenkins), bind-mount the canonical host paths; in a provider job container use the same paths inside the container; either way set the corresponding tool variables inside the container. CI may use its native cache service only to persist these same canonical paths; it must not create a second cache tree. Jenkins `archiveArtifacts` accepts workspace files only, so Jenkins copies only final release files into run-scoped `.ci-tmp/${BUILD_TAG}/.../release` immediately before archiving; `cleanWs()` removes this staging after the build. The source checkout is never the build, cache, or release-output root.
+Do not put caches or generated outputs in the source checkout, a container workspace, `$HOME/go`, `$HOME/.cache`, `$HOME/.cargo`, `$HOME/.gradle`, or a provider-specific alternate cache path. All CI agents use `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}` for canonical caches, build outputs, coverage, and releases. Where the build starts containers itself (local development and Jenkins), bind-mount the canonical host paths; in a provider job container use the same paths inside the container; either way set the corresponding tool variables inside the container. CI may use its native cache service only to persist these same canonical paths; it must not create a second cache tree. Jenkins `archiveArtifacts` accepts workspace files only, so Jenkins copies only final release files into the `binaries/` staging directory of its disposable job workspace (the name the other providers use for upload-only assets, and one that `.gitignore` lists) immediately before archiving; `cleanWs()` removes it after the build and it is never committed. No directory named `.ci-tmp`, and no staging directory that `.gitignore` does not list, is ever created in the project root. The source checkout is never the build, cache, or release-output root.
 
 ### Output and cleanup rules
 
@@ -44249,7 +44249,7 @@ pipeline {
         PROJECT_TMP_DIR = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}"
         BINDIR = "${PROJECT_TMP_DIR}/rust/bin"
         RELDIR = "${PROJECT_TMP_DIR}/rust/release"
-        ARCHIVE_DIR = ".ci-tmp/${BUILD_TAG}/${PROJECT_ORG}/${INTERNAL_NAME}/release"
+        ARCHIVE_DIR = "binaries"
         // Jenkins Rust caches use the canonical project temporary directory shared by agents.
         CARGO_CACHE = "${PROJECT_TMP_DIR}/rust/cargo"
         SCCACHE_CACHE = "${PROJECT_TMP_DIR}/rust/sccache"
@@ -44742,7 +44742,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
-                        --exclude='.forgejo' --exclude='.ci-tmp' \
+                        --exclude='.forgejo' --exclude='binaries' \
                         --exclude='*.tar.gz' --exclude='target' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
@@ -44784,7 +44784,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
-                        --exclude='.forgejo' --exclude='.ci-tmp' \
+                        --exclude='.forgejo' --exclude='binaries' \
                         --exclude='*.tar.gz' --exclude='target' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
@@ -44826,7 +44826,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
-                        --exclude='.forgejo' --exclude='.ci-tmp' \
+                        --exclude='.forgejo' --exclude='binaries' \
                         --exclude='*.tar.gz' --exclude='target' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
@@ -45006,7 +45006,7 @@ pipeline {
 
     post {
         always {
-            // Removes the run-scoped .ci-tmp artifact staging after archiveArtifacts.
+            // Removes the disposable workspace, the binaries/ staging included, after archiveArtifacts.
             cleanWs()
         }
     }
@@ -45023,7 +45023,7 @@ pipeline {
 | Docker | Required for builds (casjaysdev/rust:latest) |
 | Docker buildx | Required on amd64 runner for multi-arch builds |
 | Project temporary directory | `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}`; configure the same absolute `TMPDIR` on all Jenkins agents |
-| Rust caches and outputs | `${PROJECT_TMP_DIR}/rust/{cargo,rustup,sccache,target,bin,release}`; `.ci-tmp/${BUILD_TAG}/.../release` holds only final artifact copies required by `archiveArtifacts` and is removed by `cleanWs()` |
+| Rust caches and outputs | `${PROJECT_TMP_DIR}/rust/{cargo,rustup,sccache,target,bin,release}`; `binaries/` of the Jenkins job workspace holds only the final artifact copies required by `archiveArtifacts` and is removed by `cleanWs()` |
 
 ### Credentials Setup (Jenkins → Credentials → Add Credentials)
 
