@@ -4545,7 +4545,7 @@ metrics:
 
 | Dotted key | Value | Meaning |
 |------------|-------|---------|
-| `server.fqdn` | `example.com` | The public host name |
+| `server.fqdn` | `{hostname}` | Host name detected at first run, informational: `DOMAIN` fixes the public host (PART 8) |
 | `config.dir` | `{config_dir}` | The configuration directory |
 | `log.dir` | `{log_dir}` | The log directory |
 | `log.access.type` | `apache`, `nginx`, `json`, `custom` | The access log layout |
@@ -12171,7 +12171,7 @@ fn detect_mode(args: &[String]) -> &'static str {
 | Platform | Display Check | Notes |
 |----------|---------------|-------|
 | **Linux/BSD** | `WAYLAND_DISPLAY` or `DISPLAY` | Wayland preferred over X11 |
-| **macOS** | Always (unless SSH) | Native Cocoa display |
+| **macOS** | Always, unless SSH or a process outside the user's GUI session (a LaunchDaemon) | Native Cocoa display |
 | **Windows** | Always (unless service) | Native Win32 display |
 | **SSH/Mosh** | `SSH_CLIENT`, `SSH_TTY`, `MOSH` | No GUI, TUI or CLI only |
 
@@ -12563,7 +12563,7 @@ Why CLI needs a setup wizard:
 | **Container** | Log output | Requires flags |
 | **Headless** | Daemon/service | Error |
 
-`TERM=dumb` is an explicit request for plain output and wins over a local display: the CLI binary then runs in CLI mode (PART 7), never GUI or TUI.
+`TERM=dumb` is an explicit request for plain output and wins over a local display: the CLI binary then runs in CLI mode (PART 7), never GUI or TUI; its first-run setup is the inline wizard ("Inline wizard").
 
 #### CLI First-Run Flow
 
@@ -12653,7 +12653,7 @@ fn select_setup_mode() -> SetupMode {
 
 **Persistence.** `Save to configuration` writes the server URL to `server.primary` and the token to `auth.token` of the `cli.yml` in use: the default one, or the file named by `--config {file}` for a named profile (the wizard never asks for a profile name; the profile is the file). `Set as default server` matters only when the wizard runs with `--config {file}`: it also writes the same two values to the default `cli.yml`, so a run without `--config` uses that server; without `--config` both options write the same file and the second changes nothing. With `Save to configuration` unchecked nothing is written and the values apply to this run only.
 
-**Inline wizard.** Wherever the detection above returns TUI, the wizard runs inline instead when the terminal cannot draw a full-screen UI (`TERM=dumb`, or fewer than 40 columns). It asks the same things as sequential prompts: server URL, API token (hidden input, an empty answer is allowed), `Save to configuration [Y/n]` and `Set as default server [y/N]`, then runs the same connection test and applies the same persistence rules. With no terminal on stdin or stdout (a script, cron, a pipe) no wizard runs: the CLI exits with a usage error (exit `2`) that names `server.primary` of `cli.yml` as the way to configure it.
+**Inline wizard.** The wizard runs inline when the terminal cannot draw a full-screen UI: wherever the detection above returns TUI but the terminal has fewer than 40 columns, and under `TERM=dumb`, where the mode is CLI (never TUI) and a first run with no server configured on an interactive terminal still starts this inline wizard instead of failing (its prompts are plain lines with no escape sequences). It asks the same things as sequential prompts: server URL, API token (hidden input, an empty answer is allowed), `Save to configuration [Y/n]` and `Set as default server [y/N]`, then runs the same connection test and applies the same persistence rules. With no terminal on stdin or stdout (a script, cron, a pipe) no wizard runs: the CLI exits with a usage error (exit `2`) that names `server.primary` of `cli.yml` as the way to configure it.
 
 **Start automatically on login (GUI wizard only).** Supported platforms and entries, all per-user and needing no privileges: Linux `~/.config/autostart/{project_name}-cli.desktop` (XDG Autostart), macOS `~/Library/LaunchAgents/{project_org}.{project_name}-cli.plist`, Windows the value `{project_name}-cli` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. The entry launches the absolute path of the running binary with no arguments, so the normal display detection applies. The checkbox shows checked while the entry exists and unchecking it removes the entry; a failed write is one warning and leaves the option off; nothing is created without the checkbox. On any other platform the option is not shown.
 
@@ -14165,7 +14165,7 @@ update:
 | `--update [check\|yes]` | - | `update.auto` | `check` reports only; `yes` installs without prompting for this run |
 | project flags | - | `defaults.{flag}` | Added per project, one `defaults` key each |
 
-**The client has NO `--port`, `--address`, `--data`, `--log`, `--mode`, `--tui`, `--cli`, `--gui`, `--output`, `--verbose` or `--status` flag.** Only `-h` and `-v` have short forms.
+**The client has NO `--port`, `--address`, `--data`, `--log`, `--mode`, `--tui`, `--cli`, `--gui`, `--output`, `--verbose` or `--status` flag as a global flag; the one `--data` the client knows is the `--data FILE` option of an `--admin` command ("CLI Admin Command Mapping"), which names a JSON request body and never a directory.** Only `-h` and `-v` have short forms.
 
 #### Flag Defaults from Config
 
@@ -15452,6 +15452,9 @@ Error with structured context (validation, etc.):
 | `METHOD_NOT_ALLOWED` | 405 | "Method not allowed" |
 | `NOT_ACCEPTABLE` | 406 | "No representation matches the Accept header" |
 | `CONFLICT` | 409 | "Resource already exists" |
+| `REQUEST_TIMEOUT` | 408 | "Request timeout" |
+| `PAYLOAD_TOO_LARGE` | 413 | "Request body too large" |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | "Unsupported media type" |
 | `RATE_LIMITED` | 429 | "Too many requests" |
 | `SERVER_ERROR` | 500 | "Internal server error" |
 | `MAINTENANCE` | 503 | "Service unavailable" |
@@ -16148,7 +16151,7 @@ SQLite allows ONE writer at a time. Without the rules below, concurrent requests
 | Short transactions | A write transaction holds no network call, email send, file I/O, sleep or user callback. Target under 100 ms; `write` has a 10 s context deadline. The two operations the specification requires to be ONE atomic transaction, owner privacy deletion and PGP key rotation re-encryption (PART 11), are explicit exceptions to this target and to the batch limit below: each runs as one transaction under a dedicated 5-minute deadline, bounded by the owner's own rows or the stored reports, and keeps its crash-recovery marker inside the same transaction |
 | Rows are closed first | Rows from a query are fully read and closed before a write in the same flow: collect the ids, close, then write. A cursor held open across a write is a defect |
 | Batches | Cleanup, retention, audit purge and import work in batches of at most 500 rows per transaction, with a short yield between batches (the scheduler tasks of PART 19). `VACUUM` runs only from a maintenance task on the write handle, never inside a transaction and never during a request |
-| Hot counters | Rate-limit counters, request metrics, session `last_used` and other per-request bookkeeping are NOT written per request. They live in memory and one goroutine flushes them in a single transaction every 30 s and on shutdown. `last_used` (a token's `last_used_at`, and a session's where the template has sessions) is updated only when the stored value is older than 60 seconds and then reaches the database with the next flush, so a token or session is written at most once a minute |
+| Hot counters | Rate-limit counters, request metrics, session `last_used` and other per-request bookkeeping are NOT written per request. They live in memory and one goroutine flushes them every 30 s and on shutdown, in one transaction per database file (a single transaction cannot span `server.db` and `users.db`): a failed flush of one file leaves its counters in memory for the next flush and never blocks or rolls back the other. `last_used` (a token's `last_used_at`, and a session's where the template has sessions) is updated only when the stored value is older than 60 seconds and then reaches the database with the next flush, so a token or session is written at most once a minute |
 | Retry | `write` retries a busy or locked error (`SQLITE_BUSY`, `SQLITE_LOCKED` and their extended codes) up to 5 times with exponential backoff (25 ms base, doubled each time) plus jitter, always inside the context deadline. A callback is never retried after its commit succeeded |
 | One process | Only the server process writes the file. A CLI or `--maintenance` command that runs while the server is up uses the same store helper (same pragmas, same busy timeout, short transactions). A second server instance is refused by the PID check; `--maintenance restore` requires the server to be stopped (the WebUI and API restore run the same flow inside the running server, see "Restore Behavior"). A CLI or `--maintenance` command started as root drops to `{internal_name}:{internal_name}` (after creating any missing directory and repairing ownership as start steps 8b-8d do) BEFORE it opens the database or writes any app file, so no `-wal`, `-shm`, database, backup, key or `secrets.yml` file is ever left owned by root (the ONE exception is the step that replaces the installed binary, `--update yes` and the install step of `--maintenance update`: it stays root because replacing the binary needs it, and it touches only the binary path and its temporary sibling; every other update command, `--update check` and `--update branch` included, drops to the service user like any other command before it writes update state or `server.yml`): such a file makes every write of the server fail with `attempt to write a readonly database` (or a permission error) until the next start repairs it |
 | Location | A local disk only, never NFS, SMB or a FUSE mount. The `-wal` and `-shm` files stay next to the database. In Docker the data volume is a local volume or bind mount |
@@ -17995,9 +17998,9 @@ maxretry = 5
 |-------|----------|
 | `GET /api/{api_version}/server/{admin_path}/logs/settings` | The log format settings in the standard envelope. `data` is `{ "log": { ... }, "allowed_types": { ... } }`: `log` is the YAML nesting of the keys, each key's path split at the dots (`log.access.type` is `log.access.type`, `log.custom` is `log.custom`, `log.syslog.enabled` is `log.syslog.enabled`), holding `access.type`, `access.custom`, `custom`, `server.type`, `error.type`, `audit.type`, `security.type`, `debug.type`, `compress` and the `syslog` object, without any file path of a secret (a TLS file key is returned as its name inside `{config_dir}/ssl/`); `allowed_types` maps each kind (`access`, `server`, `error`, `audit`, `security`, `debug`) to the array of `type` values it accepts |
 | `PATCH /api/{api_version}/server/{admin_path}/logs/settings` | A partial update of exactly those keys. The body is the same `{ "log": { ... } }` object with only the keys to change (for example `{ "log": { "access": { "type": "json" }, "syslog": { "enabled": true, "address": "logs.example.com:514" } } }`); an unknown key answers `422 VALIDATION_FAILED` naming it, and the `200` response is the same `data` as the GET after the change. every value is validated against the key table (a kind's `type` must be one of its own formats, `custom` only for the access log, a syslog `address` valid when `log.syslog.enabled`): `422 VALIDATION_FAILED` names the key and changes nothing. A valid write is saved to the configuration, applies by hot reload without a restart, and writes the audit event `config.updated` (the changed keys, never a secret). The page form is `POST /server/{admin_path}/logs/settings` |
-| `GET /api/{api_version}/server/{admin_path}/logs/{type}/export` | A filtered export of one log as a download: query `format` (`json`, `text`, or `cef` for the security log only when `log.security.type` is `cef`, else `422`), `since` and `until` (UTC RFC 3339), `q` (a case-sensitive substring of the raw line) and `limit` (at most 100,000 entries). The serialization is one entry per line and never reformats a stored line: `text` is `text/plain; charset=utf-8` with the raw lines exactly as stored, `cef` the same lines, `json` is `application/x-ndjson` with one object per line, `{ "time": "RFC 3339 UTC", "line": "the raw stored line" }` (a line whose kind is stored as `json` keeps its own fields under `"entry"` instead of `"line"`); the file name is `{internal_name}-{type}-{YYYYMMDDHHMMSS}.log` (`.ndjson` for `json`); streamed with `Content-Disposition: attachment`, `Cache-Control: no-store`, at most 100 MiB (`413` beyond it, narrow the filter); `404` for an unknown type; the audit log is exportable like any log. The audit event `log.exported` records the type, the filters and the entry count |
+| `GET /api/{api_version}/server/{admin_path}/logs/{type}/export` | A filtered export of one log as a download: query `format` (`json`, `text`, or `cef` for the security log only when `log.security.type` is `cef`, else `422`), `since` and `until` (UTC RFC 3339), `q` (a case-sensitive substring of the raw line) and `limit` (default and maximum 100,000 entries). `format` defaults to `text`, `since` to the start of the log and `until` to now; `q` is optional and an empty `q` filters nothing. A `since` later than `until`, an unknown `format` or a `limit` above the maximum answers `422` (a limit is never silently lowered). An empty result is `200` with an empty file. When more entries match than `limit`, the file holds the NEWEST `limit` of them in time order and the response carries `X-Export-Truncated: true`. The serialization is one entry per line and never reformats a stored line: `text` is `text/plain; charset=utf-8` with the raw lines exactly as stored, `cef` the same lines, `json` is `application/x-ndjson` with one object per line, `{ "time": "RFC 3339 UTC", "line": "the raw stored line" }` (a line whose kind is stored as `json` keeps its own fields under `"entry"` instead of `"line"`); the file name is `{internal_name}-{type}-{YYYYMMDDHHMMSS}.log` (`.ndjson` for `json`); streamed with `Content-Disposition: attachment`, `Cache-Control: no-store` (a successful export is the file itself, not an enveloped response; every failure answers the standard envelope), at most 100 MiB (`413` beyond it, narrow the filter); `404` for an unknown type; the audit log is exportable like any log. The audit event `log.exported` records the type, the filters and the entry count |
 | `GET /api/{api_version}/server/{admin_path}/logs/security/fail2ban` | Generates the two Fail2ban files for this server from the Fail2ban support block (`{log_dir}`, `{internal_name}` and the `security.log` path filled in): `200` with `{ "filter": { "file": "{internal_name}.conf", "install_to": "/etc/fail2ban/filter.d/", "content": "…" }, "jail": { "file": "{internal_name}.local", "install_to": "/etc/fail2ban/jail.d/", "content": "…" } }`; query `part=filter` or `part=jail` returns that one file as `text/plain` with `Content-Disposition: attachment`. It only GENERATES text: there is no write route, the server never installs, reloads or edits anything of Fail2ban or the firewall, and the operator copies the files and configures Fail2ban themselves. Answers `409 CONFLICT` when `log.security.type` is not `fail2ban` (the rules match only that format) |
-| `POST /api/{api_version}/server/{admin_path}/logs/test-format` | `{ "kind": "access\|server\|error\|audit\|security\|debug", "type": "fail2ban\|syslog\|cef\|json\|text\|apache\|nginx\|custom", "custom": "…" }`: `kind` selects whose entry schema is rendered and `type` must be one of that kind's allowed types (`422` otherwise; `custom` only for `access`). It renders ONE built-in sample entry of that kind in that format (a fixed fake event with the documentation address `192.0.2.1`) and answers `200 { "kind": "…", "type": "…", "line": "…" }`; nothing is written to any log and no sink is contacted; `422` for an invalid type or a `custom` string that fails the variable validation |
+| `POST /api/{api_version}/server/{admin_path}/logs/test-format` | `{ "kind": "access\|server\|error\|audit\|security\|debug", "type": "fail2ban\|syslog\|cef\|json\|text\|apache\|nginx\|custom", "custom": "…" }`: `kind` selects whose entry schema is rendered and `type` must be one of that kind's allowed types (`422` otherwise; `custom` only for `access`). It renders ONE built-in sample entry of that kind in that format (a fixed fake event with the documentation address `192.0.2.1`) and answers `200 { "ok": true, "data": { "kind": "…", "type": "…", "line": "…" } }` in the standard envelope; nothing is written to any log and no sink is contacted; `422` for an invalid type or a `custom` string that fails the variable validation |
 
 ### Custom Format Variables
 
@@ -18222,7 +18225,7 @@ metrics:
 | `security.country_blocked` | Request blocked by GeoIP signal | IP, country code |
 | `security.suspicious_activity` | Unusual activity detected | IP, activity type, details |
 | `security.installation_secret_rotated` | Installation secret rotated | IP, operator reason |
-| `security.cookie_signing_key_rotated` | The `cookie_key_rotation` task rotated the cookie signing key | Actor `scheduler`, reason, `recovered` flag |
+| `security.cookie_signing_key_rotated` | The `cookie_key_rotation` task rotated the cookie signing key | Actor `system` with `source: scheduler`, reason, `recovered` flag |
 | `security.encryption_key_rotated` | At-rest encryption key rotated | IP, operator reason |
 | `security.csp_violation` | CSP violation report received | IP, blocked-uri, violated-directive |
 | `security.browser_report` | Non-CSP browser report received | IP, route name, media type, report count; no raw body or report URL |
@@ -19325,6 +19328,7 @@ limit:
 ```yaml
 i18n:
   default_language: en
+  # The six required languages, the minimum an operator may set; the runtime default is these six plus every extra locale the project embeds and registers
   available_languages: [en, es, fr, de, it, ar]
 ```
 
@@ -19469,6 +19473,8 @@ if !constant_time_eq(got.as_bytes(), want.as_bytes()) {
     return Err(AppError::Forbidden("bad signature".into()));
 }
 ```
+
+**Inbound webhooks (only the receivers IDEA.md declares).** The template defines no inbound route; a receiver that IDEA.md names (a CI or git-host event, for example) follows this contract and its own request and response contract ("Routes that only IDEA.md names"). The route is `POST /hooks/{webhook_id}`, unauthenticated by session and exempt from CSRF like every machine route: `{webhook_id}` is an opaque random identifier that selects the webhook, its owning account and its secret, never anything read from the body. The secret is 32 random bytes generated by the server, shown once at creation and stored as an `enc:v1:` value with the webhook row, never in a log or a response afterwards. Verification runs on the RAW body bytes before any parsing and compares in constant time: GitHub `X-Hub-Signature-256` (`sha256=` plus the hex HMAC-SHA256 of the body), Gitea and Forgejo `X-Gitea-Signature` or `X-Forgejo-Signature` (the hex HMAC-SHA256 of the body), GitLab `X-Gitlab-Token` (equal to the secret); any other provider uses its documented scheme as declared in IDEA.md. The body is at most 1 MiB (`413`) and its type is `application/json` (`415`). A delivery id header (`X-GitHub-Delivery`, `X-Gitea-Delivery`, `X-Forgejo-Delivery` or `X-Gitlab-Event-UUID`) is remembered for 24 hours and a repeat answers `200` without being processed again. Answers: `404` for an unknown `{webhook_id}`, `401` with an empty body for a missing or wrong signature, `202` once the event is queued; the limits of the failed-authentication class apply per IP and per webhook. Rotation creates a new secret and keeps the previous one valid for 10 minutes; revoking deletes the webhook and later deliveries answer `404`. A rejected delivery is audited as `webhook.inbound_rejected` with the reason and the webhook id, never the body or the signature.
 
 **Failure handling:** a `2xx` answer is delivered. A timeout, a connection error, `408`, `429` and every `5xx` answer are retried with exponential backoff (1m, 5m, 15m, 1h, 6h, 24h — then drops); a `Retry-After` longer than the next step delays that attempt. Every other answer (`3xx` and the remaining `4xx`, for example `400`, `401`, `403`, `404`, `410`, `422`) is permanent: it is not retried and is logged at once as `notify.webhook_failed`. Retries reuse the same `X-Webhook-ID` so the receiver can dedupe. Permanent failures are logged as `notify.webhook_failed`, rate-limited per `{role}.{transport}` (at most one line per minute for each), because a background delivery has no request IP; a broken receiver therefore never floods the logs.
 
@@ -19684,7 +19690,7 @@ fn html_attr(v: &str) -> String {
     v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
-/// Maps the server.tracking config to its tags and script body.
+/// Maps the root `tracking` section (`tracking.type`, `tracking.id`, `tracking.url`) to its tags and script body.
 pub fn tracker_for(cfg: &TrackingConfig) -> Option<Tracker> {
     let id = html_attr(&cfg.id);
     let base = cfg.url.trim_end_matches('/').to_string();
@@ -20212,7 +20218,7 @@ impl PrivacyConfig {
 // Template function for privacy page
 pub fn privacy_data(cookies: &CookieJar, cfg: &AppConfig, lang: &str) -> PrivacyTemplateData {
     let privacy = &cfg.server.privacy;
-    let tracking = &cfg.server.tracking;
+    let tracking = &cfg.tracking;
 
     // Check CCPA opt-out cookie
     let ccpa_opted_out = cookies.get("ccpa_opt_out")
@@ -20373,7 +20379,7 @@ pub fn can_set_preference_cookie(req: &Request) -> bool {
 pub fn can_load_analytics(req: &Request, cfg: &AppConfig) -> bool {
     req.extensions()
         .get::<ConsentState>()
-        .map(|c| c.analytics && !cfg.server.tracking.tracking_type.is_empty())
+        .map(|c| c.analytics && !cfg.tracking.tracking_type.is_empty())
         .unwrap_or(false)
 }
 ```
@@ -21325,7 +21331,7 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 | Rule | Detail |
 |------|--------|
 | **Types** | Non-negative JSON integers, never strings, never omitted: a counter with nothing to count is `0` |
-| **Project counters** | Named `{noun}_total` (lifetime), `{noun}_24h` (rolling day) or `{noun}_active` (right now), snake_case (`pastes_total`, `searches_total`, `engines_healthy`). They register once, like checks: `health.RegisterStat(key, fn)`, and follow the core keys in registration order |
+| **Project counters** | Named `{noun}_total` (lifetime), `{noun}_24h` (rolling day), `{noun}_active` (right now) or `{noun}_healthy` (right now and currently `ok`), snake_case (`pastes_total`, `searches_total`, `engines_healthy`). They register once, like checks: `health.RegisterStat(key, fn)`, and follow the core keys in registration order |
 | **Aggregates only** | No per-user, per-IP, per-query or per-resource values (Security: Public Info Only) |
 | **Cost** | A request reads in-memory counters and cached values; it never runs a database query of its own. Database-backed counters are refreshed by the scheduler at most every 60 seconds |
 | **Labels** | i18n keys `health.stat.{key}`; a key with no translation uses the translated generic label `health.stat.unknown` ("Stat: {key}") with the stable key as the `{key}` value (`searches_total` → "Stat: searches_total"); no English label is built in code |
@@ -22641,7 +22647,7 @@ See the **"Themes (NON-NEGOTIABLE - PROJECT-WIDE)"** section for the complete th
 - Theme switching is synchronized across all components: the header toggle is a form POST that reloads the page without JavaScript, and `app.js` upgrades it to switch in place with no reload (one contract, "Theme Toggle")
 - BOTH light AND dark themes MUST be easy to read with no color conflicts
 - File locations: `src/swagger/theme.rs` and `src/graphql/theme.rs`
-- Every color below is the value of a `ThemePalette` role ("Unified Color Palette") or of a page-only role of `common.css` (hover, active, code and tint backgrounds, `on-error`, elevated surfaces; PART 16 → "CSS Variable Reference"), and the Rust palette is the source of truth for the palette roles: `common.css` carries the same literal values (a unit test asserts that every palette role equals its `common.css` token in both themes), the page-only roles live only in `common.css`, and the generated theme files (`swagger-theme.css`, `graphql-theme.css`) read `THEME_PALETTE_DARK` and `THEME_PALETTE_LIGHT` instead of defining their own hex values
+- Every color below is the value of a `ThemePalette` role ("Unified Color Palette") or of a page-only role of `common.css` (hover, active, code and tint backgrounds, `on-error`; PART 16 → "CSS Variable Reference"; a card or secondary surface is the palette role `Surface` or `SurfaceAlt`), and the Rust palette is the source of truth for the palette roles: `common.css` carries the same literal values (a unit test asserts that every palette role equals its `common.css` token in both themes), the page-only roles live only in `common.css`, and the generated theme files (`swagger-theme.css`, `graphql-theme.css`) read `THEME_PALETTE_DARK` and `THEME_PALETTE_LIGHT` instead of defining their own hex values
 - Any value in the examples below that is not exactly a palette role (for example `#959bad`, `#f1fa8c`, or a light-theme value that differs from `THEME_PALETTE_LIGHT`) is illustrative only: the real theme file takes the nearest role (`Border`, `Muted`, `Primary`, `Warning`) and never ships such a literal
 
 ---
@@ -23988,7 +23994,7 @@ impl Line {
     }
 }
 
-/// The startup banner of ANY binary: `groups` in order (the box draws a divider between groups), `micro` for the
+/// The startup banner of ANY binary: `groups` in order (the lines of all groups are drawn in ONE box with no divider between groups; the server and the agent each pass one group), `micro` for the
 /// small layout, `after` for the lines printed after the banner in EVERY layout, never boxed.
 pub struct Banner {
     pub groups: Vec<Vec<Line>>,
@@ -24082,12 +24088,12 @@ pub fn print(b: &Banner) {
 | 1 | `{app_name}: {project_version}` | Always; the version is never replaced |
 | 2 | `mode: {app_mode}` | Always; `{app_mode}` is `GetAppModeString()`: `production`, `development` or `debug`, with ` [debugging]` appended when debugging is on, never a separate line |
 | 3 | `running as: {user} {group}` | Always; the effective user and group of the process AFTER the privilege drop (the numeric ID when a name does not resolve; on Windows the account name and no group) |
-| 4 | `listening on: {global_ip}:{port}` | The server's global (public) address ("Public IP" refresh) and the bound port, one line per listener (an IPv6 literal in brackets); omitted when no global address is known |
+| 4 | `listening on: {global_ip}:{port}` | The server's global (public) address ("Public IP" refresh) and the bound port of its HTTP listener, ONE line (an IPv6 literal in brackets); another protocol listener has its own row below, never a second `listening on` line; omitted when no global address is known |
 | 5 | `http://{onion_address}` | Only while the hidden service runs and its address is known |
 | 6 | `http://{i2p_address}` | Only while I2P runs and its address is known |
 | 7 | `smtp: {smtp_address}:{smtp_port}` | Only while the project's SMTP listener runs |
 | 8 | `{proto}://{fqdn}[:{port}]` | One line per clearnet URL, built like every other URL (the URL builder): the resolved `{fqdn}` (an IPv6 literal in brackets) with `:{port}` appended exactly when the active listener port is not the scheme's default (80 for `http`, 443 for `https`), never the raw bind address and never shortened to `:port` alone (the host is never dropped); with no resolved `{fqdn}` the line is omitted (the one startup WARN of the resolution order already says why) |
-| 9 | `token: {admin_token} (shown once)` | Only when THIS start generated `server.token` ("First-start disclosure"); inside the box, which is sized to its widest line, so the token is never wrapped or truncated |
+| 9 | `token: {admin_token} (shown once)` | Only when THIS start generated `server.token` ("First-start disclosure"); inside the box, which is sized to its widest line, so the token is never wrapped or truncated; in the layouts without a box the renderer still never inserts a line break inside the token value (a terminal narrower than the line applies its own soft wrap, which does not change the copied text) |
 | 10 | `started on {startup_datetime}` | Always, in the one user-facing timestamp format (`%B %d, %Y at %H:%M:%S %Z`, `December 04, 2026 at 18:19:15 EST`), never another layout |
 
 The banner is the LAST startup output: it prints after every initialization step (directories, files, permissions, the privilege drop, listeners, overlays), as one write. It is one box with no inner dividers; with color enabled each line carries its emoji and the box is colored, and under a non-empty `NO_COLOR` (or any Plain condition below) it is raw text, the same lines without emoji, color or box.
@@ -24106,7 +24112,7 @@ Nothing follows the banner. Labels come from the i18n keys `cli.running_in_mode_
 
 The box is drawn only when it fits, so a border never wraps; a long URL in the other layouts wraps instead of being cut. **Resize (SIGWINCH):** the width is read at the moment the banner prints, the value the resize watcher keeps current ("Resize Handling": `SIGWINCH` on Unix, polling on Windows), so a resize before the banner takes effect; the banner is printed once and is never redrawn after a later resize.
 
-**Every binary that prints a banner uses this contract.** The server is the only binary of this project with a startup banner (the CLI client prints none, "Banner Package"), and it uses the four widths, the Plain rule, the box, the single write and the resize handling defined here. No binary prints ASCII art or a logo anywhere: not in a banner, a TUI header, `--version` or `--help`. Icons: 🚀 and 📦 on line 1, 🔒 (production) or 🔧 (development) on line 2, 🧅 Tor, 🔗 I2P, 📧 SMTP, 📡 Listening on, ✅ Server started on. `--color` changes ANSI color only, never the layout.
+**Every binary that prints a banner uses this contract.** The server is the only binary of this project with a startup banner (the CLI client prints none, "Banner Package"), and it uses the four widths, the Plain rule, the box, the single write and the resize handling defined here. No binary prints ASCII art or a logo anywhere: not in a banner, a TUI header, `--version` or `--help`. Icons: 🚀 and 📦 on line 1, 🔒 (production) or 🔧 (development) on line 2, 🧅 Tor, 🔗 I2P, 📧 SMTP, 📡 Listening on, 👤 Running as, 🌐 each clearnet URL, 🔑 the admin token, ✅ Server started on. `--color` changes ANSI color only, never the layout.
 
 ```rust
 // src/server/banner.rs
@@ -26540,7 +26546,7 @@ Use CSS custom properties for repeated or long strings. Never hardcode them inli
 
 ## CSS Variable Reference
 
-**All components use these CSS variables for consistent theming** — the block below is the literal source of the web colors, the `:root {}` of `static/css/common.css`. The palette types (`dark_palette()` and `light_palette()`, "Unified Color Palette") hold the semantic roles the CLI and TUI also use, and for every role they share (`primary`, `secondary`, `accent`, `success`, `warning`, `error`, `info`, `muted`, `border`, and `foreground` / `background` as `--color-text` / `--color-bg`) the two MUST be equal: a test compares them. The page-only roles (hover, active, code and tint backgrounds, `on-error`, the elevated surfaces) exist only here and are not palette fields:
+**All components use these CSS variables for consistent theming** — the block below is the literal source of the web colors, the `:root {}` of `static/css/common.css`. The palette types (`dark_palette()` and `light_palette()`, "Unified Color Palette") hold the semantic roles the CLI and TUI also use, and for every role they share (`primary`, `secondary`, `accent`, `success`, `warning`, `error`, `info`, `muted`, `border`, and `foreground` / `background` as `--color-text` / `--color-bg`) the two MUST be equal: a test compares them. The page-only roles (hover, active, code and tint backgrounds, `on-error`) exist only here and are not palette fields. `Surface` and `SurfaceAlt` ARE palette fields: `--color-bg-card` equals `Surface` and `--color-bg-secondary` equals `SurfaceAlt` in both themes, and the same test compares them:
 
 ```css
 :root {
@@ -29154,6 +29160,9 @@ Canonical shape is defined in PART 13 — this is a summary, not a re-definition
 | `METHOD_NOT_ALLOWED` | 405 | "Method not allowed" | Invalid operation |
 | `NOT_ACCEPTABLE` | 406 | "No representation matches the Accept header" | No such format for this page |
 | `CONFLICT` | 409 | "Resource already exists" | Already exists |
+| `REQUEST_TIMEOUT` | 408 | "Request timeout" | The request took too long |
+| `PAYLOAD_TOO_LARGE` | 413 | "Request body too large" | Too much data in one request |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | "Unsupported media type" | That kind of content is not accepted here |
 | `RATE_LIMITED` | 429 | "Too many requests" | Slow down, try later |
 | `SERVER_ERROR` | 500 | "Internal server error" | Something went wrong |
 | `MAINTENANCE` | 503 | "Service unavailable" | Maintenance, try later |
@@ -32505,7 +32514,7 @@ function loadTracking() {
 ```rust
 // check_tracking_allowed returns true only if:
 // 1. User has accepted cookies (analytics: true)
-// 2. server.tracking is configured
+// 2. the root `tracking` section is configured (`tracking.type` is set)
 pub fn check_tracking_allowed(headers: &HeaderMap, cfg: &Config) -> bool {
     let Some(consent) = get_consent_from_headers(headers) else {
         // No consent or declined
@@ -32514,7 +32523,7 @@ pub fn check_tracking_allowed(headers: &HeaderMap, cfg: &Config) -> bool {
     if !consent.analytics {
         return false;
     }
-    !cfg.server.tracking.tracking_type.is_empty()
+    !cfg.tracking.tracking_type.is_empty()
 }
 
 // Template helper - only inject tracking if allowed
@@ -35002,7 +35011,7 @@ Shutdown complete
 
 **ALL server-capable projects MUST have built-in GeoIP support using sapics/ip-location-db.**
 
-GeoIP is always active and has no enable/disable setting. Its databases are NEVER embedded in the binary — they are downloaded on first run and kept updated via the built-in scheduler (see PART 17: SCHEDULER). Defaults are `allow_countries: []` (allow all), `deny_countries: []` (deny none), and `content_restrictions: {}` (no geographic content restrictions). Each key is `{resource_type}:{canonical_id}` for any project-defined public content record with its own public route; resource types are lowercase registered types and IDs are immutable primary keys. Account, admin, infrastructure and derived records are excluded; URLs, titles and mutable slugs are never IDs. The `geoip_update.enabled` scheduler setting controls database refreshes only; it never gates GeoIP processing. First run works with zero config.
+GeoIP is always active and has no enable/disable setting. Its databases are NEVER embedded in the binary — they are downloaded on first run and kept updated via the built-in scheduler (see PART 17: SCHEDULER). Defaults are `allow_countries: []` (allow all), `deny_countries: []` (deny none), and `content_restrictions: {}` (no geographic content restrictions). Each key is `{resource_type}:{canonical_id}` for any project-defined public content record with its own public route; a resource type is the lowercase singular name of a public record type that IDEA.md declares together with its public route (the template defines none, and a key whose type IDEA.md does not declare is invalid and ignored with one warning), and IDs are immutable primary keys. Account, admin, infrastructure and derived records are excluded; URLs, titles and mutable slugs are never IDs. The `geoip_update.enabled` scheduler setting controls database refreshes only; it never gates GeoIP processing. First run works with zero config.
 
 ## GeoIP Is a Risk Signal — Never the Sole Access Gate (NON-NEGOTIABLE)
 
@@ -35015,7 +35024,7 @@ GeoIP is always active and has no enable/disable setting. Its databases are NEVE
 | **VPN / proxy / Tor caveat** | Country data is trivially bypassed via VPN, residential proxy, or Tor. Treat any blocking decision based on country as advisory, not authoritative. |
 | **GeoIP-only auth is forbidden** | "Allow if country = US" is not authentication. The operator token and owner tokens are still required regardless of source country. |
 | **Failure mode** | If a GeoIP database is missing, stale, or the lookup fails, the request MUST be processed by the rest of the pipeline normally (fail-open for GeoIP, fail-closed for real auth). Never block a request because a GeoIP lookup errored. **Stale:** a database is stale when its own `{data_dir}/security/geoip/{database}.last_updated` marker is older than 21 days (three missed weekly runs); a stale database keeps being used and only its `geoip_{database}` health check is `degraded`. |
-| **Private/internal IPs** | RFC 1918 / RFC 4193 / loopback addresses are never looked up or country-blocked. |
+| **Private/internal IPs** | RFC 1918 / RFC 4193 / loopback addresses are never looked up or country-blocked, and are not `UNKNOWN`: no GeoIP rule, `unknown_behavior` and `content_restrictions.UNKNOWN` included, applies to them. |
 
 **Per-file GeoIP refresh.** Download, validate, and atomically replace each MMDB independently. Write `{data_dir}/security/geoip/{database}.last_updated` only after that file is replaced; for City, `{database}` is `city_ipv4` or `city_ipv6`. A failed file keeps its previous copy and marker, and only its `geoip_{database}` check becomes `degraded`; with no usable copy its GeoIP check remains `degraded` and lookups fail open.
 
@@ -35111,11 +35120,11 @@ geoip:
 - ISO 3166-1 alpha-2 country codes only (2 letters, uppercase)
 - Allowlisted IPs (`security.allowlist`) always bypass country blocking
 - Country blocking requires the Country database; if it is missing (not downloaded yet), country blocking is skipped with a logged warning (fail-open per the risk-signal rule above)
-- `TOR` uses the same detection rule as "Tor Request Detection": after trusted proxy resolution, the request Host must match the runtime `tor.onion_address` read from the active hidden service. If that address is unset, the request is not classified as Tor. Never infer Tor from a client IP, exit-node IP, or untrusted forwarded header. For clearnet requests, GeoIP uses the trusted client IP resolved by Client IP Detection; missing, private, invalid, or unresolvable addresses map to `UNKNOWN`.
+- `TOR` uses the same detection rule as "Tor Request Detection": after trusted proxy resolution, the request Host must match the runtime `tor.onion_address` read from the active hidden service. If that address is unset, the request is not classified as Tor. Never infer Tor from a client IP, exit-node IP, or untrusted forwarded header. For clearnet requests, GeoIP uses the trusted client IP resolved by Client IP Detection; a missing, invalid or unresolvable address maps to `UNKNOWN`; a private or internal address is not classified at all (next note).
 - Tor traffic is unrestricted unless an operator explicitly configures a Tor rule; never infer a visitor's location from the exit node
-- Private/internal IPs (RFC 1918, RFC 4193, loopback) are never looked up or country-blocked
+- Private/internal IPs (RFC 1918, RFC 4193, loopback) are never looked up or country-blocked, and no GeoIP rule applies to them: not `unknown_behavior` and not `content_restrictions.UNKNOWN`, because they are not `UNKNOWN`
 
-**Restriction defaults and precedence:** An empty `allow_countries` list means allow all; `deny_countries` and `content_restrictions` are empty by default. Operators may define country and country-to-content rules; no regulatory country/content list is bundled. Apply operator rules before visitor preferences, cookies, or other user-controlled settings, which MUST NOT override them. `UNKNOWN` and reliably identified `TOR` requests remain unrestricted unless an operator explicitly configures the corresponding rule. Two cases are distinct. A lookup that succeeds but finds no country for the address (an unlisted range) is `UNKNOWN` and follows `geoip.unknown_behavior`. A lookup that cannot run (no database loaded yet, a database error) is not a location result at all: GeoIP fails open for that request, `unknown_behavior` is not applied, the request is logged once per minute as `geoip_unavailable`, the health check reports the database state, and all other security checks remain active. `block` therefore never blocks everyone because a database is missing.
+**Restriction defaults and precedence:** `unknown_behavior` and `tor_behavior` accept only `allow` and `block`; `deny` or any other value is invalid and follows the invalid-value rule. An empty `allow_countries` list means allow all; `deny_countries` and `content_restrictions` are empty by default. Operators may define country and country-to-content rules; no regulatory country/content list is bundled. Apply operator rules before visitor preferences, cookies, or other user-controlled settings, which MUST NOT override them. `UNKNOWN` and reliably identified `TOR` requests remain unrestricted unless an operator explicitly configures the corresponding rule. Two cases are distinct. A lookup that succeeds but finds no country for the address (an unlisted range) is `UNKNOWN` and follows `geoip.unknown_behavior`. A lookup that cannot run (no database loaded yet, a database error) is not a location result at all: GeoIP fails open for that request, `unknown_behavior` is not applied, the request is logged once per minute as `geoip_unavailable`, the health check reports the database state, and all other security checks remain active. `block` therefore never blocks everyone because a database is missing.
 
 ## Country Blocking Presets (Operator-Defined, Never Auto-Applied)
 
@@ -38432,7 +38441,7 @@ Create run directories only under `project_temp_root(...).join("runs")`; never c
 
 | Language | Canonical project cache paths | Tool settings |
 |----------|-------------------------------|---------------|
-| Go | `$PROJECT_TMP_DIR/go/{mod,build,bin,release}` | Set `GOMODCACHE` and `GOCACHE` to `go/mod` and `go/build`; local binaries and release outputs go in `go/bin` and `go/release`. |
+| Go | `$PROJECT_TMP_DIR/go/{mod,build,bin,release}` | These are the HOST directories (`GO_CACHE` is `go/mod`, `GO_BUILD` is `go/build`): a container mounts them at `/usr/local/share/go/pkg/mod` and `/usr/local/share/go/cache` and sets `GOMODCACHE` and `GOCACHE` to those in-container paths, while a Go command run directly on a host sets them to the host directories; local binaries and release outputs go in `go/bin` and `go/release`. |
 | Rust | `$PROJECT_TMP_DIR/rust/{cargo,sccache,target,bin,release}` | Mount `cargo/registry` and `cargo/git` inside the image's `CARGO_HOME` (never over `CARGO_HOME` or `RUSTUP_HOME`), and set `SCCACHE_DIR` and `CARGO_TARGET_DIR` to their matching paths; local binaries and release outputs go in `rust/bin` and `rust/release`. |
 | Android/Kotlin/Java | `$PROJECT_TMP_DIR/android/gradle` and `$PROJECT_TMP_DIR/android/build` | Set `GRADLE_USER_HOME`; configure every module's Gradle build directory under `android/build`. |
 
@@ -40270,6 +40279,7 @@ The table is illustrative — the rule is universal: enumerate IDEA.md's feature
 ### Determinism & Hermeticity
 
 - Fixture data seeded into a fresh test database before the suite; never depends on prior runs
+- **Local adapters for project-named dependencies**: a dependency that IDEA.md names (database or resource provisioning, hosting or mail providers, workload engines, token-delivery providers) gets one local test adapter, an `httptest` server or an in-process fake that implements the same interface the code calls. The suite starts it on a loopback port of the 64000-64999 range inside the run directory, seeds it deterministically, resets it between scenarios and stops it in teardown; each scenario creates its resources under names that carry the run ID, so scenarios never share state, and a failure path is triggered by an input value the adapter documents, never by a real fault
 - **Zero external network**: every outbound dependency (search providers, webhooks, GeoIP downloads, update checks) is stubbed with local mock HTTP servers (e.g. `wiremock` or a hand-rolled hyper listener) — the whole suite MUST pass offline
 - Server under test starts once per suite on a port from 64500–64999, PID captured, killed and cleaned in teardown
 - Failure artifacts (screenshots, page HTML, server log) go to the tempdir structure — never the project tree
@@ -43687,6 +43697,7 @@ test:
       if [ "$PCT" -lt 60 ]; then echo "coverage ${PCT}% is below the 60% threshold"; exit 1; fi
   rules:
     - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_TAG =~ /^(\d{14}|[vV]?\d+\.\d+\.\d+)-beta$/
     - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
@@ -44216,6 +44227,7 @@ Jenkins provides equivalent functionality to GitHub Actions, Gitea Actions, and 
 | Tag push | `when { buildingTag() }` | `release.yml` |
 | Beta tag | `when { tag '*-beta' }` | `beta.yml` |
 | Main | `when { branch 'main' }` | `devel.yml` (eligible code-changing pushes; documentation-only pushes are skipped) |
+| Change request (fork or bot) | The multibranch source discovers pull requests (`changeRequest()`); Setup and the build stages run with `BUILD_TYPE=dev`, and no stage that publishes or logs in to a registry runs (those need `main`, a tag or a release `BUILD_TYPE`) | `ci.yml` on `pull_request` |
 | Scheduled | `triggers { cron('0 3 * * *') }` | `devel.yml` schedule |
 | Docker stages | `when { anyOf { branch 'main'; buildingTag() } }` | `docker.yml` (eligible code-changing pushes to `main` and version/beta tags; documentation-only pushes are skipped) |
 | Devel image | `triggers { cron('0 4 * * *') }` + `when { branch 'main' }`; it runs for each eligible code-changing `main` push and scheduled main build (3am and 4am); documentation-only pushes are skipped | `docker.yml` `build-devel` job |
@@ -45325,7 +45337,7 @@ Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI fai
 
 ### Overview
 
-**Every project MUST publish its `docs/` on Read the Docs, on GitHub Pages, or on both.** Read the Docs is the default and works on every git host; GitHub Pages needs a GitHub repository and the `docs.yml` workflow below.
+**Every project MUST be ready to publish its `docs/` on Read the Docs, on GitHub Pages, or on both, and publishes there as soon as the owner configures a host; until then publishing is an owner follow-up (item 6), never a failed gate.** Read the Docs is the default and works on every git host; GitHub Pages needs a GitHub repository and the `docs.yml` workflow below.
 
 **CRITICAL:** The `docs/` directory is **ONLY** for ReadTheDocs files (MkDocs documentation). **NEVER** put other files in `docs/` - use `src/` for source code, `scripts/` for scripts, etc.
 
@@ -46213,7 +46225,7 @@ make test
 | **Fallback chain** | `?lang= query param (used for this response; it also writes the cookie only when the Preferences consent category is accepted) → lang cookie → best supported `Accept-Language` match → `i18n.default_language` (default `en`)` |
 | **100% coverage** | Every user-facing string uses a translation key - no hardcoded text |
 | **Missing key fallback** | Valid locale files have exactly the same keys as `en.json`; a missing key is invalid and fails locale validation. Runtime fallback to `en` applies only if an embedded locale is unexpectedly missing or corrupt, as a defensive recovery path. |
-| **Unsupported language fallback** | If `--lang` or `Accept-Language` specifies an unsupported language, silently fall back to the default language (`i18n.default_language`, `en` unless configured, and always a supported code) — never error or crash |
+| **Unsupported language fallback** | An unsupported EXPLICIT value (`--lang`, `?lang=`, the `lang` cookie, `LANG` or `LC_ALL`) resolves to English (`en`) for that request or run: no error, no crash and, for `?lang=`, no cookie. An `Accept-Language` header with no supported language counts as absent, and so does every absent input: resolution then continues to `i18n.default_language` (`en` unless configured, always a supported code) |
 | **Key validation** | Build-time check ensures all languages have the same keys as `en.json` |
 
 ### Supported Languages
@@ -46258,8 +46270,8 @@ GET /dashboard
 **Fallback chain (in order):**
 
 ```
-1. ?lang= query parameter (if present → use immediately; also set the cookie only when the Preferences consent category is accepted)
-2. lang cookie (persistent, 1 year)
+1. ?lang= query parameter (if present → use immediately; an unsupported value resolves to `en`; also set the cookie only when the Preferences consent category is accepted)
+2. lang cookie (persistent, 1 year; an unsupported value resolves to `en`)
 3. Accept-Language HTTP header (best supported match; a header with no supported language counts as absent)
 4. `i18n.default_language` (default `en`)
 5. `en`, only when that configured value is not a supported code
@@ -47253,7 +47265,7 @@ no separate Makefile target is needed.
 
 ### Date/Time/Number Formatting
 
-**Use Rust's `icu` crate for locale-aware formatting, with `jiff` for the date-time values (never `chrono`: unmaintained, RUSTSEC-2026-0543).**
+**Use Rust's `icu` crate, pinned to major `2` (`icu = "2"`; the examples below use its `icu::locale`, `icu::decimal` and `icu::plurals` API, which differs from major 1), for locale-aware formatting, with `jiff` for the date-time values (never `chrono`: unmaintained, RUSTSEC-2026-0543).**
 
 **Date and time layouts.** Each language's locale file provides `format.date`, `format.time` and `format.datetime` layouts (en `%m/%d/%Y`, `%-I:%M %p` and `%B %d, %Y at %H:%M:%S %Z`; de `%d.%m.%Y`, `%H:%M` and `%d.%m.%Y %H:%M:%S %Z`); every shipped language (every entry of the locale registry and its embedded locale file) sets all three, and the table below shows examples only. An admin account's `date_format` or `time_format` other than `auto` ("Admin Appearance Settings") replaces the date or time part of the layout for that admin; `auto`, the default, keeps the language's layout.
 
@@ -47269,14 +47281,18 @@ no separate Makefile target is needed.
 
 **Implementation:**
 ```rust
-use icu_locid::Locale;
-use icu_decimal::FixedDecimalFormatter;
+use icu::decimal::input::Decimal;
+use icu::decimal::DecimalFormatter;
+use icu::locale::{locale, Locale};
 
-pub fn format_number(n: f64, lang: &str) -> String {
-    let locale: Locale = lang.parse().unwrap_or_else(|_| "en".parse().expect("invariant: \"en\" is a valid locale"));
-    let formatter = FixedDecimalFormatter::try_new(&locale.into(), Default::default())
-        .unwrap_or_default();
-    formatter.format_to_string(&n.into())
+pub fn format_number(n: i64, lang: &str) -> String {
+    let locale: Locale = lang.parse().unwrap_or_else(|_| locale!("en"));
+    let formatter = DecimalFormatter::try_new(locale.into(), Default::default())
+        .unwrap_or_else(|_| {
+            DecimalFormatter::try_new(locale!("en").into(), Default::default())
+                .expect("invariant: the en data is compiled in")
+        });
+    formatter.format_to_string(&Decimal::from(n))
 }
 ```
 
@@ -47297,13 +47313,17 @@ pub fn format_number(n: f64, lang: &str) -> String {
 
 **Rust Implementation:**
 ```rust
-use icu_plurals::{PluralRules, PluralCategory, PluralOperands};
+use icu::locale::{locale, Locale};
+use icu::plurals::{PluralCategory, PluralRules};
 
 pub fn pluralize(key: &str, count: i64, lang: &str) -> String {
-    let locale: Locale = lang.parse().unwrap_or_else(|_| "en".parse().expect("invariant: \"en\" is a valid locale"));
-    let rules = PluralRules::try_new_cardinal(&locale.into()).expect("invariant: locale is valid after parse");
+    let locale: Locale = lang.parse().unwrap_or_else(|_| locale!("en"));
+    let rules = PluralRules::try_new_cardinal(locale.into()).unwrap_or_else(|_| {
+        PluralRules::try_new_cardinal(locale!("en").into())
+            .expect("invariant: the en data is compiled in")
+    });
     // Select plural form based on count and language rules
-    let category = rules.category_for(PluralOperands::from(count));
+    let category = rules.category_for(count);
     let form = match category {
         PluralCategory::Zero => "zero",
         PluralCategory::One => "one",
@@ -47324,6 +47344,7 @@ pub fn pluralize(key: &str, count: i64, lang: &str) -> String {
 ```yaml
 i18n:
   default_language: en
+  # The six required languages, the minimum an operator may set; the runtime default is these six plus every extra locale the project embeds and registers
   available_languages:
     - en
     - es
@@ -49574,7 +49595,7 @@ I2P Eepsite: running (i2pd)
 | **NEVER link to admin path** | No links to `/server/{admin_path}` on ANY public routes (`/**`) |
 | **Intentional access only** | Users must manually type admin path in browser |
 | **Separate authentication** | Admin account is ONLY valid for `/server/{admin_path}/**` routes |
-| **No admin mentions** | Don't advertise admin panel existence anywhere |
+| **No admin mentions** | The running application's public routes, pages, API responses, `robots.txt`, `sitemap.xml` and public text never mention or advertise the admin panel. Operator documentation is exempt: `README.md` and `docs/` (including `docs/admin.md`) describe the panel for the people who run the server, show only the default path or the `{admin_path}` placeholder (never a deployment's configured value), and are published on the docs host, never served by the application's public routes |
 | **Separate session** | Admin session is separate from user sessions |
 
 ### User Types
@@ -50588,7 +50609,7 @@ Pages that live under a page of the table above. Every row is an HTML `GET` page
 
 #### Admin downloads
 
-GET routes under the admin session that answer with a file, not an HTML page. The table is exhaustive for the template: any other admin download (a filtered audit export, for example) is a project route, inventoried with its filters, headers and audit event in IDEA.md `### Page routes`, or not mounted. They are mounted and counted in the route inventory like page rows, but a page conformance check never applies to them. Each answers `200` with `Content-Disposition: attachment; filename="..."`, the `Content-Type` of the file (`text/plain`, `text/csv`, `application/json` or `text/markdown`), `Cache-Control: no-store` and no HTML layout; an unauthenticated request is handled as for a page (redirect to the login page). The route test asserts these headers on every row and `text/html` on every page row.
+GET routes under the admin session that answer with a file, not an HTML page. The table is exhaustive for the template: any other admin download (a filtered audit export, for example) is a project route, inventoried with its filters, headers and audit event in IDEA.md `### Page routes`, or not mounted. They are mounted and counted in the route inventory like page rows, but a page conformance check never applies to them. Each answers `200` with `Content-Disposition: attachment; filename="..."`, the `Content-Type` of the file (`text/plain`, `text/csv`, `application/json`, `application/x-ndjson` (the JSON log export) or `text/markdown`), `Cache-Control: no-store` and no HTML layout; an unauthenticated request is handled as for a page (redirect to the login page). The route test asserts these headers on every row and `text/html` on every page row.
 
 | Route | Method | Download | Description |
 |-------|--------|----------|-------------|
@@ -50767,7 +50788,7 @@ Every `Setting` below is a key of the "Configuration Key Reference" (the full do
 |---------|---------|---------|---------|-------------|
 | `server.port` | Text | random `64000-64999` saved at the first run (`80` in a container) | ⚠️ Yes | Listen port: one port or `"http,https"`; the saved value is shown, and `64580` in the examples is only an example |
 | `server.mode` | Dropdown | `production` | ⚠️ Yes | `production` / `development` / `debug` |
-| `server.fqdn` | Text | (auto) | No | Fully qualified domain name |
+| `server.fqdn` | Text | (auto) | No | Host name detected at first run (informational; `DOMAIN` fixes the public host) |
 | `server.address` | Text | `[::]` | ⚠️ Yes | Listen address (`[::]` dual-stack, `0.0.0.0` IPv4 only) |
 
 #### Process Section
