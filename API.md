@@ -448,7 +448,7 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 
 | Rule | Description |
 |------|-------------|
-| **Pure Rust** | ALWAYS. No unsafe FFI to C libraries for core functionality. |
+| **Pure Rust** | Preferred. No system C libraries; a crate that vendors C is allowed only when statically linked and the release binary passes the static check ("Static Binary Rule"). |
 | **Single static binary** | All assets embedded with Rust `include_bytes!` / `rust-embed` |
 | **7 platforms required** | linux, darwin, windows × amd64, arm64; freebsd × amd64 (freebsd/arm64 is Go-only — Rust Tier 3; darwin is pure-Rust/bundled-C only — no Apple SDK in the build image, so macOS-framework-linking crates cannot build) |
 | **Binary naming** | `{project_name}-{os}-{arch}` (windows adds `.exe`) |
@@ -1288,7 +1288,7 @@ Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable
 | Skip platforms in releases | Build all 7 platforms |
 | Use Makefile in CI/CD | Explicit commands with env vars |
 | Modify ENTRYPOINT/CMD | Customize via entrypoint.sh |
-| Use unsafe C FFI for core functionality | Pure Rust only |
+| Use a system C library for core functionality | Pure Rust preferred; vendored C only when statically linked and the binary passes the static check |
 | Use `str::parse::<bool>()` | Use `config::parse_bool()` for all boolean parsing |
 | Hardcode dev machine values | Detect at runtime (hostname, IP, cores, memory) |
 | Use external cron for scheduling | Use internal scheduler (PART 18) |
@@ -1493,9 +1493,9 @@ paths:
 | Question | Answer | Reference |
 |----------|--------|-----------|
 | Password hashing? | Login passwords (only where a project defines account login): Argon2id (NEVER bcrypt); the backup password is encrypted, not hashed | PART 11 |
-| Is it quantum-safe? | Symmetric keys and hashes stay (256-bit); TLS key exchange is hybrid (in Rust through the documented exception that the static-binary rule requires); signatures follow the libraries ("Post-Quantum Readiness") | PART 11 |
+| Is it quantum-safe? | Symmetric keys and hashes stay (256-bit); TLS key exchange is hybrid (in Rust through `rustls` with `aws-lc-rs`); signatures follow the libraries ("Post-Quantum Readiness") | PART 11 |
 | Where is Dockerfile? | `docker/Dockerfile` (NEVER root) | PART 26 |
-| Unsafe C FFI? | NEVER (Pure Rust always) | PART 7 |
+| System C library? | NEVER (static binary; vendored C only when it passes the static check) | PART 7 |
 | Premium features? | NEVER (all features free) | PART 1 |
 | External cron? | NEVER (built-in scheduler) | PART 18 |
 | Client-side rendering? | NEVER (server-side Askama templates; the vendored API explorers are the one exception) | PART 16 |
@@ -1755,7 +1755,7 @@ Purpose:
 ## NEVER Do (Top 19) - VIOLATIONS ARE BUGS
 1. Use bcrypt or any hash for passwords → Argon2id for login passwords (only where a project defines account login); the backup password is encrypted at rest, never hashed
 2. Put Dockerfile in root → `docker/Dockerfile`
-3. Use unsafe C FFI for core functionality → Pure Rust always
+3. Use a system C library for core functionality → Pure Rust preferred; vendored C only when statically linked and the binary passes the static check
 4. Hardcode dev values → Detect at runtime
 5. Use external cron → Internal scheduler (PART 18)
 6. Store passwords or the backup password in plaintext → Argon2id hash (login, only where a project defines account login), `enc:v1:` encryption (backup password); API tokens use SHA-256
@@ -6906,7 +6906,7 @@ libsql = { version = "0.6", features = ["remote"] }
 | `actix-web` (if not chosen) | N/A - pick one framework | `axum` |
 | Any library requiring system C deps | Breaks static builds | Find pure Rust alternative |
 
-**Static Binary Rule:** All libraries must support static linking. If a library requires system C dependencies, find a pure Rust alternative or use the bundled/vendored variant.
+**Static Binary Rule:** All libraries must support static linking. If a library requires system C dependencies, find a pure Rust alternative or use the bundled/vendored variant. **Static check (every release target).** On Linux musl, `readelf -d` shows no `NEEDED` entry and `readelf -l` shows no interpreter (a `static-pie` or statically linked ELF). A Windows executable imports only system DLLs (`KERNEL32`, `ADVAPI32`, `bcrypt`, `ntdll` and the `api-ms-win-*` Universal CRT forwarders), never a mingw runtime DLL or a third-party DLL. macOS and BSD follow the platform lines of the single-static-binary rule. A crate that vendors C is allowed when the release binary of every target passes this check; it was verified in `casjaysdev/rust:latest` for `rustls` with `aws-lc-rs` and `prefer-post-quantum` (`x86_64-unknown-linux-musl` static-pie, `aarch64-unknown-linux-musl` statically linked through `cargo zigbuild`, `x86_64-pc-windows-gnu` with system DLLs only; `aarch64-pc-windows-gnullvm` built, its imports not checked).
 
 ### Example Cargo.toml
 
@@ -10513,7 +10513,7 @@ pub fn from_env() {
 | Assets | Embedded using Rust's `include_str!` / `include_bytes!` macros |
 | Dependencies | None at runtime |
 | Build | `--target x86_64-unknown-linux-musl` |
-| Libraries | Pure Rust only (no C FFI required) |
+| Libraries | Pure Rust preferred; vendored C only when statically linked and the release binary passes the static check |
 
 ## Default Behavior
 
@@ -16201,7 +16201,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 
 | Use | Today | Risk | Required now | Moves when |
 |-----|-------|------|--------------|------------|
-| TLS key exchange | X25519 | A recorded session can be decrypted later | Rust: the `ring` provider of `rustls` has no ML-KEM, and the `aws-lc-rs` provider (the `prefer-post-quantum` feature) vendors a large C library, which the static-binary rule does not pre-grant (only `ring` is pre-granted in the Rust build rules). The hybrid is therefore enabled only by a documented per-project exception in IDEA.md and LICENSE.md: `rustls` with `aws-lc-rs` and `prefer-post-quantum`, statically linked into the musl binary with no system library at runtime, or a pure-Rust provider once the project accepts its maturity. Without the exception the build keeps `ring` and X25519, and the gap is listed in `TODO.AI.md`; the exception is never made silently | Now |
+| TLS key exchange | X25519 | A recorded session can be decrypted later | Rust: `rustls` with the `aws-lc-rs` provider and its `prefer-post-quantum` feature (`X25519MLKEM768` first, classical groups after it), on the listener and on every outbound client. The `ring` provider has no ML-KEM and `rustls` has deprecated it. `aws-lc-rs` vendors C, which the static-binary rule allows because its test is the binary: every release target still passes the static check ("Static Binary Rule"). It builds with the C compiler already in the toolchain image, without cmake and without the `fips` feature | Now |
 | TLS certificates (ACME) | Whatever the CA issues (RSA or ECDSA) | Forgery matters only once a quantum computer exists; nothing recorded is exposed | Nothing is pinned: the ACME client installs what the CA issues, and no code names a certificate algorithm | CAs issue post-quantum certificates and browsers accept them |
 | Security-report PGP keypair ("GPG Keypair Management") | Ed25519 + Curve25519 | Reports stay encrypted to it for the retention period, so they can be harvested | Keep it. The rotation already re-encrypts every stored body to the new key, so a move is a rotation | The project's OpenPGP library implements the OpenPGP post-quantum composite keys (ML-KEM with X25519, ML-DSA with Ed25519) |
 | Tor v3 and I2P keys | Ed25519 | Defined by Tor and I2P, not by this template | Follow those networks | They change |
@@ -16209,7 +16209,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 
 **Algorithm agility.** Every stored or transmitted object that depends on an algorithm names it: `enc:v1:` for encrypted values, `alg` and `kid` for signatures, `$argon2id$` for password hashes. A verifier accepts a closed list and rejects any other name. A new algorithm is a new value; an existing value never changes its meaning. A post-quantum algorithm is used as a HYBRID with the classical one (both must hold) until the standards and the libraries have settled. No project implements its own post-quantum cryptography.
 
-**Test.** A TLS test starts the listener, connects with a client that offers `X25519MLKEM768` and asserts that group is negotiated; a second connection from a client offering only classical groups succeeds. The test fails when a configuration removes the hybrid group. In a Rust project without the exception above, the first assertion is replaced by the gap recorded in `TODO.AI.md`, and the test asserts that the classical connection works.
+**Test.** A TLS test starts the listener, connects with a client that offers `X25519MLKEM768` and asserts that group is negotiated; a second connection from a client offering only classical groups succeeds. The test fails when a configuration removes the hybrid group. In a Rust project, the test also runs the static check on the release binary.
 
 ## Security Headers
 
@@ -54824,7 +54824,7 @@ make docker
 | Argon2id | Password hashing |
 | SHA-256 | Token hashing, checksums |
 | Ed25519 | Signing (if needed) |
-| ML-KEM hybrid (`X25519MLKEM768`) | TLS key exchange; in Rust only through the documented exception of "Post-Quantum Readiness" (the static-binary rule) |
+| ML-KEM hybrid (`X25519MLKEM768`) | TLS key exchange; in Rust through `rustls` with `aws-lc-rs` and `prefer-post-quantum` ("Post-Quantum Readiness") |
 | AES-256-GCM | Encryption (if needed) |
 
 **File Locations:**
@@ -55257,7 +55257,7 @@ make docker
 
 - [ ] No hardcoded credentials in code
 - [ ] Config passwords hashed with Argon2id (NEVER bcrypt); the backup password is key material (not hashed, redacted everywhere); API tokens hashed with SHA-256
-- [ ] Post-quantum readiness: 256-bit symmetric keys and hash outputs, hybrid TLS key exchange negotiated (in Rust: or the documented exception and the recorded gap), an algorithm name on every signed or encrypted object ("Post-Quantum Readiness")
+- [ ] Post-quantum readiness: 256-bit symmetric keys and hash outputs, hybrid TLS key exchange negotiated (in Rust: `rustls` with `aws-lc-rs`, and the static check passes), an algorithm name on every signed or encrypted object ("Post-Quantum Readiness")
 - [ ] API tokens are cryptographically random (CSPRNG)
 - [ ] CSRF protection on all forms
 - [ ] API authentication on all protected endpoints

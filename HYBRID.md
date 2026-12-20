@@ -395,7 +395,7 @@ This project's source code is **exclusively Rust** — application, library, ser
 - No C, C++, Objective-C, Swift, Go, Python, JavaScript, TypeScript, or shell-script source files contribute to the produced binary
 - `build.rs`, `xtask/`, and any task automation are written in Rust — not Make, not Bash, not Python
 - Small `docker/rootfs/usr/local/bin/entrypoint.sh` and `docker/` shell helpers are tolerated because they orchestrate the container, not the application; they MUST NOT contain application or server logic
-- Third-party crates that internally vendor C code (e.g., compression, crypto, SQLite, GUI) are allowed only when (a) no pure-Rust equivalent is viable, (b) the C code is statically linked into the final binary, (c) it does NOT require a system C lib at runtime (no `*-sys`-style dynamic linkage to system-installed `.so`/`.dylib`/`.dll`), and (d) the dependency is documented in `IDEA.md` and `LICENSE.md`. `ring` is pre-granted this exception (small, audited, ubiquitous) — still requires LICENSE.md attribution but no per-project IDEA.md write-up. Larger vendored-C dependencies (e.g. `rusqlite` with `bundled`) remain a per-project IDEA.md exception
+- Third-party crates that internally vendor C code (e.g., compression, crypto, SQLite, GUI) are allowed only when (a) no pure-Rust equivalent is viable, (b) the C code is statically linked into the final binary, (c) it does NOT require a system C lib at runtime (no `*-sys`-style dynamic linkage to system-installed `.so`/`.dylib`/`.dll`), and (d) the dependency is documented in `IDEA.md` and `LICENSE.md`. `ring` and `aws-lc-rs` (the `rustls` crypto providers) are pre-granted this exception (small, audited, ubiquitous) — still requires LICENSE.md attribution but no per-project IDEA.md write-up. Larger vendored-C dependencies (e.g. `rusqlite` with `bundled`) remain a per-project IDEA.md exception
 - **Prefer pure-Rust crates whenever a viable one exists** — this is what makes the single-static-binary rule and cross-platform GUI/server (Windows / macOS / Linux / BSD) achievable in practice; every `*-sys` crate dragged in becomes a portability and build-system tax. See PART 6 → "Pure-Rust Library Stack" for the recommended crate-by-capability list
 - Never introduce a build that requires a system C/C++ toolchain on the user's machine — the project Docker image is the only required build environment
 
@@ -2222,7 +2222,7 @@ libsql = { version = "0.6", features = ["remote"] }
 | `actix-web` (if not chosen) | N/A - pick one framework | `axum` |
 | Any library requiring system C deps | Breaks static builds | Find pure Rust alternative |
 
-**Static Binary Rule:** All libraries must support static linking. If a library requires system C dependencies, find a pure Rust alternative or use the bundled/vendored variant.
+**Static Binary Rule:** All libraries must support static linking. If a library requires system C dependencies, find a pure Rust alternative or use the bundled/vendored variant. **Static check (every release target).** On Linux musl, `readelf -d` shows no `NEEDED` entry and `readelf -l` shows no interpreter (a `static-pie` or statically linked ELF). A Windows executable imports only system DLLs (`KERNEL32`, `ADVAPI32`, `bcrypt`, `ntdll` and the `api-ms-win-*` Universal CRT forwarders), never a mingw runtime DLL or a third-party DLL. macOS and BSD follow the platform lines of the single-static-binary rule. A crate that vendors C is allowed when the release binary of every target passes this check; it was verified in `casjaysdev/rust:latest` for `rustls` with `aws-lc-rs` and `prefer-post-quantum` (`x86_64-unknown-linux-musl` static-pie, `aarch64-unknown-linux-musl` statically linked through `cargo zigbuild`, `x86_64-pc-windows-gnu` with system DLLs only; `aarch64-pc-windows-gnullvm` built, its imports not checked).
 
 ### Example Cargo.toml
 
@@ -6310,7 +6310,7 @@ This is the recommended starting point for satisfying common application and ser
 | TLS | `rustls` | `openssl`, `native-tls` (when it picks OpenSSL) |
 | HTTP client | `reqwest` with `rustls-tls` (no `default-features`), `ureq` with `rustls` | anything pulling `openssl-sys` |
 | HTTP/web server framework | `axum`, `actix-web` | frameworks that pull `openssl-sys` for TLS |
-| Crypto | `RustCrypto/*` (`sha2`, `aes-gcm`, `ed25519-dalek`, …); `ring` is acceptable (asm + small C, statically linked, widely audited) | system OpenSSL via `openssl-sys` |
+| Crypto | `RustCrypto/*` (`sha2`, `aes-gcm`, `ed25519-dalek`, …); `ring` and `aws-lc-rs` are acceptable (asm + C, statically linked, widely audited) | system OpenSSL via `openssl-sys` |
 | WebAuthn / passkeys | `webauthn-rs` 0.6 or newer (its crypto is the pure-Rust RustCrypto `crypto-glue`) | `webauthn-rs` 0.5 and older (`webauthn-rs-core` pulls `openssl-sys`, which links `libssl` and `libcrypto` dynamically into the musl binary); vendored OpenSSL is not an accepted exception |
 | Compression | `flate2` with `rust_backend` feature, `miniz_oxide`, `zune-inflate`; for zstd decode, `ruzstd` (pure Rust). For zstd encode there is no pure-Rust option today — `zstd` / `zstd-safe` (vendors C) requires an IDEA.md exception per PART 0 → "Rust-Only Application", same as `rusqlite + bundled` | `flate2` default backend with `libz-sys`, system zlib |
 | Serialization | `serde` + `serde_json` / `toml` / `ron` / `postcard` / `bincode` | — |
@@ -6387,7 +6387,7 @@ Bare `cargo …` invocations on the host are forbidden by PART 0 → "No Host To
 
 ## Build Rules
 
-- **Pure Rust by default** — every dependency is pure Rust unless a specific exception is documented in `IDEA.md` and the C code is statically linked into the final binary (PART 0 → "Rust-Only Application")
+- **Pure Rust by default** — every dependency is pure Rust unless a specific exception is documented in `IDEA.md` (`ring` and `aws-lc-rs` are pre-granted) and the C code is statically linked into the final binary (PART 0 → "Rust-Only Application")
 - Release builds use `cargo --config .cargo/release-paths.toml build --release` against a static target (e.g., `--target x86_64-unknown-linux-musl`) inside the Docker image
 - Every release, Dockerfile, and CI artifact build MUST pass the release-only path-remapping config before `build` or `zigbuild`; it remaps absolute and relative source paths while Cargo merges matching target-specific rustflags. Debug and test builds omit this config. Do not use the `RUSTFLAGS` environment variable for release remapping because it overrides configured target flags.
 
@@ -16901,7 +16901,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 
 | Use | Today | Risk | Required now | Moves when |
 |-----|-------|------|--------------|------------|
-| TLS key exchange | X25519 | A recorded session can be decrypted later | Rust: the `ring` provider of `rustls` has no ML-KEM, and the `aws-lc-rs` provider (the `prefer-post-quantum` feature) vendors a large C library, which the static-binary rule does not pre-grant (only `ring` is pre-granted in the Rust build rules). The hybrid is therefore enabled only by a documented per-project exception in IDEA.md and LICENSE.md: `rustls` with `aws-lc-rs` and `prefer-post-quantum`, statically linked into the musl binary with no system library at runtime, or a pure-Rust provider once the project accepts its maturity. Without the exception the build keeps `ring` and X25519, and the gap is listed in `TODO.AI.md`; the exception is never made silently | Now |
+| TLS key exchange | X25519 | A recorded session can be decrypted later | Rust: `rustls` with the `aws-lc-rs` provider and its `prefer-post-quantum` feature (`X25519MLKEM768` first, classical groups after it), on the listener and on every outbound client. The `ring` provider has no ML-KEM and `rustls` has deprecated it. `aws-lc-rs` vendors C, which the static-binary rule allows because its test is the binary: every release target still passes the static check ("Static Binary Rule"). It builds with the C compiler already in the toolchain image, without cmake and without the `fips` feature | Now |
 | TLS certificates (ACME) | Whatever the CA issues (RSA or ECDSA) | Forgery matters only once a quantum computer exists; nothing recorded is exposed | Nothing is pinned: the ACME client installs what the CA issues, and no code names a certificate algorithm | CAs issue post-quantum certificates and browsers accept them |
 | Security-report PGP keypair ("GPG Keypair Management") | Ed25519 + Curve25519 | Reports stay encrypted to it for the retention period, so they can be harvested | Keep it. The rotation already re-encrypts every stored body to the new key, so a move is a rotation | The project's OpenPGP library implements the OpenPGP post-quantum composite keys (ML-KEM with X25519, ML-DSA with Ed25519) |
 | Tor v3 and I2P keys | Ed25519 | Defined by Tor and I2P, not by this template | Follow those networks | They change |
@@ -16909,7 +16909,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 
 **Algorithm agility.** Every stored or transmitted object that depends on an algorithm names it: `enc:v1:` for encrypted values, `alg` and `kid` for signatures, `$argon2id$` for password hashes. A verifier accepts a closed list and rejects any other name. A new algorithm is a new value; an existing value never changes its meaning. A post-quantum algorithm is used as a HYBRID with the classical one (both must hold) until the standards and the libraries have settled. No project implements its own post-quantum cryptography.
 
-**Test.** A TLS test starts the listener, connects with a client that offers `X25519MLKEM768` and asserts that group is negotiated; a second connection from a client offering only classical groups succeeds. The test fails when a configuration removes the hybrid group. In a Rust project without the exception above, the first assertion is replaced by the gap recorded in `TODO.AI.md`, and the test asserts that the classical connection works.
+**Test.** A TLS test starts the listener, connects with a client that offers `X25519MLKEM768` and asserts that group is negotiated; a second connection from a client offering only classical groups succeeds. The test fails when a configuration removes the hybrid group. In a Rust project, the test also runs the static check on the release binary.
 
 ## Security Headers
 
