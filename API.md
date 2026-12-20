@@ -811,7 +811,7 @@ The keys are `smtp.mx.*`, `smtp.submission.*` and `smtp.smtps.*` and the overrid
 | **Secrets never exposed to forks** | Fork PR workflows run without repo secrets, write tokens, publish steps, or deployment credentials |
 | **Dependency updates are automated** | Public repos include dependency update automation for every ecosystem in use |
 | **Secret scanning is mandatory** | Public repos run `truffleHog` (`trufflesecurity/trufflehog`, Apache-2.0, no license key) on code-changing push/PR runs via `ci.yml`; markdown-only/documentation-only branch events are filtered, while the weekly full-history scan remains enabled; blocking statuses: `verified` always; `unknown` (verification could not complete) only in push/PR range scans, never in a full-history scan (scheduled runs and new-branch pushes), where unverified noise is reported but does not fail the run. Every `unknown` finding is reviewed and true false positives are allowlisted in place with truffleHog's inline `trufflehog:ignore` comment on that line (no root config file exists for it). Documentation examples never hold a credential-shaped string: connection strings use `{user}:{password}` placeholders, and a flagged example is rewritten, not allowlisted ("Secret Scan Job (truffleHog)"). Never use `gitleaks` for this repository scan — its action requires a commercial license for org repos. The one scope exception: a feature that scans SUBMITTED source inside a build (IDEA.md/SPEC.md) uses the scanner its SPEC.md pins, as a project component and never as this CI job |
-| **Release outputs are verifiable** | Releases publish checksums, SBOM, release notes, and provenance/attestation when the host platform supports it |
+| **Release outputs are verifiable** | Releases publish checksums, SBOM, release notes, and provenance/attestation when the build platform supports it |
 
 ### Workflow Permissions
 
@@ -37968,7 +37968,7 @@ fn service_main(_arguments: Vec<std::ffi::OsString>) {
 | `build` | Debug binaries, all 7 platforms (symbols kept, no optimization) | `$PROJECT_TMP_DIR/rust/bin/` | Active coding, debugging, cross-platform verification |
 | `test` | Lints, vulnerability scan, unit tests with coverage, then the binary checks (start, `--help`, `--version`, CLI) | Coverage report | Before every commit |
 | `release` | Production binaries, all 7 platforms (stripped, optimized), source archive and checksums; never tags or publishes | `$PROJECT_TMP_DIR/rust/release/` | Checking the production artifacts locally |
-| `docker` | Build the host-platform container image locally (no push: CI/CD publishes) | `$REGISTRY` tags | Container deployment |
+| `docker` | Build the container image for the local platform (no push: CI/CD publishes) | `$REGISTRY` tags | Container deployment |
 | `clean` | Remove `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/` | none | Fresh start |
 | `help` | List the targets (the default goal) | Terminal | Finding the right target |
 
@@ -38341,7 +38341,7 @@ release:
 	@echo "Release build complete: $(RELDIR)/"
 
 # =============================================================================
-# DOCKER - Build the host-platform container image locally (no push: CI/CD publishes; set REGISTRY env var for the tag)
+# DOCKER - Build the container image for the local platform (no push: CI/CD publishes; set REGISTRY env var for the tag)
 # =============================================================================
 # Uses multi-stage Dockerfile - Rust compilation happens inside Docker
 # No pre-built binaries needed
@@ -38355,7 +38355,7 @@ docker:
 	@docker buildx create --name multiarch-builder --use 2>/dev/null || \
 		docker buildx use multiarch-builder
 
-	# Build the host platform and load it into the local image store (no push and no multi-arch: both are CI/CD's responsibility)
+	# Build the local platform and load it into the local image store (no push and no multi-arch: both are CI/CD's responsibility)
 	@docker buildx build \
 		-f docker/Dockerfile \
 		--load \
@@ -38413,7 +38413,7 @@ help:
 	@echo "  build    Debug binaries for all platforms to $(BINDIR)/"
 	@echo "  test     Lint, vulnerability scan, unit tests, then the binary checks (start, --help, --version, CLI)"
 	@echo "  release  Production binaries for all platforms, source archive and checksums to $(RELDIR)/"
-	@echo "  docker   Container image for the host platform (no push)"
+	@echo "  docker   Container image for the local platform (no push)"
 	@echo "  clean    Remove $(BINDIR)/ and $(RELDIR)/"
 	@echo "  help     This list"
 ```
@@ -38518,10 +38518,10 @@ All Docker builds use persistent Rust crate caching to avoid re-downloading depe
 
 ### `make docker`
 
-1. Uses `docker buildx` for one local build of the host platform
+1. Uses `docker buildx` for one build for the local platform
 2. Multi-stage Dockerfile handles Rust compilation (no pre-built binaries)
 3. Context is project root, Dockerfile at `docker/Dockerfile`
-4. Builds the host platform only (`--load`), so the image check can run it; multi-arch publishing is CI/CD's job
+4. Builds the local platform only (`--load`), so the image check can run it; multi-arch publishing is CI/CD's job
 5. Tags `$REGISTRY:{version}` and `:latest` locally — no push; pushing is CI/CD's responsibility
 6. Passes VERSION, BUILD_DATE, BUILD_EPOCH, COMMIT_ID as build args
 7. Layer caching: Rust crates cached in builder stage
@@ -38534,7 +38534,7 @@ All Docker builds use persistent Rust crate caching to avoid re-downloading depe
 4. Runs the local toolchain gates: `cargo fmt --check`, `clippy -D warnings`, `cargo audit`, `cargo deny check advisories`, and `shellcheck` plus `shfmt -d -i 2 -ci` on `tests/*.sh` (run in the Go image); then `cargo test`. CI also runs provider and security jobs such as secret scanning, workflow-policy, and conditional image scanning, which are not part of `make test`
 5. Tests all crates
 6. Container removed after completion (`--rm`)
-7. Then runs `./tests/run_tests.sh` (the basic tier of Phase 2): it builds the host-platform debug binaries and checks that the server starts without errors and that `--help`, `--version` and the CLI work
+7. Then runs `./tests/run_tests.sh` (the basic tier of Phase 2): it builds the local-platform debug binaries and checks that the server starts without errors and that `--help`, `--version` and the CLI work
 8. A green `make test` means the local toolchain gates and basic binary tier pass for the same commit; it does not assert that provider-specific CI jobs such as secret scanning, workflow-policy, or conditional image scanning passed. The pre-commit gate tests the tree being committed (uncommitted changes outside the commit are stashed, or a clean checkout of the commit is used), never a working tree that CI cannot see
 
 **Test host and static linking.** The `casjaysdev/rust` image's host is `x86_64-unknown-linux-musl`, and a static-linked host cannot build proc-macro crates (`askama_derive`, `thiserror`, `serde_derive`, ...): Cargo stops with "cannot produce proc-macro for `...` as the target `x86_64-unknown-linux-musl` does not support these crate types". So `+crt-static` is NEVER set through `RUSTFLAGS`, `[build] rustflags` or a `[target.*]` entry that a command without `--target` reads; the unit-test commands (`cargo test`, `cargo clippy`, `cargo llvm-cov`) run with no static flag and no `--target`, which builds and runs the tests on the image's host (dynamic musl). The static flag belongs to the release and cross builds only, passed on a command that names `--target` (`--config "target.{triple}.rustflags=['-C','target-feature=+crt-static']"`), which keeps build scripts and proc-macros out of its reach, and the artifact is then checked static (`file`/`ldd`) as the build steps require. Verified in the image: a crate using `askama` tests green with no flag, fails with the error above under `RUSTFLAGS="-C target-feature=+crt-static"`, and builds and tests green with `--target x86_64-unknown-linux-musl` plus the `--config` form. Procedural macros, `build.rs` scripts and their build-dependencies are HOST tools, not part of the runtime target: they build on that dynamic host, so a rule such as "every crate compiles with `--target x86_64-unknown-linux-musl`" covers only the code that ships in the binary.
@@ -44109,7 +44109,7 @@ Use mode `0700` for the project root and run directories when they may hold cred
 - Tests authentication, API token validation
 - Tests project-specific functionality (from IDEA.md)
 - Run the basic tier with `./tests/run_tests.sh` (it runs `docker.sh` only); `incus.sh`, `virt.sh` and `e2e.sh` are separate, explicit runs by the developer
-- A `tests/*.sh` script never calls `make`: `make test` runs `run_tests.sh`, so a script that called `make build` would make the Makefile gate depend on itself. A script that needs a binary builds its own host-platform debug binary with the direct toolchain-container command of "Testing Workflow" step 1; `make build` there is for a developer or an AI session, never for a script
+- A `tests/*.sh` script never calls `make`: `make test` runs `run_tests.sh`, so a script that called `make build` would make the Makefile gate depend on itself. A script that needs a binary builds its own local-platform debug binary with the direct toolchain-container command of "Testing Workflow" step 1; `make build` there is for a developer or an AI session, never for a script
 - `./tests/*` means executable shell scripts in the repository-root `tests/` directory
 - Minimum required scripts: `./tests/run_tests.sh`, `./tests/docker.sh`, `./tests/incus.sh`, `./tests/e2e.sh` (browser E2E — see "Browser E2E Testing" below; standalone entry point, not invoked by `./tests/run_tests.sh`). `./tests/virt.sh` is OPTIONAL (a project adds it only when a clean OS in a real VM is needed) and is also standalone
 - Additional helper scripts are allowed (for example `./tests/test_content_negotiation.sh`)
@@ -44654,7 +44654,7 @@ This strategy is the developer's explicit full-app check (`tests/incus.sh`, or `
 ### Testing Workflow
 
 ```bash
-# 1. Prebuild — if a Makefile exists (preferred for developers and AI sessions; the tests/*.sh scripts never call make and build their own host-platform binary)
+# 1. Prebuild — if a Makefile exists (preferred for developers and AI sessions; the tests/*.sh scripts never call make and build their own local-platform binary)
 # release build for all platforms → $PROJECT_TMP_DIR/rust/release/
 make build
 
@@ -44724,7 +44724,7 @@ fi
 
 **docker.sh and incus.sh MUST:**
 1. Host cache dirs (`CARGO_CACHE`/`SCCACHE_CACHE`/`CARGO_TARGET`) provide persistent Rust cache across builds
-2. Build the host-platform debug binaries directly with the toolchain container (casjaysdev/rust:latest, the same debug profile as `make build`) in the temp directory; no test script calls `make build` (it builds every platform) or adds a Makefile target:
+2. Build the local-platform debug binaries directly with the toolchain container (casjaysdev/rust:latest, the same debug profile as `make build`) in the temp directory; no test script calls `make build` (it builds every platform) or adds a Makefile target:
    - Server (`./src`)
    - Client (`./src/client`) if exists
 3. Install test tools in container (Docker: `apk add --no-cache curl bash file jq tor i2pd tzdata ca-certificates`)
@@ -44768,7 +44768,7 @@ mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
 BUILD_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 trap "rm -rf $BUILD_DIR" EXIT INT TERM
 
-# Build the host-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
+# Build the local-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
 CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
 SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
 CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
@@ -44981,7 +44981,7 @@ cleanup() {
 }
 trap 'rm -rf "$BUILD_DIR"; cleanup' EXIT INT TERM
 
-# Build the host-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
+# Build the local-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
 CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
 SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
 CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
@@ -45410,7 +45410,7 @@ Bootstrapping Tor and I2P needs outbound network access from the container. When
 
 **Purpose:** Clean-OS testing in real VMs: a pristine guest with its own kernel and a real boot, once per init system (systemd on Debian, OpenRC on Alpine), on whichever hypervisor the host has (Incus `--vm`, libvirt or VirtualBox; see "VM Hypervisors"). It is OPTIONAL: a project adds it only when it really needs a clean system, such as installing onto a pristine OS, a cold power cycle, kernel-dependent behavior, or the "running in a VM" branch. Everything a container can show stays in `tests/docker.sh` (basic) and `tests/incus.sh` (the whole app). It is standalone and developer-initiated like `tests/e2e.sh`: `tests/run_tests.sh` never starts it, and CI never requires it.
 
-**virt.sh MUST:** build the host-platform debug binary the way `tests/incus.sh` does (a direct build in the toolchain container, never `make`); run the SAME guest-side steps as `tests/incus.sh` (init identity, `--service --install`, restart, stop and start, the reboot, Tor and I2P), so a VM run is a superset; then add the VM-only checks below. It follows "Incus Discipline", "Incus Virtual Machines" and "VM Hypervisors" exactly: `{project_name}-XXXXXXXX` names, `trap cleanup EXIT INT TERM` before the first create, resource caps, one VM at a time, and a ceiling on every wait. A host without a usable hypervisor is an error (`69` and the reason on stderr), never a skip.
+**virt.sh MUST:** build the local-platform debug binary the way `tests/incus.sh` does (a direct build in the toolchain container, never `make`); run the SAME guest-side steps as `tests/incus.sh` (init identity, `--service --install`, restart, stop and start, the reboot, Tor and I2P), so a VM run is a superset; then add the VM-only checks below. It follows "Incus Discipline", "Incus Virtual Machines" and "VM Hypervisors" exactly: `{project_name}-XXXXXXXX` names, `trap cleanup EXIT INT TERM` before the first create, resource caps, one VM at a time, and a ceiling on every wait. A host without a usable hypervisor is an error (`69` and the reason on stderr), never a skip.
 
 ```bash
 #!/usr/bin/env bash
@@ -45931,7 +45931,7 @@ mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
 TEST_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 mkdir -p $TEST_DIR/{config,data,logs}
 
-# Build the host-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
+# Build the local-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
 CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
 SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
 CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
@@ -45978,7 +45978,7 @@ mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs"
 TEST_DIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/runs/${INTERNAL_NAME}-XXXXXX")
 mkdir -p $TEST_DIR/{config,data,logs}
 
-# Build the host-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
+# Build the local-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
 CARGO_CACHE="${CARGO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/cargo}"
 SCCACHE_CACHE="${SCCACHE_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/sccache}"
 CARGO_TARGET="${CARGO_TARGET:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/target}"
@@ -55243,15 +55243,15 @@ make docker
 - [ ] **Machine** used for named systems (not "host")
 - [ ] **FQDN** used for fully qualified domain names
 - [ ] **Hostname** used for short hostname (`hostname -s`)
-- [ ] **"host"** NEVER used for a machine in documentation (say "machine"); it stays only as a technical term: HTTP headers and config fields, the host part of a URL, "Docker host" (Docker's own term), "host platform" (the platform a build runs on, in build and test text), and a managed or virtualization host that the project's own AI.md or IDEA.md names
+- [ ] **"host"** NEVER used in documentation (except HTTP headers, config fields, the host part of a URL, "Docker host" (Docker's own term), and a managed or virtualization host that the project's own AI.md or IDEA.md names)
 - [ ] **"local"** used for development machine context
 - [ ] **"remote machine"** used (not "remote host")
 
 ### Build Terminology
 
-- [ ] **`make build`** used for prebuilds (not `make host`); the test scripts build their host-platform binary directly
+- [ ] **`make build`** used for prebuilds (not `make host`); the test scripts build their local-platform binary directly
 - [ ] **"local binary"** used (not "host binary")
-- [ ] **"host platform"** used only for the platform a build runs on (a platform, never a machine); a machine is "local" or a "remote machine"
+- [ ] **"local platform"** used (not "host platform")
 - [ ] **"locally"** used for dev machine context (not "on host")
 
 ### Git Terminology
