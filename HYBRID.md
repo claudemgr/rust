@@ -395,7 +395,7 @@ This project's source code is **exclusively Rust** — application, library, ser
 - No C, C++, Objective-C, Swift, Go, Python, JavaScript, TypeScript, or shell-script source files contribute to the produced binary
 - `build.rs`, `xtask/`, and any task automation are written in Rust — not Make, not Bash, not Python
 - Small `docker/rootfs/usr/local/bin/entrypoint.sh` and `docker/` shell helpers are tolerated because they orchestrate the container, not the application; they MUST NOT contain application or server logic
-- Third-party crates that internally vendor C code (e.g., compression, crypto, SQLite, GUI) are allowed only when (a) no pure-Rust equivalent is viable, (b) the C code is statically linked into the final binary, (c) it does NOT require a system C lib at runtime (no `*-sys`-style dynamic linkage to system-installed `.so`/`.dylib`/`.dll`), and (d) the dependency is documented in `IDEA.md` and `LICENSE.md`. `ring` and `aws-lc-rs` (the `rustls` crypto providers) are pre-granted this exception (small, audited, ubiquitous) — still requires LICENSE.md attribution but no per-project IDEA.md write-up. Larger vendored-C dependencies (e.g. `rusqlite` with `bundled`) remain a per-project IDEA.md exception
+- Third-party crates that internally vendor C code (e.g., compression, crypto, SQLite, GUI) are allowed only when (a) no pure-Rust equivalent is viable, (b) the C code is statically linked into the final binary, (c) it does NOT require a system C lib at runtime (no `*-sys`-style dynamic linkage to system-installed `.so`/`.dylib`/`.dll`), and (d) the dependency is documented in `IDEA.md` and `LICENSE.md`. `aws-lc-rs` (the `rustls` crypto provider) is pre-granted this exception (small, audited, ubiquitous); `ring` is deprecated by `rustls`, has no ML-KEM and is not used (`cargo tree -i ring` prints nothing) — still requires LICENSE.md attribution but no per-project IDEA.md write-up. Larger vendored-C dependencies (e.g. `rusqlite` with `bundled`) remain a per-project IDEA.md exception
 - **Prefer pure-Rust crates whenever a viable one exists** — this is what makes the single-static-binary rule and cross-platform GUI/server (Windows / macOS / Linux / BSD) achievable in practice; every `*-sys` crate dragged in becomes a portability and build-system tax. See PART 6 → "Pure-Rust Library Stack" for the recommended crate-by-capability list
 - Never introduce a build that requires a system C/C++ toolchain on the user's machine — the project Docker image is the only required build environment
 
@@ -6303,14 +6303,14 @@ Before proceeding, confirm you understand:
 
 This is the recommended starting point for satisfying common application and server needs with crates that do **not** drag in `*-sys` C dependencies. Pure-Rust crates are what make a single static binary that works on Windows, macOS, Linux, and BSD achievable; every C-linked crate becomes a portability tax across that target matrix.
 
-**Rule:** when a capability below is needed, prefer the pure-Rust option. Only deviate when (a) the pure-Rust option is not viable for the project's actual requirements, AND (b) the deviation is documented per the Rust-Only Application rule (PART 0 → "Rust-Only Application"). Note: PART 0 pre-grants the vendored-C exception for `ring` only — it requires LICENSE.md attribution but no per-project IDEA.md write-up. All other deviations (e.g., `rusqlite + bundled`, `zstd` / `zstd-safe`) require both an IDEA.md exception and LICENSE.md attribution.
+**Rule:** when a capability below is needed, prefer the pure-Rust option. Only deviate when (a) the pure-Rust option is not viable for the project's actual requirements, AND (b) the deviation is documented per the Rust-Only Application rule (PART 0 → "Rust-Only Application"). Note: PART 0 pre-grants the vendored-C exception for `aws-lc-rs` only — it requires LICENSE.md attribution but no per-project IDEA.md write-up. All other deviations (e.g., `rusqlite + bundled`, `zstd` / `zstd-safe`) require both an IDEA.md exception and LICENSE.md attribution.
 
 | Capability | Preferred (pure Rust) | Avoid (drags in C) |
 |------------|-----------------------|--------------------|
 | TLS | `rustls` | `openssl`, `native-tls` (when it picks OpenSSL) |
-| HTTP client | `reqwest` with `rustls-tls` (no `default-features`), `ureq` with `rustls` | anything pulling `openssl-sys` |
+| HTTP client | `reqwest` with `rustls-tls-webpki-roots-no-provider` (no `default-features`; the app installs the `aws-lc-rs` provider once at start), `ureq` with `rustls` | anything pulling `openssl-sys` |
 | HTTP/web server framework | `axum`, `actix-web` | frameworks that pull `openssl-sys` for TLS |
-| Crypto | `RustCrypto/*` (`sha2`, `aes-gcm`, `ed25519-dalek`, …); `ring` and `aws-lc-rs` are acceptable (asm + C, statically linked, widely audited) | system OpenSSL via `openssl-sys` |
+| Crypto | `RustCrypto/*` (`sha2`, `aes-gcm`, `ed25519-dalek`, …); `aws-lc-rs` is acceptable (asm + C, statically linked, widely audited); `ring` is deprecated by `rustls` and is not used | system OpenSSL via `openssl-sys` |
 | WebAuthn / passkeys | `webauthn-rs` 0.6 or newer (its crypto is the pure-Rust RustCrypto `crypto-glue`) | `webauthn-rs` 0.5 and older (`webauthn-rs-core` pulls `openssl-sys`, which links `libssl` and `libcrypto` dynamically into the musl binary); vendored OpenSSL is not an accepted exception |
 | Compression | `flate2` with `rust_backend` feature, `miniz_oxide`, `zune-inflate`; for zstd decode, `ruzstd` (pure Rust). For zstd encode there is no pure-Rust option today — `zstd` / `zstd-safe` (vendors C) requires an IDEA.md exception per PART 0 → "Rust-Only Application", same as `rusqlite + bundled` | `flate2` default backend with `libz-sys`, system zlib |
 | Serialization | `serde` + `serde_json` / `toml` / `ron` / `postcard` / `bincode` | — |
@@ -6387,7 +6387,7 @@ Bare `cargo …` invocations on the host are forbidden by PART 0 → "No Host To
 
 ## Build Rules
 
-- **Pure Rust by default** — every dependency is pure Rust unless a specific exception is documented in `IDEA.md` (`ring` and `aws-lc-rs` are pre-granted) and the C code is statically linked into the final binary (PART 0 → "Rust-Only Application")
+- **Pure Rust by default** — every dependency is pure Rust unless a specific exception is documented in `IDEA.md` (`aws-lc-rs` is pre-granted) and the C code is statically linked into the final binary (PART 0 → "Rust-Only Application")
 - Release builds use `cargo --config .cargo/release-paths.toml build --release` against a static target (e.g., `--target x86_64-unknown-linux-musl`) inside the Docker image
 - Every release, Dockerfile, and CI artifact build MUST pass the release-only path-remapping config before `build` or `zigbuild`; it remaps absolute and relative source paths while Cargo merges matching target-specific rustflags. Debug and test builds omit this config. Do not use the `RUSTFLAGS` environment variable for release remapping because it overrides configured target flags.
 
@@ -16901,7 +16901,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 
 | Use | Today | Risk | Required now | Moves when |
 |-----|-------|------|--------------|------------|
-| TLS key exchange | X25519 | A recorded session can be decrypted later | Rust: `rustls` with the `aws-lc-rs` provider and its `prefer-post-quantum` feature (`X25519MLKEM768` first, classical groups after it), on the listener and on every outbound client. The `ring` provider has no ML-KEM and `rustls` has deprecated it. `aws-lc-rs` vendors C, which the static-binary rule allows because its test is the binary: every release target still passes the static check ("Static Binary Rule"). It builds with the C compiler already in the toolchain image, without cmake and without the `fips` feature | Now |
+| TLS key exchange | X25519 | A recorded session can be decrypted later | Rust: `rustls` with the `aws-lc-rs` provider and its `prefer-post-quantum` feature (`X25519MLKEM768` first, classical groups after it), on the listener and on every outbound client. The `ring` provider has no ML-KEM and `rustls` has deprecated it. `aws-lc-rs` vendors C, which the static-binary rule allows because its test is the binary: every release target still passes the static check ("Static Binary Rule"). It builds with the C compiler already in the toolchain image, without cmake and without the `fips` feature. Every crate that brings its own TLS uses the same provider: `sqlx` with `tls-rustls-aws-lc-rs`, `hickory-proto` with `dnssec-aws-lc-rs`, `reqwest` with `rustls-tls-webpki-roots-no-provider` (the app installs the provider once at start with `rustls::crypto::aws_lc_rs::default_provider().install_default()`), so the dependency tree has no `ring`: `cargo tree -i ring` prints nothing. This set was built together in `casjaysdev/rust:latest` as a `static-pie` musl binary with no `NEEDED` entry | Now |
 | TLS certificates (ACME) | Whatever the CA issues (RSA or ECDSA) | Forgery matters only once a quantum computer exists; nothing recorded is exposed | Nothing is pinned: the ACME client installs what the CA issues, and no code names a certificate algorithm | CAs issue post-quantum certificates and browsers accept them |
 | Security-report PGP keypair ("GPG Keypair Management") | Ed25519 + Curve25519 | Reports stay encrypted to it for the retention period, so they can be harvested | Keep it. The rotation already re-encrypts every stored body to the new key, so a move is a rotation | The project's OpenPGP library implements the OpenPGP post-quantum composite keys (ML-KEM with X25519, ML-DSA with Ed25519) |
 | Tor v3 and I2P keys | Ed25519 | Defined by Tor and I2P, not by this template | Follow those networks | They change |
@@ -23651,7 +23651,7 @@ zone "example.com" {
 };
 ```
 
-**Rust:** the provider is built in on `hickory-net` (the UPDATE client; Hickory 0.26 moved it out of `hickory-client`, which gets no further releases) and `hickory-proto` with the `dnssec-ring` feature (`ring`, which builds for static musl), and they sign the TSIG with `hmac-sha256.`, `hmac-sha384.` and `hmac-sha512.`. Hickory's TSIG does not implement `hmac-sha224.`, `hmac-sha1.` or `hmac-md5.sig-alg.reg.int.`, and `gss-tsig.` (Kerberos) needs a system Kerberos library: none of the four is available in the Rust build, and `dns_credentials` that name one are rejected with the error `rfc2136: {algorithm} is not available in this build` (for example `rfc2136: gss-tsig is not available in this build`). The project does not write an HMAC fallback for the legacy algorithms; a peer that only speaks them needs the Go build or a SHA-2 key. This is the only difference from the Go build.
+**Rust:** the provider is built in on `hickory-net` (the UPDATE client; Hickory 0.26 moved it out of `hickory-client`, which gets no further releases) and `hickory-proto` with the `dnssec-aws-lc-rs` feature (`aws-lc-rs`, which builds static), and they sign the TSIG with `hmac-sha256.`, `hmac-sha384.` and `hmac-sha512.`. Hickory's TSIG does not implement `hmac-sha224.`, `hmac-sha1.` or `hmac-md5.sig-alg.reg.int.`, and `gss-tsig.` (Kerberos) needs a system Kerberos library: none of the four is available in the Rust build, and `dns_credentials` that name one are rejected with the error `rfc2136: {algorithm} is not available in this build` (for example `rfc2136: gss-tsig is not available in this build`). The project does not write an HMAC fallback for the legacy algorithms; a peer that only speaks them needs the Go build or a SHA-2 key. This is the only difference from the Go build.
 
 ### FQDN Resolution
 
@@ -45284,7 +45284,7 @@ See "ReadTheDocs Documentation" below for the full `mkdocs.yml`/`.readthedocs.ya
 
 1. **Project license text** — verbatim copy of the MIT license (or whatever IDEA.md declares), with the project's copyright line
 2. **Third-party dependency attributions** — for every direct and transitive crate in `Cargo.lock` whose license requires attribution (MIT, BSD-2/3-Clause, Apache-2.0, ISC, MPL-2.0, Zlib, BSL-1.0, OpenSSL, Unicode-DFS-2016, etc. — i.e., everything except true public domain). Public-domain / CC0-1.0 crates SHOULD still be listed for transparency
-3. **Verbatim NOTICE / COPYING / LICENSE preservation** — preserve upstream notice files verbatim whenever the upstream license requires it. Two common triggers: (a) crates that vendor C code (e.g., `ring`, `rusqlite` with `bundled`) — preserve the upstream C project's NOTICE / COPYING / LICENSE alongside the crate's own license; (b) Apache-2.0 dependencies that ship a NOTICE file — preserve verbatim
+3. **Verbatim NOTICE / COPYING / LICENSE preservation** — preserve upstream notice files verbatim whenever the upstream license requires it. Two common triggers: (a) crates that vendor C code (e.g., `aws-lc-rs`, `rusqlite` with `bundled`) — preserve the upstream C project's NOTICE / COPYING / LICENSE alongside the crate's own license; (b) Apache-2.0 dependencies that ship a NOTICE file — preserve verbatim
 4. **Embedded asset notices** — fonts, icons, theme data, sample data, locale catalogs etc. that are embedded in the binary; each shipped asset's license/attribution as required by its source
 5. **Generation banner** — a header comment recording which tool generated the third-party section and from which `Cargo.lock` revision, so reviewers can tell at a glance whether the file is current
 
@@ -45315,7 +45315,7 @@ All three tools run inside `casjaysdev/rust:latest` — `rustfmt`, `clippy`, `ca
 | `MPL-2.0` | File-level copyleft only — compatible with static linking into MIT binaries |
 | `Zlib`, `BSL-1.0`, `Unicode-DFS-2016`, `Unicode-3.0` | Permissive |
 | `CC0-1.0`, `Unlicense` | Public-domain equivalents |
-| `OpenSSL` | For `ring` and similar |
+| `OpenSSL` | For `aws-lc-rs` and similar |
 
 Compound SPDX expressions like `MIT OR Apache-2.0` (the most common dual-license pattern in the Rust ecosystem) are accepted automatically: `cargo-deny` satisfies the allowlist if **any** alternative in the expression is allowed. No special handling required in `deny.toml`.
 

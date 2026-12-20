@@ -6955,7 +6955,7 @@ sha2 = "0.10"
 hex = "0.4"
 
 # HTTP client (updater / GitHub API, FQDN validation)
-reqwest = { version = "0.12", default-features = false, features = ["json", "socks", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "socks", "rustls-tls-webpki-roots-no-provider"] }
 
 # Date/time (build_date() derivation, updater published_at parsing); never chrono (unmaintained, RUSTSEC-2026-0543)
 jiff = { version = "1", features = ["serde", "tzdb-bundle-always"] }
@@ -11019,7 +11019,7 @@ sha2 = "0.10"
 hex = "0.4"
 
 # HTTP client (updater / GitHub API, FQDN validation)
-reqwest = { version = "0.12", default-features = false, features = ["json", "socks", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "socks", "rustls-tls-webpki-roots-no-provider"] }
 
 # Date/time (build_date() derivation, updater published_at parsing); never chrono (unmaintained, RUSTSEC-2026-0543)
 jiff = { version = "1", features = ["serde", "tzdb-bundle-always"] }
@@ -16201,7 +16201,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 
 | Use | Today | Risk | Required now | Moves when |
 |-----|-------|------|--------------|------------|
-| TLS key exchange | X25519 | A recorded session can be decrypted later | Rust: `rustls` with the `aws-lc-rs` provider and its `prefer-post-quantum` feature (`X25519MLKEM768` first, classical groups after it), on the listener and on every outbound client. The `ring` provider has no ML-KEM and `rustls` has deprecated it. `aws-lc-rs` vendors C, which the static-binary rule allows because its test is the binary: every release target still passes the static check ("Static Binary Rule"). It builds with the C compiler already in the toolchain image, without cmake and without the `fips` feature | Now |
+| TLS key exchange | X25519 | A recorded session can be decrypted later | Rust: `rustls` with the `aws-lc-rs` provider and its `prefer-post-quantum` feature (`X25519MLKEM768` first, classical groups after it), on the listener and on every outbound client. The `ring` provider has no ML-KEM and `rustls` has deprecated it. `aws-lc-rs` vendors C, which the static-binary rule allows because its test is the binary: every release target still passes the static check ("Static Binary Rule"). It builds with the C compiler already in the toolchain image, without cmake and without the `fips` feature. Every crate that brings its own TLS uses the same provider: `sqlx` with `tls-rustls-aws-lc-rs`, `hickory-proto` with `dnssec-aws-lc-rs`, `reqwest` with `rustls-tls-webpki-roots-no-provider` (the app installs the provider once at start with `rustls::crypto::aws_lc_rs::default_provider().install_default()`), so the dependency tree has no `ring`: `cargo tree -i ring` prints nothing. This set was built together in `casjaysdev/rust:latest` as a `static-pie` musl binary with no `NEEDED` entry | Now |
 | TLS certificates (ACME) | Whatever the CA issues (RSA or ECDSA) | Forgery matters only once a quantum computer exists; nothing recorded is exposed | Nothing is pinned: the ACME client installs what the CA issues, and no code names a certificate algorithm | CAs issue post-quantum certificates and browsers accept them |
 | Security-report PGP keypair ("GPG Keypair Management") | Ed25519 + Curve25519 | Reports stay encrypted to it for the retention period, so they can be harvested | Keep it. The rotation already re-encrypts every stored body to the new key, so a move is a rotation | The project's OpenPGP library implements the OpenPGP post-quantum composite keys (ML-KEM with X25519, ML-DSA with Ed25519) |
 | Tor v3 and I2P keys | Ed25519 | Defined by Tor and I2P, not by this template | Follow those networks | They change |
@@ -22957,7 +22957,7 @@ zone "example.com" {
 };
 ```
 
-**Rust:** the provider is built in on `hickory-net` (the UPDATE client; Hickory 0.26 moved it out of `hickory-client`, which gets no further releases) and `hickory-proto` with the `dnssec-ring` feature (`ring`, which builds for static musl), and they sign the TSIG with `hmac-sha256.`, `hmac-sha384.` and `hmac-sha512.`. Hickory's TSIG does not implement `hmac-sha224.`, `hmac-sha1.` or `hmac-md5.sig-alg.reg.int.`, and `gss-tsig.` (Kerberos) needs a system Kerberos library: none of the four is available in the Rust build, and `dns_credentials` that name one are rejected with the error `rfc2136: {algorithm} is not available in this build` (for example `rfc2136: gss-tsig is not available in this build`). The project does not write an HMAC fallback for the legacy algorithms; a peer that only speaks them needs the Go build or a SHA-2 key. This is the only difference from the Go build.
+**Rust:** the provider is built in on `hickory-net` (the UPDATE client; Hickory 0.26 moved it out of `hickory-client`, which gets no further releases) and `hickory-proto` with the `dnssec-aws-lc-rs` feature (`aws-lc-rs`, which builds static), and they sign the TSIG with `hmac-sha256.`, `hmac-sha384.` and `hmac-sha512.`. Hickory's TSIG does not implement `hmac-sha224.`, `hmac-sha1.` or `hmac-md5.sig-alg.reg.int.`, and `gss-tsig.` (Kerberos) needs a system Kerberos library: none of the four is available in the Rust build, and `dns_credentials` that name one are rejected with the error `rfc2136: {algorithm} is not available in this build` (for example `rfc2136: gss-tsig is not available in this build`). The project does not write an HMAC fallback for the legacy algorithms; a peer that only speaks them needs the Go build or a SHA-2 key. This is the only difference from the Go build.
 
 ### FQDN Resolution
 
@@ -38662,6 +38662,8 @@ docker run --rm \
     # Debug interactively...
   "
 ```
+
+**Bash in a container.** Alpine-based images (`alpine`, `python:alpine`, `node:alpine`) ship only the BusyBox `sh`, so a script with `#!/bin/bash`, `bash -c`, arrays, `[[ ]]` or `set -o pipefail` fails there. A container that runs such a script uses a Debian-based image that has bash (`python:slim`, `node:slim`, `debian:stable-slim`) or installs it first (`apk add --no-cache bash`); a one-line POSIX `sh -c` check needs neither. A test image is chosen for the interpreter its scripts need, never for size.
 
 **Integration Tests:**
 
@@ -55257,7 +55259,7 @@ make docker
 
 - [ ] No hardcoded credentials in code
 - [ ] Config passwords hashed with Argon2id (NEVER bcrypt); the backup password is key material (not hashed, redacted everywhere); API tokens hashed with SHA-256
-- [ ] Post-quantum readiness: 256-bit symmetric keys and hash outputs, hybrid TLS key exchange negotiated (in Rust: `rustls` with `aws-lc-rs`, and the static check passes), an algorithm name on every signed or encrypted object ("Post-Quantum Readiness")
+- [ ] Post-quantum readiness: 256-bit symmetric keys and hash outputs, hybrid TLS key exchange negotiated (in Rust: `rustls` with `aws-lc-rs`, `cargo tree -i ring` prints nothing, and the static check passes), an algorithm name on every signed or encrypted object ("Post-Quantum Readiness")
 - [ ] API tokens are cryptographically random (CSPRNG)
 - [ ] CSRF protection on all forms
 - [ ] API authentication on all protected endpoints
