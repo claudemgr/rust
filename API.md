@@ -22722,7 +22722,7 @@ Need additional compatible endpoints?"
 
 **Homepage Data Contract**
 
-`GET /api/{api_version}/homepage` always returns the standard success envelope `{"ok":true,"data":{...}}` with exactly these homepage fields: `title` (string), `description` (string), `badge` (object or `null`), `lead_component` (string or `null`), `actions` (array, may be empty), `stats` (array, may be empty) and `sections` (array). IDEA.md declares the homepage content and stable section/item IDs; its source strings are English defaults, not pre-rendered user-facing text. Resolve every human-readable field through the active locale using stable keys `homepage.title`, `homepage.description`, `homepage.sections.{section_id}.title`, `homepage.sections.{section_id}.description`, `homepage.sections.{section_id}.items.{item_id}.{label|description}` and `homepage.actions.{action_id}.label`. Every shipped locale contains these keys; normal locale selection and fallback rules apply. When IDEA.md omits a field, use `homepage.title` with `{project_name}` interpolation, `homepage.description` as a localized welcome/lead, and an empty `sections` array. An action is `{ "id": "<stable-slug>", "label": "<text>", "url": "<local-path-or-https-url>", "primary": true|false }` (at most two, only the first may be primary). A badge is `{ "label": "<text>", "status": "ok|info|warning|neutral" }` (translation key `homepage.badge.label`) and shows a real state. `lead_component` names the main functional block from IDEA.md `### UI components` (a search box) that the page renders in the lead. A stat is `{ "id": "<stable-slug>", "label": "<text>", "value": "<text>" }` (keys `homepage.stats.{stat_id}.{label|value}`) and shows a real value. A section is `{ "id": "<stable-slug>", "title": "<text>", "description": "<text>", "items": [{ "id": "<stable-slug>", "label": "<text>", "url": "<local-path-or-https-url>" or null, "description": "<text>" }] }` (an item without `url` is a feature card that links nowhere), or a Quick Start `{ "id", "title", "description", "commands": [{ "id": "<stable-slug>", "lang": "bash", "command": "<text>" }] }` (the command text is never translated), or, for a functional block, `{ "id", "title", "description", "component": "<name from IDEA.md ### UI components>" }` with no `items` (`title` and `description` are empty strings for a component drawn directly on the page, "Tool homepage"): the HTML page renders that component in the section, and the component's own visible strings use its own translation keys, not `homepage.*`; descriptions and item arrays may be empty. Section IDs are unique within the response, and item IDs are unique within their section. The handler validates IDs as lowercase slugs and URLs as same-origin absolute paths or HTTPS URLs. The `/` HTML page renders this same localized, validated data model with exactly the markup of "Homepage Rendering"; the JSON API and HTML page use the same resolved locale for a request.
+`GET /api/{api_version}/homepage` always returns the standard success envelope `{"ok":true,"data":{...}}` with exactly these homepage fields: `title` (string), `description` (string), `badge` (object or `null`), `lead_component` (string or `null`), `actions` (array, may be empty), `stats` (array, may be empty) and `sections` (array). IDEA.md declares the homepage content and stable section/item IDs; its source strings are English defaults, not pre-rendered user-facing text. Resolve every human-readable field through the active locale using stable keys `homepage.title`, `homepage.description`, `homepage.sections.{section_id}.title`, `homepage.sections.{section_id}.description`, `homepage.sections.{section_id}.items.{item_id}.{label|description}` and `homepage.actions.{action_id}.label`. Every shipped locale contains these keys; normal locale selection and fallback rules apply. When IDEA.md omits a field, use `homepage.title` (its source string is the branding `tagline`, or "Home" when there is none, translated like every other string; it never holds or interpolates `{project_name}` or the app name, which is the brand), `homepage.description` as a localized welcome/lead, and an empty `sections` array. An action is `{ "id": "<stable-slug>", "label": "<text>", "url": "<local-path-or-https-url>", "primary": true|false }` (at most two, only the first may be primary). A badge is `{ "label": "<text>", "status": "ok|info|warning|neutral" }` (translation key `homepage.badge.label`) and shows a real state. `lead_component` names the main functional block from IDEA.md `### UI components` (a search box) that the page renders in the lead. A stat is `{ "id": "<stable-slug>", "label": "<text>", "value": "<text>" }` (keys `homepage.stats.{stat_id}.{label|value}`) and shows a real value. A section is `{ "id": "<stable-slug>", "title": "<text>", "description": "<text>", "items": [{ "id": "<stable-slug>", "label": "<text>", "url": "<local-path-or-https-url>" or null, "description": "<text>" }] }` (an item without `url` is a feature card that links nowhere), or a Quick Start `{ "id", "title", "description", "commands": [{ "id": "<stable-slug>", "lang": "bash", "command": "<text>" }] }` (the command text is never translated), or, for a functional block, `{ "id", "title", "description", "component": "<name from IDEA.md ### UI components>" }` with no `items` (`title` and `description` are empty strings for a component drawn directly on the page, "Tool homepage"): the HTML page renders that component in the section, and the component's own visible strings use its own translation keys, not `homepage.*`; descriptions and item arrays may be empty. Section IDs are unique within the response, and item IDs are unique within their section. The handler validates IDs as lowercase slugs and URLs as same-origin absolute paths or HTTPS URLs. The `/` HTML page renders this same localized, validated data model with exactly the markup of "Homepage Rendering"; the JSON API and HTML page use the same resolved locale for a request.
 
 **NOTE:** OpenAPI is JSON only — no `.yaml` endpoint, no `.json` suffix on the path. The `/api/{api_version}/server/swagger` and `/api/swagger` paths return `Content-Type: application/json`.
 
@@ -38492,7 +38492,7 @@ release:
 
 	# Source archive (exclude VCS and build artifacts)
 	@tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-		--exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
+		--exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
 		-czf $(RELDIR)/$(PROJECT_NAME)-$(VERSION)-source.tar.gz .
 
 	# Checksums
@@ -38672,7 +38672,7 @@ All Docker builds use persistent Rust crate caching to avoid re-downloading depe
 2. Builds the PRODUCTION binaries for every platform into `$PROJECT_TMP_DIR/rust/release/{project_name}-{os}-{arch}` (7 platforms; the CLI and agent binaries too when they exist)
 3. Production build: the `release` cargo profile from `Cargo.toml` (optimized, stripped, LTO), release-only source path remapping, static musl binaries for Linux, version info embedded via `build.rs` and env vars
 4. Writes `$PROJECT_TMP_DIR/rust/release/version.txt` with the current version (unprefixed)
-5. Creates the source archive (excludes `.git`, `.github`, `.gitea`, `.forgejo`, `binaries/`, `releases/`) and generates `sha256.txt` / `sha512.txt` for every other staged release asset; neither manifest includes itself or the other manifest
+5. Creates the source archive (excludes `.git`, `.github`, `.gitea`, `.forgejo`, `binaries/`, `releases/`, `volumes/` and the personal and runtime AI files) and generates `sha256.txt` / `sha512.txt` for every other staged release asset; neither manifest includes itself or the other manifest
 6. **Builds only: it never tags, pushes or creates a release.** CI/CD tags, builds and publishes (a stable release from the pushed `MAJOR.MINOR.PATCH` tag, with or without a leading `v` or `V`), so `$PROJECT_TMP_DIR/rust/release/` is for checking the production artifacts locally
 7. All builds via Docker (`casjaysdev/rust:latest`), in ONE container
 
@@ -38852,7 +38852,7 @@ The **only** times binaries are copied are the CI/CD release process, the `make 
 | File | Description | Example Content |
 |------|-------------|-----------------|
 | `version.txt` | Version string only | `1.2.3`, `20251218060432-beta`, `a1b2c3d` |
-| `{project_name}-{version}-source.tar.gz` | Source code archive | Excludes `.git`, `.github`, `binaries/`, `releases/` |
+| `{project_name}-{version}-source.tar.gz` | Source code archive | Excludes VCS and build output (`binaries/`, `releases/`), `volumes/`, and the personal and runtime AI files (`.claude/settings.local.json`, `.claude/*.lock`, `.claude/backups/`, `.claude/cache/`, `.claude/history.jsonl`, `.cursor/settings.json`, `.windsurf/settings.json`, `CLAUDE.local.md`), so a local `make release` never ships them |
 | `sha256.txt` | SHA-256 checksums for every uploaded release asset except the two checksum manifests | `sha256sum` output, `{hash}  {filename}` per line |
 | `sha512.txt` | SHA-512 checksums for every uploaded release asset except the two checksum manifests | `sha512sum` output, `{hash}  {filename}` per line |
 
@@ -40351,7 +40351,7 @@ jobs:
       - name: Create source archive
         run: |
           tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-            --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
+            --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
       - name: Generate SBOM (CycloneDX)
@@ -40555,7 +40555,7 @@ jobs:
       - name: Create source archive
         run: |
           tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-            --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
+            --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
       - name: Generate SBOM (CycloneDX)
@@ -40765,7 +40765,7 @@ jobs:
       - name: Create source archive
         run: |
           tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-            --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
+            --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
       - name: Generate SBOM (CycloneDX)
@@ -41441,7 +41441,7 @@ jobs:
       - name: Create source archive
         run: |
           tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-            --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
+            --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
       - name: Generate SBOM (CycloneDX)
@@ -41639,7 +41639,7 @@ jobs:
       - name: Create source archive
         run: |
           tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-            --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
+            --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
       - name: Generate SBOM (CycloneDX)
@@ -41844,7 +41844,7 @@ jobs:
       - name: Create source archive
         run: |
           tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-            --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
+            --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
       - name: Generate SBOM (CycloneDX)
@@ -42529,7 +42529,7 @@ release:
     # generated in build:linux-amd64 and pulled in via this job's needs artifacts
     - >
       tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo'
-      --exclude='.forgejo' --exclude='binaries' --exclude='releases'
+      --exclude='.forgejo' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases'
       --exclude='*.tar.gz' --exclude='target'
       -czf binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz .
     # Consolidated sha256.txt/sha512.txt over every release asset (version.txt +
@@ -42616,7 +42616,7 @@ build:beta:
     # Create source archive (matches GH/Gitea/Jenkins form)
     - >
       tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo'
-      --exclude='.forgejo' --exclude='binaries' --exclude='releases'
+      --exclude='.forgejo' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases'
       --exclude='*.tar.gz' --exclude='target'
       -czf binaries/${PROJECT_NAME}-${VERSION}-source.tar.gz .
     # Consolidated sha256.txt/sha512.txt over every release asset (version.txt +
@@ -42720,7 +42720,7 @@ build:devel:
     # Create source archive (matches GH/Gitea/Jenkins form)
     - >
       tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo'
-      --exclude='.forgejo' --exclude='binaries' --exclude='releases'
+      --exclude='.forgejo' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases'
       --exclude='*.tar.gz' --exclude='target'
       -czf binaries/${PROJECT_NAME}-${VERSION}-source.tar.gz .
     # Consolidated sha256.txt/sha512.txt over every release asset (version.txt +
@@ -43566,7 +43566,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-                        --exclude='.forgejo' --exclude='binaries' --exclude='releases' \
+                        --exclude='.forgejo' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' \
                         --exclude='*.tar.gz' --exclude='target' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
 
@@ -43612,7 +43612,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-                        --exclude='.forgejo' --exclude='binaries' --exclude='releases' \
+                        --exclude='.forgejo' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' \
                         --exclude='*.tar.gz' --exclude='target' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
 
@@ -43657,7 +43657,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-                        --exclude='.forgejo' --exclude='binaries' --exclude='releases' \
+                        --exclude='.forgejo' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' \
                         --exclude='*.tar.gz' --exclude='target' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
 
