@@ -6588,6 +6588,10 @@ PROJECT_TMP_DIR ?= $(TMP_ROOT)/$(PROJECT_ORG)/$(INTERNAL_NAME)
 CARGO_CACHE   ?= $(PROJECT_TMP_DIR)/rust/cargo
 SCCACHE_CACHE ?= $(PROJECT_TMP_DIR)/rust/sccache
 CARGO_TARGET  ?= $(PROJECT_TMP_DIR)/rust/target
+# Size cap of the Cargo target directory in MB (40 GB): a run that finds it at or over the cap empties it before building
+CARGO_TARGET_MAX_MB ?= 40960
+# Runs inside the toolchain container, in single-quoted `sh -c` scripts; a double-quoted script spells out the same test with `\$$`
+TRIM_CARGO_TARGET = { [ $$(du -sm target | cut -f1) -lt $(CARGO_TARGET_MAX_MB) ] || find target -mindepth 1 -delete; }
 
 # Build targets — space-separated so the shell for-loops split correctly (all 7 platforms)
 # freebsd/arm64 omitted — aarch64-unknown-freebsd is Rust Tier 3 (no prebuilt std, not in the build image)
@@ -6648,6 +6652,7 @@ build: clean
 	# Fetch, local build and every platform in ONE container (one sh -c loop, never a container per platform)
 	@$(RUST_DOCKER) sh -c ' \
 		set -e; \
+		$(TRIM_CARGO_TARGET); \
 		echo "Building local binary..."; \
 		cargo build --target x86_64-unknown-linux-musl; \
 		cp target/x86_64-unknown-linux-musl/debug/$(PROJECT_NAME) $(BINDIR)/$(PROJECT_NAME); \
@@ -6698,6 +6703,7 @@ release:
 	# Fetch and every platform in ONE container
 	@$(RUST_DOCKER) sh -c ' \
 		set -e; \
+		$(TRIM_CARGO_TARGET); \
 		for platform in $(PLATFORMS); do \
 			OS=$${platform%/*}; \
 			ARCH=$${platform#*/}; \
@@ -6772,6 +6778,7 @@ test:
 	@$(RUST_DOCKER) sh -c " \
 		mkdir -p \"\$${TMPDIR:-$(HOME)/.local/tmp}/$(PROJECT_ORG)/$(INTERNAL_NAME)/runs\" && \
 		COVDIR=\$$(mktemp -d \"\$${TMPDIR:-$(HOME)/.local/tmp}/$(PROJECT_ORG)/$(INTERNAL_NAME)/runs/$(INTERNAL_NAME)-XXXXXX\") && \
+		{ [ \$$(du -sm target | cut -f1) -lt $(CARGO_TARGET_MAX_MB) ] || find target -mindepth 1 -delete; } && \
 		cargo fmt --check 2>&1 | tee \$$COVDIR/fmt.out && \
 		cargo clippy -- -D warnings 2>&1 | tee \$$COVDIR/clippy.out && \
 		cargo audit 2>&1 | tee \$$COVDIR/audit.out && \
@@ -8336,6 +8343,8 @@ All Docker builds use persistent Rust crate caching to avoid re-downloading depe
 | Cargo (`CARGO_CACHE`) | `$PROJECT_TMP_DIR/rust/cargo/registry` and `$PROJECT_TMP_DIR/rust/cargo/git` | `/usr/local/share/cargo/registry` and `/usr/local/share/cargo/git` (never the whole `CARGO_HOME` or `RUSTUP_HOME`: the image keeps `cargo`, its subcommands and the toolchains there) |
 | sccache (`SCCACHE_CACHE`) | `$PROJECT_TMP_DIR/rust/sccache` | `/root/.cache/sccache` |
 | Cargo target (`CARGO_TARGET`) | `$PROJECT_TMP_DIR/rust/target` | `/app/target` |
+
+**Size cap:** the Cargo target directory only grows, so `make build`, `make release` and `make test` empty it, inside the run, once it reaches `CARGO_TARGET_MAX_MB` (40 GB); the downloaded crates and toolchains stay, and `sccache` keeps its own limit. A script or ad-hoc run uses the same `CARGO_TARGET` directory, never a `target/` in the checkout or a second cache, which nothing trims.
 
 **Benefits:** the first build downloads crates once; later builds and tests in this project reuse its single cache; other projects have separate cache roots.
 
