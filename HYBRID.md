@@ -871,7 +871,7 @@ curl -q -LSsf -X POST -d '{"key":"value"}' {url}
 | **Concise Responses** | Short, descriptive, and helpful |
 | **Everything Configurable** | ALL settings MUST be configurable in the configuration files (`server.yml`, the `server.d/` drop-ins and `secrets.yml`; PART 5 → "Configuration Files") |
 | **Live Reload** | Configuration changes apply without restart (file-watch hot-reload), except the restart-required settings of "Smart Config Reload" (listen port and address, `ssl.*` (the TLS listener keys, not `ssl.letsencrypt.*`), `db.*`, the five directory keys (`config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir`), `server.mode` (fixed at start), `server.daemonize`, `server.pid`, `log.audit.group`, `log.audit.file`), which are logged as a warning and apply at the next start |
-| **Closed catalogue** | Every configuration key and every event named anywhere in this document has ONE definition: its schema (type and allowed values), default, validation and reload rule, consumer, and delivery policy (log level, and the email opt-in key with its default). An example, a matrix, a template list or a locale file never introduces a key or an event and never contradicts that definition; a project that finds one that does, logs it against the template and does not implement it until the template is reconciled |
+| **Closed catalogue** | Every configuration key and every event named anywhere in this document has ONE definition: its schema (type and allowed values), default, validation and reload rule, consumer, and delivery policy (log level, and the email opt-in key with its default). An example, a matrix, a template list or a locale file never introduces a key or an event and never contradicts that definition; a project that finds one that does, logs it against the template and does not implement it until the template is reconciled. A key an existing project ALREADY implements and the template does not define is the project's own: the project keeps it and declares it in IDEA.md `## Business logic` with this full definition ("Align the Form, Keep the Function"); only a key that is defined nowhere is not implemented |
 | **Built-in Scheduler** | NEVER use cron, Task Scheduler, or external schedulers (PART 17) |
 | **File-Only Configuration** | the merged `server.yml` + `server.d/*` + `secrets.yml` configuration is the sole source of truth and the database never holds configuration; every change (the admin panel and its API when the project implements them, the CLI, the setup flow) is written to these files ("Config Writes") |
 
@@ -4579,7 +4579,7 @@ metrics:
 
 **This is the one place that defines a configuration key.** Every key of `server.yml` is listed once below with its default and meaning; every other part of this spec points here and never redefines a default, so a value is read in one place only. A key not in these tables is unknown (ignored with the one warning of "Unset, empty and invalid values"). A default here and a default in a YAML example elsewhere must be equal; when they differ, this table wins and the example is wrong.
 
-- A key of a PROJECT-SPECIFIC feature (a raw-service port, a limit on the project's own content) is not in these tables: the project lists it in IDEA.md `## Business logic` under a section named for the feature, with its default and meaning, and it follows the rules of this list; it is not an unknown key, and a key this specification defines is never redefined there.
+- A key of a PROJECT-SPECIFIC feature (a raw-service port, a limit on the project's own content) is not in these tables: the project lists it in IDEA.md `## Business logic` under a section named for the feature, with its default and meaning, and it follows the rules of this list; it is not an unknown key, and a key this specification defines is never redefined there. The key may sit inside a section the specification defines (an option of one compliance standard, for example) as long as no key of that name is defined here.
 - Keys follow "Key Layout and Examples": up to four levels, short singular sections, a group for related settings, `_` only inside one setting's name.
 - Secrets (`*.password`, `*.token`, `*.api_key`, `*_secret_key`, `security.encryption_key`, `ssl.letsencrypt.dns_credentials`) belong in `secrets.yml`, which uses the same key paths. The one entry of `ssl.letsencrypt.dns_credentials` that is not a secret is the key file path `DNSUPDATE_TSIG_FILE`: a path is no credential, so it stays in `server.yml` or a drop-in and never moves to `secrets.yml` ("Secrets File").
 - Client keys (`cli.yml`) are defined in "Client Configuration Key Reference" (PART 29), never in these tables.
@@ -5118,6 +5118,8 @@ metrics:
 | `compliance.pipeda` | `false` | Declare PIPEDA compliance |
 | `compliance.appi` | `false` | Declare APPI compliance |
 | `compliance.pdpa` | `false` | Declare PDPA compliance |
+
+The `compliance.*` keys are exactly the switches above. An option of one standard, such as a GDPR region allow-list or a FedRAMP impact level, is not a template key: a project that needs one declares it in IDEA.md `## Business logic` with its schema, default, validation, consumer and reload behavior ("Closed catalogue"), and a project that already implements one keeps it.
 
 #### `tracking.*`: Tracking
 
@@ -16731,6 +16733,7 @@ When `DEBUG=true` is active and an error occurs, the canonical error body (PART 
 | Compression bombs | Abort and delete the partial output when the expanded-to-compressed ratio exceeds `100:1` (`import.max_ratio`) or any size limit above is exceeded; count bytes and files while streaming, never trust archive headers |
 | Permissions | Normalize extracted file modes to safe defaults; never preserve executable bits unless the feature explicitly needs them |
 | Overwrite policy | Do not overwrite existing files outside an explicit replace flow |
+| Input kinds | The `import.*` limits and the body-cap exception of "Request Limits" apply to a route that RECEIVES archive bytes (an upload). An import that reads an archive from a server-side file path, or fetches one from a URL, follows the same extraction rules and the same `import.*` size limits: the size of the file on disk, or the bytes counted while streaming a download, is checked against `import.max_archive_size` before and while extracting, and the route keeps `limit.max_body_size` because its own body is a small JSON or form document naming the source. A route whose input is a database DSN or another non-archive source (a migration API) extracts nothing and has no `import.*` limits. IDEA.md `### API routes` names the input kind of every import route (upload, server-side path, URL or DSN); without it the route is not built ("Routes that only IDEA.md names") |
 
 **Default posture:** if the project does not explicitly need archive upload/import/extract, do NOT implement it.
 
@@ -19183,7 +19186,7 @@ limit:
 | `write_timeout` | Write timeout | 30s |
 | `idle_timeout` | Idle connection timeout | 120s |
 
-The keys are `limit.*` in the merged configuration (`server.yml` or a `server.d/` drop-in). `max_active_requests` is an optional integer from 1 through 65,536; when omitted, use `max(32, min(4096, logical CPUs × 64))`. An omitted override is normal and uses the CPU-scaled default without a warning. A present but malformed, zero, negative, or out-of-range override is invalid, uses that default, and emits one warning. Count executing handlers, not open idle connections. At the limit, reject new work with `503 Service Unavailable` and `Retry-After: 1`; do not create an unbounded waiting queue. The override is project configuration and is independent of limits in other projects. Each timeout is a duration with a unit (`30s`, `2m`) greater than zero and `max_body_size` is a size with a unit; an invalid value follows the general rule (PART 5 "Unset, empty and invalid values"): ignored with one warning naming the key, the next lower layer applies, and the documented default is that rule's last step. **A user-facing archive-import upload is the one exception to `max_body_size`, and exists only when IDEA.md declares that feature** ("Archive Extraction Safety"; the template defines no such route, the project lists it in the `### API routes` of IDEA.md): that route is capped by `import.max_archive_size` (default `1G`) instead, so a 1G archive is not rejected by the 10MB general cap. A project without the feature has no exception, no import route and no `import.*` keys. The request middleware reads the limit from the route (every other route keeps `max_body_size`), the body is streamed to a temporary file under the run directory and never held in memory, and a body above its own route's limit answers `413`. All five settings (`max_active_requests`, `max_body_size`, `read_timeout`, `write_timeout`, `idle_timeout`) apply by a graceful reload of the HTTP server (no restart, no downtime).
+The keys are `limit.*` in the merged configuration (`server.yml` or a `server.d/` drop-in). `max_active_requests` is an optional integer from 1 through 65,536; when omitted, use `max(32, min(4096, logical CPUs × 64))`. An omitted override is normal and uses the CPU-scaled default without a warning. A present but malformed, zero, negative, or out-of-range override is invalid, uses that default, and emits one warning. Count executing handlers, not open idle connections. At the limit, reject new work with `503 Service Unavailable` and `Retry-After: 1`; do not create an unbounded waiting queue. The override is project configuration and is independent of limits in other projects. Each timeout is a duration with a unit (`30s`, `2m`) greater than zero and `max_body_size` is a size with a unit; an invalid value follows the general rule (PART 5 "Unset, empty and invalid values"): ignored with one warning naming the key, the next lower layer applies, and the documented default is that rule's last step. **A user-facing archive-import UPLOAD (a route that receives the archive bytes in its body) is the one exception to `max_body_size`, and exists only when IDEA.md declares that feature; a route that takes a server-side path, a URL or a DSN is not an upload and keeps `max_body_size` ("Archive Extraction Safety" → Input kinds)** ("Archive Extraction Safety"; the template defines no such route, the project lists it in the `### API routes` of IDEA.md): that route is capped by `import.max_archive_size` (default `1G`) instead, so a 1G archive is not rejected by the 10MB general cap. A project without the feature has no exception, no import route and no `import.*` keys. The request middleware reads the limit from the route (every other route keeps `max_body_size`), the body is streamed to a temporary file under the run directory and never held in memory, and a body above its own route's limit answers `413`. All five settings (`max_active_requests`, `max_body_size`, `read_timeout`, `write_timeout`, `idle_timeout`) apply by a graceful reload of the HTTP server (no restart, no downtime).
 
 ## Response Compression
 
@@ -38615,7 +38618,7 @@ Do not put caches or generated outputs in the source checkout, a container works
 
 ### Output and cleanup rules
 
-Persistent local build outputs go in the language-specific `bin`, `release`, or `target` paths listed above. Run-specific test data, coverage files, logs, E2E data, compose files, and runtime volumes go under `$PROJECT_TMP_DIR/runs/{run-id}/`. The repository contains source and intentional project files only. Local runs never create `binaries/`, `releases/`, `target/`, `.gradle/`, `.cache/`, `coverage.out`, or test logs in the checkout. CI may stage final upload-only release assets in its disposable job workspace under `binaries/`; it removes them after upload and never commits them.
+Persistent local build outputs go in the language-specific `bin`, `release`, or `target` paths listed above. Run-specific test data, coverage files, logs, E2E data, compose files, and runtime volumes go under `$PROJECT_TMP_DIR/runs/{run-id}/`. The repository contains source and intentional project files only. Local runs never create `binaries/`, `releases/`, `target/`, `.gradle/`, `.cache/`, `coverage.out`, or test logs in the checkout. CI may stage final upload-only release assets in its disposable job workspace under `binaries/`; it removes them after upload and never commits them. A provider that uploads artifacts only after the job's last step (GitLab) leaves the removal to the runner's cleanup of the disposable workspace; its jobs write every asset into `binaries/` and never at the checkout root.
 
 Clean the current run directory with its saved exact path when the run ends. At least weekly, inspect `$PROJECT_TMP_DIR/runs/` and remove only run directories older than 7 days after confirming no process or container is using them. At least monthly, inspect the sizes of the project's language caches and outputs. Keep one cache per language; never create `fresh`, test-specific, or build-specific cache copies. Go's build cache is managed by the Go tool; `go clean -cache` clears it, while `go clean -modcache` removes the entire module cache and should be used only when reclaiming space justifies downloading dependencies again. `cargo clean` removes the project's Cargo build artifacts; Cargo manages its global registry cache automatically on supported versions. Gradle manages unused cache entries automatically, and `./gradlew clean` removes project build outputs. Stop active builds before cleanup and follow each tool version's documented cache behavior. Never delete the project root or caches as part of ordinary run cleanup.
 
@@ -43610,6 +43613,8 @@ All `$CI_*` variables are auto-populated by GitLab (works with self-hosted).
 
 **File:** `.gitlab-ci.yml`
 
+GitLab uploads job artifacts after the job's last step, so the staged files are removed by the runner's cleanup of the disposable workspace, not by the job. Every release asset (binaries, SBOM, source archive, `version.txt` and the checksum files) is staged in `binaries/` of the job workspace, the same name the other providers use and one that `.gitignore` lists; no asset is written at the checkout root.
+
 ```yaml
 # GitLab CI/CD Pipeline for {project_name}
 # Equivalent to GitHub Actions: release.yml, beta.yml, devel.yml, docker.yml and the jobs of ci.yml (lint, coverage, secret-scan, workflow-policy, vuln-scan, image-scan)
@@ -43763,16 +43768,17 @@ build:linux-amd64:
   <<: *rust-build
   stage: build
   script:
+    - mkdir -p binaries
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl
-    - cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-amd64
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-amd64; fi
+    - cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-linux-amd64
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-linux-amd64; fi
     # VERSION is exported via dotenv so the stable `release` job consumes the
     # exact same value instead of recomputing ${CI_COMMIT_TAG#[vV]} itself - this
     # job is already tag-rules-scoped, so no extra guard is needed
     - echo "RELEASE_VERSION=${VERSION}" > release.env
   artifacts:
     paths:
-      - ${PROJECT_NAME}-linux-amd64*
+      - binaries/${PROJECT_NAME}-linux-amd64*
     reports:
       dotenv: release.env
     expire_in: 1 week
@@ -43783,12 +43789,13 @@ build:linux-arm64:
   <<: *rust-build
   stage: build
   script:
+    - mkdir -p binaries
     - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl
-    - cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-arm64
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-arm64; fi
+    - cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-linux-arm64
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-linux-arm64; fi
   artifacts:
     paths:
-      - ${PROJECT_NAME}-linux-arm64*
+      - binaries/${PROJECT_NAME}-linux-arm64*
     expire_in: 1 week
   rules:
     - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
@@ -43797,12 +43804,13 @@ build:darwin-amd64:
   <<: *rust-build
   stage: build
   script:
+    - mkdir -p binaries
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin
-    - cp target/x86_64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-amd64
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-amd64; fi
+    - cp target/x86_64-apple-darwin/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-darwin-amd64
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-darwin-amd64; fi
   artifacts:
     paths:
-      - ${PROJECT_NAME}-darwin-amd64*
+      - binaries/${PROJECT_NAME}-darwin-amd64*
     expire_in: 1 week
   rules:
     - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
@@ -43811,12 +43819,13 @@ build:darwin-arm64:
   <<: *rust-build
   stage: build
   script:
+    - mkdir -p binaries
     - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin
-    - cp target/aarch64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-arm64
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-arm64; fi
+    - cp target/aarch64-apple-darwin/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-darwin-arm64
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-darwin-arm64; fi
   artifacts:
     paths:
-      - ${PROJECT_NAME}-darwin-arm64*
+      - binaries/${PROJECT_NAME}-darwin-arm64*
     expire_in: 1 week
   rules:
     - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
@@ -43825,12 +43834,13 @@ build:windows-amd64:
   <<: *rust-build
   stage: build
   script:
+    - mkdir -p binaries
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu
-    - cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-amd64.exe
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-amd64.exe; fi
+    - cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe binaries/${PROJECT_NAME}-windows-amd64.exe
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe binaries/${PROJECT_NAME}-cli-windows-amd64.exe; fi
   artifacts:
     paths:
-      - ${PROJECT_NAME}-windows-amd64*.exe
+      - binaries/${PROJECT_NAME}-windows-amd64*.exe
     expire_in: 1 week
   rules:
     - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
@@ -43839,12 +43849,13 @@ build:windows-arm64:
   <<: *rust-build
   stage: build
   script:
+    - mkdir -p binaries
     - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm
-    - cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-arm64.exe
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
+    - cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe binaries/${PROJECT_NAME}-windows-arm64.exe
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe binaries/${PROJECT_NAME}-cli-windows-arm64.exe; fi
   artifacts:
     paths:
-      - ${PROJECT_NAME}-windows-arm64*.exe
+      - binaries/${PROJECT_NAME}-windows-arm64*.exe
     expire_in: 1 week
   rules:
     - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
@@ -43853,12 +43864,13 @@ build:freebsd-amd64:
   <<: *rust-build
   stage: build
   script:
+    - mkdir -p binaries
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd
-    - cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} ${PROJECT_NAME}-freebsd-amd64
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-freebsd-amd64; fi
+    - cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-freebsd-amd64
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-freebsd-amd64; fi
   artifacts:
     paths:
-      - ${PROJECT_NAME}-freebsd-amd64*
+      - binaries/${PROJECT_NAME}-freebsd-amd64*
     expire_in: 1 week
   rules:
     - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
@@ -43909,9 +43921,10 @@ release:
     - build:freebsd-amd64
     - test
   script:
+    - mkdir -p binaries
     - echo "Creating release ${CI_COMMIT_TAG} (${RELEASE_VERSION})"
-    - echo "${RELEASE_VERSION}" > version.txt
-    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' -czf ${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz .
+    - echo "${RELEASE_VERSION}" > binaries/version.txt
+    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' -czf binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz .
     - cargo cyclonedx --format json --override-filename bom
     - cp bom.cdx.json ${PROJECT_NAME}-bom.json
     # Consolidated sha256.txt/sha512.txt over every release asset (version.txt +
@@ -43920,15 +43933,16 @@ release:
     # once (GitLab concatenates script items into one shell, so the var carries)
     # ensures both checksum files cover the identical asset set and never hash
     # each other or themselves
+    - cd binaries
     - FILES="version.txt ${PROJECT_NAME}-*"
     - sha256sum $FILES > sha256.txt
     - sha512sum $FILES > sha512.txt
   artifacts:
     paths:
-      - version.txt
-      - sha256.txt
-      - sha512.txt
-      - ${PROJECT_NAME}-*
+      - binaries/version.txt
+      - binaries/sha256.txt
+      - binaries/sha512.txt
+      - binaries/${PROJECT_NAME}-*
   # $RELEASE_VERSION is available here because it arrived via upstream dotenv
   # through `needs:` - a same-job dotenv export is NOT visible in this
   # declarative `release:` block, only a needs-inherited one is
@@ -43939,27 +43953,27 @@ release:
     assets:
       links:
         - name: "sha256.txt"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/sha256.txt?job=release"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/sha256.txt?job=release"
         - name: "sha512.txt"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/sha512.txt?job=release"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/sha512.txt?job=release"
         - name: "${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz?job=release"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz?job=release"
         - name: "${PROJECT_NAME}-bom.json"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-bom.json?job=release"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-bom.json?job=release"
         - name: "${PROJECT_NAME}-linux-amd64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-linux-amd64?job=build:linux-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-linux-amd64?job=build:linux-amd64"
         - name: "${PROJECT_NAME}-linux-arm64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-linux-arm64?job=build:linux-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-linux-arm64?job=build:linux-arm64"
         - name: "${PROJECT_NAME}-darwin-amd64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-darwin-amd64?job=build:darwin-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-darwin-amd64?job=build:darwin-amd64"
         - name: "${PROJECT_NAME}-darwin-arm64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-darwin-arm64?job=build:darwin-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-darwin-arm64?job=build:darwin-arm64"
         - name: "${PROJECT_NAME}-windows-amd64.exe"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-windows-amd64.exe?job=build:windows-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-windows-amd64.exe?job=build:windows-amd64"
         - name: "${PROJECT_NAME}-windows-arm64.exe"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-windows-arm64.exe?job=build:windows-arm64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-windows-arm64.exe?job=build:windows-arm64"
         - name: "${PROJECT_NAME}-freebsd-amd64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-freebsd-amd64?job=build:freebsd-amd64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-freebsd-amd64?job=build:freebsd-amd64"
   rules:
     - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
 
@@ -43976,28 +43990,29 @@ build:beta:
     - export BUILD_EPOCH="$(date -u +%s)"
     - export BUILD_DATE="$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")"
   script:
+    - mkdir -p binaries
     # Build all 7 platforms via cargo zigbuild
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-amd64
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-arm64
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin && cp target/x86_64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-amd64
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin && cp target/aarch64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-arm64
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-amd64.exe
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-arm64.exe
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} ${PROJECT_NAME}-freebsd-amd64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-linux-amd64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-linux-arm64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin && cp target/x86_64-apple-darwin/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-darwin-amd64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin && cp target/aarch64-apple-darwin/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-darwin-arm64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe binaries/${PROJECT_NAME}-windows-amd64.exe
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe binaries/${PROJECT_NAME}-windows-arm64.exe
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-freebsd-amd64
     # Build CLI if exists
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-amd64; fi
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-arm64; fi
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-amd64; fi
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-arm64; fi
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-amd64.exe; fi
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-freebsd-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-linux-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-linux-arm64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-darwin-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-darwin-arm64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe binaries/${PROJECT_NAME}-cli-windows-amd64.exe; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe binaries/${PROJECT_NAME}-cli-windows-arm64.exe; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-freebsd-amd64; fi
     # VERSION is exported via dotenv so release:beta consumes the exact same
     # timestamp instead of recomputing it and risking drift
     - echo "RELEASE_VERSION=${VERSION}" > release.env
   artifacts:
     paths:
-      - ${PROJECT_NAME}-*
+      - binaries/${PROJECT_NAME}-*
     reports:
       dotenv: release.env
     expire_in: 1 week
@@ -44015,22 +44030,24 @@ release:beta:
       artifacts: true
     - test
   script:
+    - mkdir -p binaries
     - echo "Creating beta release ${RELEASE_VERSION}"
-    - echo "${RELEASE_VERSION}" > version.txt
-    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' -czf ${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz .
+    - echo "${RELEASE_VERSION}" > binaries/version.txt
+    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' -czf binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz .
     - cargo cyclonedx --format json --override-filename bom
     - cp bom.cdx.json ${PROJECT_NAME}-bom.json
     # FILES pre-captured so sha256.txt/sha512.txt cover the identical asset set
     # (version.txt + binaries + source archive + SBOM) and never hash each other
+    - cd binaries
     - FILES="version.txt ${PROJECT_NAME}-*"
     - sha256sum $FILES > sha256.txt
     - sha512sum $FILES > sha512.txt
   artifacts:
     paths:
-      - version.txt
-      - sha256.txt
-      - sha512.txt
-      - ${PROJECT_NAME}-*
+      - binaries/version.txt
+      - binaries/sha256.txt
+      - binaries/sha512.txt
+      - binaries/${PROJECT_NAME}-*
     expire_in: 1 week
   release:
     tag_name: $RELEASE_VERSION
@@ -44039,27 +44056,27 @@ release:beta:
     assets:
       links:
         - name: "sha256.txt"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/sha256.txt?job=release:beta"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/sha256.txt?job=release:beta"
         - name: "sha512.txt"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/sha512.txt?job=release:beta"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/sha512.txt?job=release:beta"
         - name: "${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz?job=release:beta"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz?job=release:beta"
         - name: "${PROJECT_NAME}-bom.json"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-bom.json?job=release:beta"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-bom.json?job=release:beta"
         - name: "${PROJECT_NAME}-linux-amd64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-linux-amd64?job=build:beta"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-linux-amd64?job=build:beta"
         - name: "${PROJECT_NAME}-linux-arm64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-linux-arm64?job=build:beta"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-linux-arm64?job=build:beta"
         - name: "${PROJECT_NAME}-darwin-amd64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-darwin-amd64?job=build:beta"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-darwin-amd64?job=build:beta"
         - name: "${PROJECT_NAME}-darwin-arm64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-darwin-arm64?job=build:beta"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-darwin-arm64?job=build:beta"
         - name: "${PROJECT_NAME}-windows-amd64.exe"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-windows-amd64.exe?job=build:beta"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-windows-amd64.exe?job=build:beta"
         - name: "${PROJECT_NAME}-windows-arm64.exe"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-windows-arm64.exe?job=build:beta"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-windows-arm64.exe?job=build:beta"
         - name: "${PROJECT_NAME}-freebsd-amd64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/${PROJECT_NAME}-freebsd-amd64?job=build:beta"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/binaries/${PROJECT_NAME}-freebsd-amd64?job=build:beta"
   rules:
     - if: $CI_COMMIT_TAG =~ /^(\d{14}|[vV]?\d+\.\d+\.\d+)-beta$/
 
@@ -44079,25 +44096,26 @@ build:devel:
     - export BUILD_EPOCH="$(date -u +%s)"
     - export BUILD_DATE="$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")"
   script:
+    - mkdir -p binaries
     # Build all 7 platforms via cargo zigbuild
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-amd64
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} ${PROJECT_NAME}-linux-arm64
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin && cp target/x86_64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-amd64
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin && cp target/aarch64-apple-darwin/release/${PROJECT_NAME} ${PROJECT_NAME}-darwin-arm64
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-amd64.exe
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe ${PROJECT_NAME}-windows-arm64.exe
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} ${PROJECT_NAME}-freebsd-amd64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-linux-amd64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-linux-arm64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin && cp target/x86_64-apple-darwin/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-darwin-amd64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin && cp target/aarch64-apple-darwin/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-darwin-arm64
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe binaries/${PROJECT_NAME}-windows-amd64.exe
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe binaries/${PROJECT_NAME}-windows-arm64.exe
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-freebsd-amd64
     # Build CLI if exists
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-amd64; fi
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-linux-arm64; fi
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-amd64; fi
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-darwin-arm64; fi
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-amd64.exe; fi
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe ${PROJECT_NAME}-cli-windows-arm64.exe; fi
-    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli ${PROJECT_NAME}-cli-freebsd-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-linux-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-linux-arm64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-darwin-amd64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-cli && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-darwin-arm64; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-cli && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-cli.exe binaries/${PROJECT_NAME}-cli-windows-amd64.exe; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe binaries/${PROJECT_NAME}-cli-windows-arm64.exe; fi
+    - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-freebsd-amd64; fi
   artifacts:
     paths:
-      - ${PROJECT_NAME}-*
+      - binaries/${PROJECT_NAME}-*
     reports:
       dotenv: release.env
     expire_in: 1 day
@@ -44123,23 +44141,25 @@ release:devel:
     - curl --request DELETE --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/devel" || true
     - curl --request DELETE --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags/devel" || true
   script:
+    - mkdir -p binaries
     # Devel builds are identified by the commit they're built from - not a
     # release.txt version, not a timestamp
-    - echo "${CI_COMMIT_SHA:0:7}" > version.txt
-    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' -czf ${PROJECT_NAME}-${CI_COMMIT_SHA:0:7}-source.tar.gz .
+    - echo "${CI_COMMIT_SHA:0:7}" > binaries/version.txt
+    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' -czf binaries/${PROJECT_NAME}-${CI_COMMIT_SHA:0:7}-source.tar.gz .
     - cargo cyclonedx --format json --override-filename bom
     - cp bom.cdx.json ${PROJECT_NAME}-bom.json
     # FILES pre-captured so sha256.txt/sha512.txt cover the identical asset set
     # (version.txt + binaries + source archive + SBOM) and never hash each other
+    - cd binaries
     - FILES="version.txt ${PROJECT_NAME}-*"
     - sha256sum $FILES > sha256.txt
     - sha512sum $FILES > sha512.txt
   artifacts:
     paths:
-      - version.txt
-      - sha256.txt
-      - sha512.txt
-      - ${PROJECT_NAME}-*
+      - binaries/version.txt
+      - binaries/sha256.txt
+      - binaries/sha512.txt
+      - binaries/${PROJECT_NAME}-*
     expire_in: 1 day
   release:
     tag_name: "devel"
@@ -44148,27 +44168,27 @@ release:devel:
     assets:
       links:
         - name: "sha256.txt"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/sha256.txt?job=release:devel"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/binaries/sha256.txt?job=release:devel"
         - name: "sha512.txt"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/sha512.txt?job=release:devel"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/binaries/sha512.txt?job=release:devel"
         - name: "${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz?job=release:devel"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz?job=release:devel"
         - name: "${PROJECT_NAME}-bom.json"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/${PROJECT_NAME}-bom.json?job=release:devel"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/binaries/${PROJECT_NAME}-bom.json?job=release:devel"
         - name: "${PROJECT_NAME}-linux-amd64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/${PROJECT_NAME}-linux-amd64?job=build:devel"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/binaries/${PROJECT_NAME}-linux-amd64?job=build:devel"
         - name: "${PROJECT_NAME}-linux-arm64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/${PROJECT_NAME}-linux-arm64?job=build:devel"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/binaries/${PROJECT_NAME}-linux-arm64?job=build:devel"
         - name: "${PROJECT_NAME}-darwin-amd64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/${PROJECT_NAME}-darwin-amd64?job=build:devel"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/binaries/${PROJECT_NAME}-darwin-amd64?job=build:devel"
         - name: "${PROJECT_NAME}-darwin-arm64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/${PROJECT_NAME}-darwin-arm64?job=build:devel"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/binaries/${PROJECT_NAME}-darwin-arm64?job=build:devel"
         - name: "${PROJECT_NAME}-windows-amd64.exe"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/${PROJECT_NAME}-windows-amd64.exe?job=build:devel"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/binaries/${PROJECT_NAME}-windows-amd64.exe?job=build:devel"
         - name: "${PROJECT_NAME}-windows-arm64.exe"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/${PROJECT_NAME}-windows-arm64.exe?job=build:devel"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/binaries/${PROJECT_NAME}-windows-arm64.exe?job=build:devel"
         - name: "${PROJECT_NAME}-freebsd-amd64"
-          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/${PROJECT_NAME}-freebsd-amd64?job=build:devel"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/devel/raw/binaries/${PROJECT_NAME}-freebsd-amd64?job=build:devel"
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
     - if: $CI_COMMIT_BRANCH == "main"
