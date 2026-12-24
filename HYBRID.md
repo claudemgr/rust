@@ -49434,7 +49434,7 @@ pub fn enforce_private(_path: &std::path::Path, _mode: u32) -> anyhow::Result<()
 | Log file | `{log_dir}/tor.log` | `0600` | app user | |
 
 
-**Tor is configured by `server.yml` keys only: there is no Tor CLI command and no REST API for Tor configuration.**
+**Tor is configured by `server.yml` keys only: no CLI command and no REST API changes a Tor setting.** The `--maintenance tor` operations below act on the running Tor service (status, validation, restart and onion keys); they are the only Tor commands.
 
 | Operation | CLI Command |
 |-----------|-------------|
