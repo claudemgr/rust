@@ -5780,7 +5780,7 @@ This software includes the following third-party libraries:
 | **BSD (2/3-clause)** | ✓ YES | Various libraries |
 | **ISC** | ✓ YES | Similar to MIT |
 | **MPL 2.0** | ✓ YES | Mozilla libraries |
-| **CDLA-Permissive-2.0** | ✓ YES (full agreement text) | `webpki-roots` (the root certificate data `reqwest` embeds) |
+| **CDLA-Permissive-2.0** | ✓ YES (full agreement text) | `webpki-root-certs` (the Mozilla root certificates the app loads into `reqwest`) |
 | **Public Domain/Unlicense** | Optional (recommended) | CC0, WTFPL |
 | **GPL / AGPL / LGPL** | Attribution and notices may be required, but they do not grant permission or satisfy other license conditions |
 
@@ -6895,7 +6895,7 @@ async fn open_libsql(url: &str, token: &str) -> anyhow::Result<libsql::Connectio
 **Cargo.toml:**
 ```toml
 [dependencies]
-libsql = { version = "0.6", features = ["remote"] }
+libsql = { version = "0.10", features = ["remote"] }
 ```
 
 **When to use which driver:**
@@ -6940,71 +6940,74 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-axum = { version = "0.7", features = ["macros"] }
+axum = { version = "0.8", features = ["macros"] }
 clap = { version = "4", features = ["derive"] }
-config = "0.14"
-redis = { version = "0.25", features = ["tokio-comp"] }
+config = "0.15"
+redis = { version = "1", features = ["tokio-comp"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite", "postgres", "mysql", "migrate"] }
 tokio = { version = "1", features = ["full"] }
-tower = "0.4"
-tower-http = { version = "0.5", features = ["trace", "cors", "compression-gzip"] }
-socket2 = { version = "0.5", features = ["all"] }
+tower = "0.5"
+tower-http = { version = "0.7", features = ["trace", "cors", "compression-gzip", "fs"] }
+socket2 = { version = "0.6", features = ["all"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 
 # Database
-libsql = { version = "0.6", features = ["remote"], optional = true }
-tiberius = "0.12"
+libsql = { version = "0.10", features = ["remote"], optional = true }
+tiberius = "0.13"
 
 # Utilities
-tokio-cron-scheduler = "0.11"
-validator = { version = "0.18", features = ["derive"] }
+tokio-cron-scheduler = "0.15"
+validator = { version = "0.21", features = ["derive"] }
 serde_yaml = "0.9"
 
 # Update/release checksum verification
-sha2 = "0.10"
+sha2 = "0.11"
 hex = "0.4"
 
 # HTTP client (updater / GitHub API, FQDN validation)
-reqwest = { version = "0.12", default-features = false, features = ["json", "socks", "rustls-tls-webpki-roots-no-provider"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "socks", "rustls-no-provider"] }
+# Mozilla root certificates, loaded into every reqwest client with ClientBuilder::tls_certs_only (reqwest 0.13 has no embedded roots of its own)
+webpki-root-certs = "1"
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"] }
 
 # Date/time (build_date() derivation, updater published_at parsing); never chrono (unmaintained, RUSTSEC-2026-0543)
 jiff = { version = "1", features = ["serde", "tzdb-bundle-always"] }
 
 # Core cross-cutting utilities
-rand = "0.8"
+rand = { version = "0.10", features = ["sys_rng"] }
 regex = "1"
 once_cell = "1"
 url = "2"
-sysinfo = "0.32"
-thiserror = "1"
-dirs = "5"
+sysinfo = "0.40"
+thiserror = "2"
+dirs = "7"
 tempfile = "3"
 bytes = "1"
 http = "1"
 num_cpus = "1"
-which = "6"
+which = "8"
 urlencoding = "2"
 hostname = "0.4"
 subtle = "2"
 tokio-util = "0.7"
-axum-extra = { version = "0.9", features = ["cookie"] }
-axum-server = "0.6"
+axum-extra = { version = "0.12", features = ["cookie"] }
+axum-server = "0.9"
 libc = "0.2"
 pnet = "0.35"
 rustc_version_runtime = "0.3"
-scraper = "0.20"
-geoip = "0.1"
+scraper = "0.29"
+maxminddb = "0.34"
 
 # Metrics
-metrics = "0.23"
-prometheus = "0.13"
+metrics = "0.25"
+prometheus = "0.14"
 
 # Optional: GUI (feature = "gui")
-gtk4 = { version = "0.9", optional = true }
+gtk4 = { version = "0.11", optional = true }
 
 # Optional: i18n (feature = "i18n")
 icu = { version = "2", optional = true }
@@ -7016,17 +7019,17 @@ rust-embed = { version = "8", optional = true }
 # Optional: HTML sanitization (custom footer branding)
 ammonia = { version = "4", optional = true }
 # Markdown rendering for every Markdown surface: raw HTML events are dropped before rendering and the output goes through ammonia
-pulldown-cmark = { version = "0.12", default-features = false, optional = true }
+pulldown-cmark = { version = "0.13", default-features = false, optional = true }
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.29", features = ["signal", "process"] }
+nix = { version = "0.32", features = ["signal", "process", "user"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.58", features = ["Win32_Foundation"] }
-windows-service = "0.7"
+windows = { version = "0.101", features = ["Win32_Foundation"] }
+windows-service = "0.8"
 
 [dev-dependencies]
-axum-test = "14"
+axum-test = "21"
 tokio = { version = "1", features = ["full"] }
 
 [profile.release]
@@ -11011,67 +11014,70 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-axum = { version = "0.7", features = ["macros"] }
+axum = { version = "0.8", features = ["macros"] }
 clap = { version = "4", features = ["derive"] }
-config = "0.14"
-redis = { version = "0.25", features = ["tokio-comp"] }
+config = "0.15"
+redis = { version = "1", features = ["tokio-comp"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite", "postgres", "mysql", "migrate"] }
 tokio = { version = "1", features = ["full"] }
-tower = "0.4"
-tower-http = { version = "0.5", features = ["trace", "cors", "compression-gzip"] }
+tower = "0.5"
+tower-http = { version = "0.7", features = ["trace", "cors", "compression-gzip", "fs"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 # Terminal/TUI
 atty = "0.2"
-terminal_size = "0.3"
+terminal_size = "0.4"
 unicode-width = "0.2"
-ratatui = "0.26"
-crossterm = "0.27"
+ratatui = "0.30"
+crossterm = "0.29"
 
 # Update/release checksum verification
-sha2 = "0.10"
+sha2 = "0.11"
 hex = "0.4"
 
 # HTTP client (updater / GitHub API, FQDN validation)
-reqwest = { version = "0.12", default-features = false, features = ["json", "socks", "rustls-tls-webpki-roots-no-provider"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "socks", "rustls-no-provider"] }
+# Mozilla root certificates, loaded into every reqwest client with ClientBuilder::tls_certs_only (reqwest 0.13 has no embedded roots of its own)
+webpki-root-certs = "1"
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"] }
 
 # Date/time (build_date() derivation, updater published_at parsing); never chrono (unmaintained, RUSTSEC-2026-0543)
 jiff = { version = "1", features = ["serde", "tzdb-bundle-always"] }
 
 # Core cross-cutting utilities
-rand = "0.8"
+rand = { version = "0.10", features = ["sys_rng"] }
 regex = "1"
 once_cell = "1"
 url = "2"
-sysinfo = "0.32"
-thiserror = "1"
-dirs = "5"
+sysinfo = "0.40"
+thiserror = "2"
+dirs = "7"
 tempfile = "3"
 bytes = "1"
 http = "1"
 num_cpus = "1"
-which = "6"
+which = "8"
 urlencoding = "2"
 hostname = "0.4"
 subtle = "2"
 tokio-util = "0.7"
-axum-extra = { version = "0.9", features = ["cookie"] }
-axum-server = "0.6"
+axum-extra = { version = "0.12", features = ["cookie"] }
+axum-server = "0.9"
 libc = "0.2"
 pnet = "0.35"
 rustc_version_runtime = "0.3"
-scraper = "0.20"
-geoip = "0.1"
+scraper = "0.29"
+maxminddb = "0.34"
 
 # Metrics
-metrics = "0.23"
-prometheus = "0.13"
+metrics = "0.25"
+prometheus = "0.14"
 
 # Optional: GUI (feature = "gui")
-gtk4 = { version = "0.9", optional = true }
+gtk4 = { version = "0.11", optional = true }
 
 # Optional: i18n (feature = "i18n")
 icu = { version = "2", optional = true }
@@ -11083,17 +11089,17 @@ rust-embed = { version = "8", optional = true }
 # Optional: HTML sanitization (custom footer branding)
 ammonia = { version = "4", optional = true }
 # Markdown rendering for every Markdown surface: raw HTML events are dropped before rendering and the output goes through ammonia
-pulldown-cmark = { version = "0.12", default-features = false, optional = true }
+pulldown-cmark = { version = "0.13", default-features = false, optional = true }
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.29", features = ["signal", "process"] }
+nix = { version = "0.32", features = ["signal", "process", "user"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.58", features = ["Win32_Foundation"] }
-windows-service = "0.7"
+windows = { version = "0.101", features = ["Win32_Foundation"] }
+windows-service = "0.8"
 
 [dev-dependencies]
-axum-test = "14"
+axum-test = "21"
 tokio = { version = "1", features = ["full"] }
 
 [profile.release]
@@ -12797,7 +12803,7 @@ use std::time::Duration;
 use tracing::info;
 
 // graceful_shutdown performs orderly shutdown (cross-platform)
-pub async fn graceful_shutdown(server_handle: axum_server::Handle, pid_file: &str) {
+pub async fn graceful_shutdown(server_handle: axum_server::Handle<std::net::SocketAddr>, pid_file: &str) {
     // Set shutdown flag for health checks
     set_shutting_down(true);
 
@@ -16158,7 +16164,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 
 | Property | Detail |
 |----------|--------|
-| Length | 32 bytes (256 bits) of `rand::thread_rng()` |
+| Length | 32 bytes (256 bits) of `rand::rngs::SysRng` (`rand` feature `sys_rng`) |
 | Generated | First start. Stored in the primary database (`server.db` for a SQLite primary, the remote database otherwise) as the row `app_secrets.installation_secret`, base64-encoded. |
 | Scope | Server-wide. Generated on first start and persisted to `server.db`. NEVER appears in a request, response, or log. |
 | Used by | `{security_id}` HMAC (PART 11 → "Security Reports"); PGP private-key KDF (PART 11 → "GPG Keypair Management"); future derived material (cookie signing salts, etc.). |
@@ -16230,7 +16236,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 
 | Use | Today | Risk | Required now | Moves when |
 |-----|-------|------|--------------|------------|
-| TLS key exchange | X25519 | A recorded session can be decrypted later | Rust: `rustls` with the `aws-lc-rs` provider and its `prefer-post-quantum` feature (`X25519MLKEM768` first, classical groups after it), on the listener and on every outbound client. The `ring` provider has no ML-KEM and `rustls` has deprecated it. `aws-lc-rs` vendors C, which the static-binary rule allows because its test is the binary: every release target still passes the static check ("Static Binary Rule"). It builds with the C compiler already in the toolchain image, without cmake and without the `fips` feature. Every crate that brings its own TLS uses the same provider: `sqlx` with `tls-rustls-aws-lc-rs`, `hickory-proto` with `dnssec-aws-lc-rs`, `reqwest` with `rustls-tls-webpki-roots-no-provider` (the app installs the provider once at start with `rustls::crypto::aws_lc_rs::default_provider().install_default()`), so the dependency tree has no `ring`: `cargo tree -i ring` prints nothing. This set was built together in `casjaysdev/rust:latest` as a `static-pie` musl binary with no `NEEDED` entry | Now |
+| TLS key exchange | X25519 | A recorded session can be decrypted later | Rust: `rustls` with the `aws-lc-rs` provider and its `prefer-post-quantum` feature (`X25519MLKEM768` first, classical groups after it), on the listener and on every outbound client. The `ring` provider has no ML-KEM and `rustls` has deprecated it. `aws-lc-rs` vendors C, which the static-binary rule allows because its test is the binary: every release target still passes the static check ("Static Binary Rule"). It builds with the C compiler already in the toolchain image, without cmake and without the `fips` feature. Every crate that brings its own TLS uses the same provider: `sqlx` with `tls-rustls-aws-lc-rs`, `hickory-proto` with `dnssec-aws-lc-rs`, `reqwest` 0.13 with `rustls-no-provider` (the app installs the provider once at start with `rustls::crypto::aws_lc_rs::default_provider().install_default()`), so the dependency tree has no `ring`: `cargo tree -i ring` prints nothing. This set was built together in `casjaysdev/rust:latest` as a `static-pie` musl binary with no `NEEDED` entry | Now |
 | TLS certificates (ACME) | Whatever the CA issues (RSA or ECDSA) | Forgery matters only once a quantum computer exists; nothing recorded is exposed | Nothing is pinned: the ACME client installs what the CA issues, and no code names a certificate algorithm | CAs issue post-quantum certificates and browsers accept them |
 | Security-report PGP keypair ("GPG Keypair Management") | Ed25519 + Curve25519 | Reports stay encrypted to it for the retention period, so they can be harvested | Keep it. The rotation already re-encrypts every stored body to the new key, so a move is a rotation | The project's OpenPGP library implements the OpenPGP post-quantum composite keys (ML-KEM with X25519, ML-DSA with Ed25519) |
 | Tor v3 and I2P keys | Ed25519 | Defined by Tor and I2P, not by this template | Follow those networks | They change |
@@ -24154,8 +24160,8 @@ Project-specific slug/short-code routes are registered last (lowest priority). T
 ```rust
 // Project-specific catch-all (lowest priority - registered last)
 // Only implement if the project needs slug/short-code routes
-router.route("/:slug", get(slug_handler))
-router.route("/:slug/:sub", get(slug_handler))
+router.route("/{slug}", get(slug_handler))
+router.route("/{slug}/{sub}", get(slug_handler))
 ```
 
 **Examples by App Type:**
@@ -37002,7 +37008,7 @@ pub fn verify_checksum(file_path: &str, expected_hash: &str) -> anyhow::Result<(
     let data = fs::read(file_path)?;
     let mut hasher = Sha256::new();
     hasher.update(&data);
-    let actual_hash = format!("{:x}", hasher.finalize());
+    let actual_hash = hex::encode(hasher.finalize());
 
     if actual_hash != expected_hash {
         return Err(anyhow::anyhow!(

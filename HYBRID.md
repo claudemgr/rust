@@ -2198,7 +2198,7 @@ async fn open_libsql(url: &str, token: &str) -> anyhow::Result<libsql::Connectio
 **Cargo.toml:**
 ```toml
 [dependencies]
-libsql = { version = "0.6", features = ["remote"] }
+libsql = { version = "0.10", features = ["remote"] }
 ```
 
 **When to use libSQL vs SQLite:**
@@ -2242,38 +2242,38 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-axum = { version = "0.7", features = ["macros"] }
+axum = { version = "0.8", features = ["macros"] }
 clap = { version = "4", features = ["derive"] }
-config = "0.14"
-redis = { version = "0.25", features = ["tokio-comp"] }
+config = "0.15"
+redis = { version = "1", features = ["tokio-comp"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 # Date/time with serde and the embedded zone database (never chrono: unmaintained, RUSTSEC-2026-0543)
 jiff = { version = "1", features = ["serde", "tzdb-bundle-always"] }
 sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite", "migrate"] }
 tokio = { version = "1", features = ["full"] }
-tower = "0.4"
-tower-http = { version = "0.5", features = ["trace", "cors", "compression-gzip"] }
-socket2 = { version = "0.5", features = ["all"] }
+tower = "0.5"
+tower-http = { version = "0.7", features = ["trace", "cors", "compression-gzip", "fs"] }
+socket2 = { version = "0.6", features = ["all"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 
 # Terminal (startup banner width and display width)
-terminal_size = "0.3"
+terminal_size = "0.4"
 unicode-width = "0.2"
 
 # Database
-libsql = { version = "0.6", features = ["remote"], optional = true }
+libsql = { version = "0.10", features = ["remote"], optional = true }
 
 # Utilities
-tokio-cron-scheduler = "0.11"
-validator = { version = "0.18", features = ["derive"] }
+tokio-cron-scheduler = "0.15"
+validator = { version = "0.21", features = ["derive"] }
 serde_yaml = "0.9"
 
 [dev-dependencies]
-axum-test = "14"
+axum-test = "21"
 tokio = { version = "1", features = ["full"] }
 
 [profile.release]
@@ -6323,7 +6323,7 @@ This is the recommended starting point for satisfying common application and ser
 | Capability | Preferred (pure Rust) | Avoid (drags in C) |
 |------------|-----------------------|--------------------|
 | TLS | `rustls` | `openssl`, `native-tls` (when it picks OpenSSL) |
-| HTTP client | `reqwest` with `rustls-tls-webpki-roots-no-provider` (no `default-features`; the app installs the `aws-lc-rs` provider once at start), `ureq` 3 or newer with `rustls` (`ureq` 2 pulls `ring` back in) | anything pulling `openssl-sys` |
+| HTTP client | `reqwest` 0.13 with `rustls-no-provider` (no `default-features`; the app installs the `aws-lc-rs` provider once at start and builds every client with `tls_certs_only` over the `webpki-root-certs` roots, so the Mozilla roots are embedded and no system trust store is read), `ureq` 3 or newer with `rustls` (`ureq` 2 pulls `ring` back in) | anything pulling `openssl-sys` |
 | HTTP/web server framework | `axum`, `actix-web` | frameworks that pull `openssl-sys` for TLS |
 | Crypto | `RustCrypto/*` (`sha2`, `aes-gcm`, `ed25519-dalek`, …); `aws-lc-rs` is acceptable (asm + C, statically linked, widely audited); `ring` is deprecated by `rustls` and is not used | system OpenSSL via `openssl-sys` |
 | WebAuthn / passkeys | `webauthn-rs` 0.6 or newer (its crypto is the pure-Rust RustCrypto `crypto-glue`) | `webauthn-rs` 0.5 and older (`webauthn-rs-core` pulls `openssl-sys`, which links `libssl` and `libcrypto` dynamically into the musl binary); vendored OpenSSL is not an accepted exception |
@@ -9922,7 +9922,7 @@ use std::time::Duration;
 use tracing::info;
 
 // graceful_shutdown performs orderly shutdown (cross-platform)
-pub async fn graceful_shutdown(server_handle: axum_server::Handle, pid_file: &str) {
+pub async fn graceful_shutdown(server_handle: axum_server::Handle<std::net::SocketAddr>, pid_file: &str) {
     // Set shutdown flag for health checks
     set_shutting_down(true);
 
@@ -16872,7 +16872,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 
 | Property | Detail |
 |----------|--------|
-| Length | 32 bytes (256 bits) of `rand::thread_rng()` |
+| Length | 32 bytes (256 bits) of `rand::rngs::SysRng` (`rand` feature `sys_rng`) |
 | Generated | First start. Stored in the primary database (`server.db` for a SQLite primary, the remote database otherwise) as the row `app_secrets.installation_secret`, base64-encoded. |
 | Scope | Server-wide. Generated on first start and persisted to `server.db`. NEVER appears in a request, response, or log. |
 | Used by | `{security_id}` HMAC (PART 11 → "Security Reports"); PGP private-key KDF (PART 11 → "GPG Keypair Management"); future derived material (cookie signing salts, etc.). |
@@ -16943,7 +16943,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 
 | Use | Today | Risk | Required now | Moves when |
 |-----|-------|------|--------------|------------|
-| TLS key exchange | X25519 | A recorded session can be decrypted later | Rust: `rustls` with the `aws-lc-rs` provider and its `prefer-post-quantum` feature (`X25519MLKEM768` first, classical groups after it), on the listener and on every outbound client. The `ring` provider has no ML-KEM and `rustls` has deprecated it. `aws-lc-rs` vendors C, which the static-binary rule allows because its test is the binary: every release target still passes the static check ("Static Binary Rule"). It builds with the C compiler already in the toolchain image, without cmake and without the `fips` feature. Every crate that brings its own TLS uses the same provider: `sqlx` with `tls-rustls-aws-lc-rs`, `hickory-proto` with `dnssec-aws-lc-rs`, `reqwest` with `rustls-tls-webpki-roots-no-provider` (the app installs the provider once at start with `rustls::crypto::aws_lc_rs::default_provider().install_default()`), so the dependency tree has no `ring`: `cargo tree -i ring` prints nothing. This set was built together in `casjaysdev/rust:latest` as a `static-pie` musl binary with no `NEEDED` entry | Now |
+| TLS key exchange | X25519 | A recorded session can be decrypted later | Rust: `rustls` with the `aws-lc-rs` provider and its `prefer-post-quantum` feature (`X25519MLKEM768` first, classical groups after it), on the listener and on every outbound client. The `ring` provider has no ML-KEM and `rustls` has deprecated it. `aws-lc-rs` vendors C, which the static-binary rule allows because its test is the binary: every release target still passes the static check ("Static Binary Rule"). It builds with the C compiler already in the toolchain image, without cmake and without the `fips` feature. Every crate that brings its own TLS uses the same provider: `sqlx` with `tls-rustls-aws-lc-rs`, `hickory-proto` with `dnssec-aws-lc-rs`, `reqwest` 0.13 with `rustls-no-provider` (the app installs the provider once at start with `rustls::crypto::aws_lc_rs::default_provider().install_default()`), so the dependency tree has no `ring`: `cargo tree -i ring` prints nothing. This set was built together in `casjaysdev/rust:latest` as a `static-pie` musl binary with no `NEEDED` entry | Now |
 | TLS certificates (ACME) | Whatever the CA issues (RSA or ECDSA) | Forgery matters only once a quantum computer exists; nothing recorded is exposed | Nothing is pinned: the ACME client installs what the CA issues, and no code names a certificate algorithm | CAs issue post-quantum certificates and browsers accept them |
 | Security-report PGP keypair ("GPG Keypair Management") | Ed25519 + Curve25519 | Reports stay encrypted to it for the retention period, so they can be harvested | Keep it. The rotation already re-encrypts every stored body to the new key, so a move is a rotation | The project's OpenPGP library implements the OpenPGP post-quantum composite keys (ML-KEM with X25519, ML-DSA with Ed25519) |
 | Tor v3 and I2P keys | Ed25519 | Defined by Tor and I2P, not by this template | Follow those networks | They change |
@@ -45539,21 +45539,21 @@ All three tools run inside `casjaysdev/rust:latest` — `rustfmt`, `clippy`, `ca
 | `Zlib`, `BSL-1.0`, `Unicode-DFS-2016`, `Unicode-3.0` | Permissive |
 | `CC0-1.0`, `Unlicense` | Public-domain equivalents |
 | `OpenSSL` | For `aws-lc-rs` and similar |
-| `CDLA-Permissive-2.0` | Only for `webpki-roots` (the Mozilla root certificate data that `reqwest` embeds), as a per-crate exception, never a blanket allow; `LICENSE.md` carries the full agreement text ("Root Certificate Data") |
+| `CDLA-Permissive-2.0` | Only for `webpki-root-certs` (the Mozilla root certificates the app loads into `reqwest`), as a per-crate exception, never a blanket allow; `LICENSE.md` carries the full agreement text ("Root Certificate Data") |
 
 Compound SPDX expressions like `MIT OR Apache-2.0` (the most common dual-license pattern in the Rust ecosystem) are accepted automatically: `cargo-deny` satisfies the allowlist if **any** alternative in the expression is allowed. No special handling required in `deny.toml`.
 
 ### Root Certificate Data
 
-`webpki-roots` is data under `CDLA-Permissive-2.0`, not code. The license asks one thing of whoever shares the data: make the text of the agreement available with it. So `LICENSE.md` lists the crate and carries the full agreement text, and both license tools get a scoped exception:
+`webpki-root-certs` is data under `CDLA-Permissive-2.0`, not code. The license asks one thing of whoever shares the data: make the text of the agreement available with it. So `LICENSE.md` lists the crate and carries the full agreement text, and both license tools get a scoped exception:
 
 ```toml
 # deny.toml
 [licenses]
-exceptions = [{ crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] }]
+exceptions = [{ crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] }]
 
 # about.toml
-[webpki-roots]
+[webpki-root-certs]
 accepted = ["CDLA-Permissive-2.0"]
 ```
 
