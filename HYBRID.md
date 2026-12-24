@@ -1630,7 +1630,7 @@ PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)/[^/]+
 ├── packaging/               # installer/manifests/bundle metadata
 ├── scripts/                 # Production/install scripts + host-side Docker wrapper scripts; MUST NOT contain application logic
 ├── xtask/                   # Rust-based build/release automation crate (executed inside Docker)
-├── tests/                   # Repository-root executable integration test scripts + integration tests (Rust unit tests stay next to code in #[cfg(test)] blocks)
+├── tests/                   # Test scripts (*.sh) and Cargo integration tests (*.rs); unit tests stay beside the code
 │   ├── run_tests.sh        # Docker-only basic runner, runs docker.sh (REQUIRED)
 │   ├── docker.sh           # Beta testing with Docker (REQUIRED)
 │   ├── incus.sh            # Full-app testing in Incus containers, with and without systemd (REQUIRED)
@@ -6370,7 +6370,7 @@ This list is not exhaustive; treat it as the starting point. When introducing a 
 | `cargo fmt --all` | Format code |
 | `cargo fmt --all --check` | Formatting verification |
 | `cargo clippy -- -D warnings` | Lint enforcement |
-| `cargo test --lib --no-fail-fast` | Test suite |
+| `cargo test --no-fail-fast` | Test suite |
 | `cargo build` | Debug build |
 | `cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl` | Release build |
 | `cargo doc --workspace --no-deps` | Documentation build |
@@ -6783,7 +6783,7 @@ test:
 		cargo clippy -- -D warnings 2>&1 | tee \$$COVDIR/clippy.out && \
 		cargo audit 2>&1 | tee \$$COVDIR/audit.out && \
 		cargo deny check advisories 2>&1 | tee \$$COVDIR/deny.out && \
-		cargo test --lib --no-fail-fast 2>&1 | tee \$$COVDIR/test.out && \
+		cargo test --no-fail-fast 2>&1 | tee \$$COVDIR/test.out && \
 		echo \"Tests complete\""
 	@echo "Running the binary checks (start, --help, --version, CLI)..."
 	@./tests/run_tests.sh
@@ -38774,7 +38774,7 @@ A script that starts a container, sidecar or network records each exact name and
 - Tests project-specific functionality (from IDEA.md)
 - Run the basic tier with `./tests/run_tests.sh` (it runs `docker.sh` only); `incus.sh`, `virt.sh` and `e2e.sh` are separate, explicit runs by the developer
 - A `tests/*.sh` script never calls `make`: `make test` runs `run_tests.sh`, so a script that called `make build` would make the Makefile gate depend on itself. A script that needs a binary builds its own local-platform debug binary with the direct toolchain-container command of "Testing Workflow" step 1; `make build` there is for a developer or an AI session, never for a script
-- `./tests/*` means executable shell scripts in the repository-root `tests/` directory
+- `./tests/*.sh` means the executable shell scripts in the repository-root `tests/` directory; the same directory holds the Cargo integration tests (`tests/*.rs`)
 - Minimum required scripts: `./tests/run_tests.sh`, `./tests/docker.sh`, `./tests/incus.sh`, `./tests/e2e.sh` (browser E2E — see "Browser E2E Testing" below; standalone entry point, not invoked by `./tests/run_tests.sh`). `./tests/virt.sh` is OPTIONAL (a project adds it only when a clean OS in a real VM is needed) and is also standalone
 - Additional helper scripts are allowed (for example `./tests/test_content_negotiation.sh`)
 - These scripts complement integration coverage; they do **NOT** replace required Rust unit tests in `#[cfg(test)]` blocks
@@ -39345,7 +39345,7 @@ fi
 
 **ALL projects MUST have these test scripts in `tests/` directory (`tests/virt.sh` is OPTIONAL: only a project that needs clean-OS VM testing has it):**
 
-**Definition:** Everywhere in this specification, `./tests/*` means executable shell scripts under the repository-root `tests/` directory. It does **not** refer to Rust `#[cfg(test)]` blocks.
+**Definition:** the repository-root `tests/` directory holds two things. `./tests/*.sh`, the meaning of "test scripts" everywhere in this specification, are executable shell scripts that run the built binary. `tests/*.rs` are Cargo integration tests (public API of the library, in-process routers and databases), which `cargo test` and so `make test` run. Unit tests stay beside the code in `#[cfg(test)]` modules.
 
 | Script | Purpose | Container | Tests |
 |--------|---------|-----------|-------|
