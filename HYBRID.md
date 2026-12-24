@@ -6570,7 +6570,7 @@ COMMIT_ID := $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo "N/A")
 #   1. File: site.txt in project root (single line, URL only)
 #   2. Environment variable: OFFICIAL_SITE=<url>
 #   3. Empty (no public-site metadata configured)
-OFFICIAL_SITE := $(shell [ -f site.txt ] && cat site.txt || echo "${OFFICIAL_SITE:-}")
+OFFICIAL_SITE := $(shell [ -f site.txt ] && head -n 1 site.txt || echo "${OFFICIAL_SITE:-}")
 
 # Build info is passed into the build container as env vars (VERSION, COMMIT_ID,
 # BUILD_EPOCH, OFFICIAL_SITE via RUST_DOCKER -e flags) — build.rs maps them to the
@@ -8254,7 +8254,7 @@ fn main() {
 
     if Path::new("site.txt").exists() {
         let site = fs::read_to_string("site.txt").unwrap();
-        println!("cargo:rustc-env=APP_OFFICIAL_SITE={}", site.trim());
+        println!("cargo:rustc-env=APP_OFFICIAL_SITE={}", site.lines().next().unwrap_or("").trim());
     }
 }
 ```
@@ -37921,8 +37921,6 @@ This allows any port configuration without service file changes.
 ```ini
 [Unit]
 Description={project_name} service
-# Canonical docs URL (PART 25 item 7): written only when a docs host is configured and answers, otherwise omitted
-Documentation=https://{project_org}.github.io/{project_name}
 After=network-online.target
 Wants=network-online.target
 
@@ -37958,6 +37956,8 @@ ReadWritePaths=-/usr/local/bin
 [Install]
 WantedBy=multi-user.target
 ```
+
+**`Documentation=` line:** only when a docs host is configured and answers (PART 25 item 7), the generated unit adds `Documentation={docs_url}` (the canonical URL: Read the Docs, else GitHub Pages) after `Description=`. With no such host the unit has no `Documentation=` line.
 
 ### OpenRC (Alpine, Gentoo, Devuan)
 
