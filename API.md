@@ -452,7 +452,7 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 |------|-------------|
 | **Pure Rust** | Preferred. No system C libraries; a crate that vendors C is allowed only when statically linked and the release binary passes the static check ("Static Binary Rule"). |
 | **Single static binary** | All assets embedded with Rust `include_bytes!` / `rust-embed` |
-| **7 platforms required** | linux, darwin, windows × amd64, arm64; freebsd × amd64 (freebsd/arm64 is Go-only — Rust Tier 3; darwin is pure-Rust/bundled-C only — no Apple SDK in the build image, so macOS-framework-linking crates cannot build) |
+| **7 platforms required** | linux, darwin, windows × amd64, arm64; freebsd × amd64 (freebsd/arm64 is Go-only — Rust Tier 3; the build image ships no Apple SDK but stubs `CoreFoundation`, `Foundation`, `IOKit`, `OpenDirectory`, `Security`, `SystemConfiguration` and `libobjc` under its `SDKROOT`, so darwin links the crates this document names; another framework or symbol fails at the link step and is added to the image's stubs or the crate is not used) |
 | **Binary naming** | `{project_name}-{os}-{arch}` (windows adds `.exe`) |
 | **NEVER use -musl suffix** | Alpine builds are NOT musl-specific |
 | **Build source** | ALWAYS `src/` directory via `cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl` |
@@ -7017,7 +7017,7 @@ sha2 = "0.11"
 hex = "0.4"
 
 # HTTP client (updater / GitHub API, FQDN validation)
-# reqwest 0.12: 0.13 verifies through the platform verifier, which links Apple frameworks that the macOS cross build has no SDK for
+# reqwest 0.12: 0.13 verifies through the platform verifier, which reads the system trust store; this document embeds the Mozilla roots
 reqwest = { version = "0.12", default-features = false, features = ["json", "socks", "rustls-tls-webpki-roots-no-provider"] }
 # gunzip of the NVD data feeds (pure Rust backend)
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
@@ -11089,7 +11089,7 @@ sha2 = "0.11"
 hex = "0.4"
 
 # HTTP client (updater / GitHub API, FQDN validation)
-# reqwest 0.12: 0.13 verifies through the platform verifier, which links Apple frameworks that the macOS cross build has no SDK for
+# reqwest 0.12: 0.13 verifies through the platform verifier, which reads the system trust store; this document embeds the Mozilla roots
 reqwest = { version = "0.12", default-features = false, features = ["json", "socks", "rustls-tls-webpki-roots-no-provider"] }
 # gunzip of the NVD data feeds (pure Rust backend)
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
