@@ -1079,6 +1079,7 @@ The `release` job already has `contents: write` to push assets — this covers t
 
 ```
 src/                        # Rust source code (REQUIRED)
+src/vendor/                 # OPTIONAL: vendored or patched crates ([patch.crates-io] path), never a root vendor/
 src/main.rs                 # Server application entry point
 src/config/                 # Configuration module
 src/config/mod.rs
@@ -1359,7 +1360,7 @@ Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable
 | `tmp/`, `temp/` in root | Use `$PROJECT_TMP_DIR/runs/{run-id}/` |
 | `test-data/` in root | Test data goes to temp directories |
 | `build/`, `dist/`, `out/` | Use `$PROJECT_TMP_DIR/{language}/build/` or the language output path; never create generated output in the checkout |
-| `vendor/` | Use Cargo dependencies, not vendoring |
+| `vendor/` | Use Cargo dependencies; a crate that must be vendored lives in `src/vendor/` |
 | `node_modules/` | This is a Rust project |
 | `lib/`, `libs/` | Use proper Rust module structure |
 | `utils/`, `common/` | Use specific module names |
