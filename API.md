@@ -1294,7 +1294,7 @@ src/
 
 **See PART 5: "Boolean Handling" for the complete list of truthy/falsy values and implementation.**
 
-Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable`, etc. (40+ variations). Use `config::parse_bool()`.
+Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable`, etc. (40+ variations). Use the "Boolean Handling" helpers.
 
 ## What NOT To Do
 
@@ -1308,7 +1308,7 @@ Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable
 | Use Makefile in CI/CD | Explicit commands with env vars |
 | Modify ENTRYPOINT/CMD | Customize via entrypoint.sh |
 | Use a system C library for core functionality | Pure Rust preferred; vendored C only when statically linked and the binary passes the static check |
-| Use `str::parse::<bool>()` | Use `config::parse_bool()` for all boolean parsing |
+| Use `str::parse::<bool>()` | Use the "Boolean Handling" helpers for all boolean parsing |
 | Hardcode dev machine values | Detect at runtime (hostname, IP, cores, memory) |
 | Use external cron for scheduling | Use internal scheduler (PART 18) |
 | Add comments to JSON files | JSON has no comment syntax |
@@ -8046,7 +8046,7 @@ db:
 
 ## Boolean Handling
 
-**ALL boolean parsing in the application MUST use `config::parse_bool()` or `config::is_truthy()`.**
+**ALL boolean parsing in the application MUST use the helpers of the boolean module: `config::parse_bool_or_default()` for configuration input (files, environment variables, flags), `config::parse_bool()` for request input, and `config::is_truthy()` / `config::is_falsy()` only where an empty or invalid value simply means no.**
 
 This applies to:
 - Environment variables (`DEBUG`, `ENABLE_*`, etc.)
@@ -8229,7 +8229,7 @@ impl CreateResourceRequest {
 }
 ```
 
-**NEVER use `str::parse::<bool>()` directly** - it only accepts `true/false`. Always use `config::parse_bool()` for consistent behavior across the application.
+**NEVER use `str::parse::<bool>()` directly** - it only accepts `true/false`. Always use the helpers above for consistent behavior across the application.
 
 ## Environment Variables
 
@@ -10004,7 +10004,7 @@ The annotated example of every default lives in the "Configuration Key Reference
 
 Before proceeding, confirm you understand:
 - [ ] Config file is `server.yml` (not .yaml)
-- [ ] Boolean handling uses `config::parse_bool()` - NEVER `str::parse::<bool>()`
+- [ ] Boolean handling uses the "Boolean Handling" helpers - NEVER `str::parse::<bool>()`
 - [ ] All boolean inputs accept truthy/falsy values (yes, enable, oui, etc.)
 - [ ] Environment variables: some runtime, some init-only
 - [ ] `server.yml` and `secrets.yml` auto-created on first run; the server never creates a file in `server.d/`
@@ -39466,7 +39466,6 @@ log "Starting ${APP_NAME}..."
 
 # Build flags from environment (the address is passed quoted so "[::]" is never glob-expanded)
 FLAGS="--port ${PORT:-80}"
-[ "${DEBUG:-false}" = "true" ] && FLAGS="$FLAGS --debug"
 
 # Start binary (binary handles ALL setup: dirs, perms, user/group, Tor, etc.)
 exec $APP_BIN --address "${LISTEN:-[::]}" $FLAGS "$@"
@@ -39477,7 +39476,7 @@ exec $APP_BIN --address "${LISTEN:-[::]}" $FLAGS "$@"
 | Feature | Description |
 |---------|-------------|
 | **Environment defaults** | Sets `TZ`, `CONFIG_DIR`, `DATA_DIR` |
-| **Flag building** | Constructs CLI flags from env vars (`LISTEN`, `PORT`, `DEBUG`) |
+| **Flag building** | Constructs CLI flags from env vars (`LISTEN`, `PORT`); the binary reads `DEBUG` itself |
 | **Signal handling** | The binary handles SIGTERM/SIGINT/SIGQUIT itself after `exec`; the shell traps them only to stop optional helper services before `exec` |
 | **Service startup** | Optional: pre-flight checks before binary exec |
 | **Binary exec** | Runs server binary with `exec` (replaces shell) |
@@ -53423,7 +53422,7 @@ update:
   auto: enabled
 ```
 
-**ALL boolean inputs MUST use `config::parse_bool()` or `config::is_truthy()` - NEVER Rust's built-in bool parsing.**
+**ALL boolean inputs MUST use the helpers of "Boolean Handling" (`config::parse_bool_or_default()` for configuration input (files, environment variables, flags), `config::parse_bool()` for request input, and `config::is_truthy()` / `config::is_falsy()` only where an empty or invalid value simply means no), never `str::parse::<bool>()`.**
 
 ### Common Optional Flags (if needed)
 
