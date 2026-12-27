@@ -1539,7 +1539,7 @@ A HYBRID project's application persona may implement one, two, or all three of G
 | Persona | Interactive UI? | Behavior |
 |---|---|---|
 | Server (frontend + backend) | No | Foreground process with a status banner and structured logs; not interactive; the only way to configure it is `server.yml` and CLI flags/env (PART 5), never an in-process prompt |
-| CLI | Yes | Full interactive application; falls back to a clear error (not a hang) when invoked in a headless context that requires interactivity it doesn't have |
+| CLI | Yes | Full interactive application; an explicit CLI command that requires unavailable interactivity returns a clear error (not a hang). Automatic no-TTY/no-display/no-command startup selects the headless server persona |
 | TUI | Yes (when a suitable terminal is attached) | Full interactive application per PART 4's terminal-capability detection |
 | GUI | Yes (when a display is attached) | Full interactive application per PART 4's display detection |
 
@@ -12318,7 +12318,8 @@ if env.is_auto_detect_display_mode_gui() {
 } else if env.is_auto_detect_display_mode_cli() {
     // Text output; ANSI and emojis follow stdout TTY and PART 8 policy
 } else {
-    // DisplayModeHeadless (no display, no TTY, no command given) - usage error, exit 2: the interactive app cannot run
+    // DisplayModeHeadless (no display, no TTY, no command given) selects the server persona.
+    return UiMode::Server;
 }
 ```
 
