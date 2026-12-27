@@ -1327,7 +1327,7 @@ Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable
 
 | Type | Pattern | Example | Avoid |
 |------|---------|---------|-------|
-| **Directories** | lowercase, plural | `handlers/`, `models/` | `Handler/`, `Model/` |
+| **Directories** | lowercase, plural (a directory named for one subsystem or surface, such as `config/`, `gui/`, `tui/` or `ui/`, keeps its singular name) | `handlers/`, `models/` | `Handler/`, `Model/` |
 | **Rust files** | lowercase, snake_case | `user_service.rs` | `UserService.rs` |
 | **Config files** | lowercase, dot-extension | `server.yml`, `mkdocs.yml` | `SERVER.yml` |
 | **Documentation** | `UPPERCASE.md` for project-level files (the root and `.github/`); lowercase `.md` names for the pages under `docs/` (PART 30) and the files of `.claude/`, words joined with `-` | `README.md`, `LICENSE.md`; `docs/index.md`, `docs/brand-assets.md`, `.claude/rules/ai-rules.md` | `readme.md` in the root, `docs/Index.md`, `docs/brand_assets.md` |
@@ -30538,8 +30538,8 @@ pub fn terminal_palette_light() -> TerminalPalette {
 
 **Native GUI does NOT consume the literal hex palette above either** —
 native widget theming should follow the OS, not a custom app palette.
-`src/client/gui/theme.rs` only detects light/dark (via the `dark-light`
-crate — see System Theme Detection below) and lets the native toolkit
+`src/client/gui/theme.rs` only detects light/dark (see System Theme
+Detection below) and lets the native toolkit
 apply its own light/dark widget theme; it does not paint individual
 widgets with the hex values from `dark_palette()`/`light_palette()`.
 
