@@ -5065,7 +5065,7 @@ IDEA.md (project spec - update as needed)
 5. **Production** - Production deployment instructions (Docker, binary, systemd)
 6. **Client** - Client installation and usage (if applicable)
 7. **Configuration** - Key configuration options
-8. **API** - API endpoints summary with full URLs if `{official_site}` is set
+8. **API** - API endpoints summary with relative paths; a runnable example uses `https://YOUR_SERVER`, never one built from `{official_site}` ("URL Standards")
 9. **Other** - Additional info (troubleshooting, FAQ, etc.)
 10. **Development** - Development setup (last content section, for contributors only; the closing Disclaimer and License sections follow it)
 11. **Disclaimer** - Clear, readable disclaimer (see template below)
@@ -5801,10 +5801,16 @@ allow = [
   "GPL-2.0-or-later", "GPL-3.0-only", "GPL-3.0-or-later",
 ]
 # root certificate data only, never a blanket allow; LICENSE.md carries the agreement text
-exceptions = [{ crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] }]
+exceptions = [
+  { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+  # font data embedded by the GUI
+  { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
+]
 ```
 
 An AGPL crate IDEA.md names gets its own per-crate entry in `exceptions`, never a blanket allow.
+
+**Embedded fonts.** `epaint_default_fonts` (the `default_fonts` of `egui`) is font data under `OFL-1.1` and `Ubuntu-font-1.0`. Both are allowed for that crate only, in `deny.toml` and in `about.toml` (`[epaint_default_fonts] accepted = [...]`); `LICENSE.md` carries their texts.
 
 ## Embedded License Attribution
 
