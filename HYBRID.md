@@ -20325,7 +20325,7 @@ GET /api/{api_version}/items?status=active            ✓ Filtering
 | **Trailing newline** | Every JSON response ends with exactly one `\n` |
 | **No bare arrays at root** | Never emit a top-level JSON array — always wrap: `{ "data": [...] }`. Bare arrays cannot grow new sibling fields (pagination, metadata) without a breaking change, and some older clients reject them as JSON. |
 | **Success shape** | `{ "ok": true, "data": { ... } }` — `ok` is the discriminator; `data` carries the payload (object or array); list responses add a sibling `pagination` object (see "Standard Response Formats"). Exception: health endpoints return the bare health object (see PART 12). |
-| **Error shape** | `{ "ok": false, "error": "CODE", "message": "...", "details": {} }` — see PART 13 |
+| **Error shape** | `{ "ok": false, "error": "CODE", "message": "..." }` with optional `details` only when structured context exists; omit it when unnecessary — see PART 13 |
 
 ```rust
 // ALL JSON responses MUST be indented and end with newline
