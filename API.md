@@ -14983,8 +14983,6 @@ fn remove_pid_file(pid_path: &Path) -> anyhow::Result<()> {
 
 ---
 
----
-
 # PART 9: ERROR HANDLING & CACHING
 
 ## Error Handling
