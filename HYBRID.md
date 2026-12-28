@@ -36622,7 +36622,7 @@ All gates execute inside the project Docker container (PART 6 → "Docker Rule")
 | Tests | `cargo test --workspace --all-features` | `docker compose run --rm dev cargo test …` |
 | Docs | `cargo doc --workspace --no-deps` | `docker compose run --rm dev cargo doc …` |
 | Licenses + advisories + bans + sources | `cargo deny check licenses advisories bans sources` | `docker compose run --rm dev cargo deny check …` |
-| Attribution drift | `cargo about generate about.hbs` (output diffed against the GENERATED region of `LICENSE.md`) | see PART 24 → "Suggested CI Steps" |
+| Attribution drift | `cargo about generate --all-features about.hbs` (output diffed against the GENERATED region of `LICENSE.md`) | see PART 24 → "Suggested CI Steps" |
 | GUI smoke (X11) | `cargo run` against an X11 socket | see PART 6 → "X11 and Wayland Forwarding" |
 | GUI smoke (Wayland) | `cargo run` against a Wayland socket | see PART 6 → "X11 and Wayland Forwarding" |
 
@@ -39282,7 +39282,7 @@ docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | 
 # Cargo.lock digest into the header, and compare it to the committed region.
 LOCK_SHA256="$(sha256sum Cargo.lock | cut -d' ' -f1)"
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD":/work -w /work "$PROJECT_IMAGE" \
-  cargo about generate about.hbs | sed "s/@@CARGO_LOCK_SHA256@@/${LOCK_SHA256}/" > LICENSE.generated.md
+  cargo about generate --all-features about.hbs | sed "s/@@CARGO_LOCK_SHA256@@/${LOCK_SHA256}/" > LICENSE.generated.md
 if grep -qF '@@CARGO_LOCK_SHA256@@' LICENSE.generated.md; then
   echo "cargo-about template did not emit the Cargo.lock digest marker" >&2
   exit 1
@@ -43591,7 +43591,7 @@ All three surfaces read the same `LICENSE.md` blob embedded at compile time via 
 
 ### CI Gate (mandatory)
 
-The canonical CI invocation lives in PART 24 → "Suggested CI Steps" (the `cargo deny check …` command and the `cargo about generate about.hbs` + `sed`/`diff` drift check). This section defines the **policy**; PART 24 owns the script template. Do not duplicate the commands here when editing — keep PART 24 as the single source.
+The canonical CI invocation lives in PART 24 → "Suggested CI Steps" (the `cargo deny check …` command and the `cargo about generate --all-features about.hbs` + `sed`/`diff` drift check). This section defines the **policy**; PART 24 owns the script template. Do not duplicate the commands here when editing — keep PART 24 as the single source.
 
 Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI failure, not a warning. The lockfile is the source of truth for what licenses we ship, and `LICENSE.md` MUST match it.
 
