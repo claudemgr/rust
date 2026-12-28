@@ -811,6 +811,7 @@ The keys are `smtp.mx.*`, `smtp.submission.*` and `smtp.smtps.*` and the overrid
 
 | Rule | Description |
 |------|-------------|
+| **Shell context values** | In GitHub Actions, Gitea Actions and Forgejo Actions, pass every `github.*` value used by a `run:` script through that step's `env:` map and use the shell variable. Never interpolate a context expression directly into shell text. This rule covers `run:` scripts; provider expressions in YAML fields such as `if:`, `with:` and `env:` remain valid. |
 | **NEVER use Makefile in CI** | Workflows have explicit commands with all env vars |
 | **GitHub/Gitea/Jenkins must match** | Same platforms, same env vars, same logic |
 | **VERSION precedence** | CI release = the pushed stable tag (`MAJOR.MINOR.PATCH`, optional leading `v` or `V`) with that letter stripped; CI beta = the pushed `-beta` tag (`YYYYMMDDHHMMSS-beta`, or `MAJOR.MINOR.PATCH-beta` with an optional leading `v` or `V`) with that letter stripped; CI devel = short commit id; CI never reads `release.txt`; local Makefile builds = `VERSION` env (user override, AI never sets it) > non-empty `release.txt` > devel rule (short commit id, `devel` outside git) |
@@ -1009,8 +1010,10 @@ The `release` job already has `contents: write` to push assets — this covers t
     fetch-depth: 0
 
 - name: Ensure release tag
+  env:
+    CONTEXT_REF: ${{ github.ref }}
   run: |
-    ref="${{ github.ref }}"
+    ref="${CONTEXT_REF}"
     if [[ "$ref" != refs/tags/* ]]; then
       echo "::error::release.yml triggered on non-tag ref '$ref'. Releases require a tag push (refs/tags/{tag})."
       exit 1
@@ -1482,11 +1485,11 @@ paths:
 ⚠️ **These rules are NON-NEGOTIABLE. Violations are bugs.** ⚠️
 
 ## CRITICAL - NEVER DO
-- ❌ Guess or assume - READ THE SPEC or ASK
+- ❌ Guess or assume - read the owning spec or research authoritative external sources; ask only when an unresolved project-specific decision is not defined in the spec
 - ❌ Implement without reading relevant PART first
 - ❌ Modify AI.md PART content (read-only spec)
 - ❌ Add features not in spec without asking
-- ❌ Use "I think" or "probably" - KNOW from spec or ASK
+- ❌ Use "I think" or "probably" - KNOW from the spec or authoritative sources, or ASK only for an unresolved project-specific choice
 - ❌ Ask multiple plain-text questions in separate messages - use AskUserQuestion wizard instead
 - ❌ Use generic placeholder content ("Your app name", "Feature 1")
 - ❌ Create /server/about or /server/help with placeholder text
@@ -1502,7 +1505,8 @@ paths:
 - ✅ Follow spec EXACTLY - no "improvements" without approval
 - ✅ Update IDEA.md when features change
 - ✅ Keep all docs in sync with code
-- ✅ When unsure, ASK - never guess or assume
+- ✅ Internet access is available and must be used when external or technical facts are uncertain or may have changed: research current authoritative documentation and project sites, standards/RFCs, release notes, security advisories/CVEs, and any other source needed to verify the fact; cite sources in the report when useful
+- ✅ Ask only when the remaining uncertainty is a project-specific choice not settled by AI.md, IDEA.md, or an authoritative external source
 - ✅ Use AskUserQuestion wizard - one question at a time, options + custom input
 - ✅ Source /server/about and /server/help content from IDEA.md
 - ✅ Implement features 100% complete - no stubs, no TODOs, no "future"
@@ -1573,7 +1577,7 @@ For complete details, see AI.md PART 0, 1, 33
 - ✅ All pages fully functional - no "coming soon" or placeholder pages
 - ✅ All routes this specification or the project's IDEA.md defines are implemented - no 501 Not Implemented responses
 
-**Routes that only IDEA.md names.** This specification is the contract for every route it defines; an implementation never invents a request or response shape. A route or API that IDEA.md lists but this specification does not define is built only when IDEA.md states its complete contract: method and path, authentication and role, request fields and limits, response body and status codes, persistence, failure behavior and the audit event. A listed route without that contract is NOT built, NOT stubbed and NOT answered with `501`: it is left out of the route inventory, the OpenAPI document and the help pages, and the gap is reported to the user and recorded in `TODO.AI.md` so the contract is written first. The contract also names the identity that owns what the route creates (the owner of the resource) and how a request selects it. The same holds for a setting IDEA.md names without a key (a threshold, a limit, a default): it is a project-specific key, so IDEA.md declares its key, type, default and validation, and this specification never infers it.
+**Routes that only IDEA.md names.** This specification is the contract for every route it defines; an implementation never invents a request or response shape. A route or API that IDEA.md lists but this specification does not define is built only when IDEA.md states its complete contract: method and path, authentication and role, request fields and limits, response body and status codes, persistence, failure behavior and the audit event. Only routes with that complete contract belong in IDEA.md’s methoded `### API routes` or `### Page routes` inventory. A planned route without the contract stays outside those inventories and is recorded in `TODO.AI.md` until the contract is written. An incomplete row in an IDEA.md route inventory is a spec defect: the route-drift parser treats every syntactically valid row as expected and does not infer contract completeness, so fix or remove the row before running the drift test. An incomplete route is NOT built, NOT stubbed and NOT answered with `501`; it is absent from the mounted routes, OpenAPI document and help pages. The contract also names the identity that owns what the route creates (the owner of the resource) and how a request selects it. The same holds for a setting IDEA.md names without a key (a threshold, a limit, a default): it is a project-specific key, so IDEA.md declares its key, type, default and validation, and this specification never infers it.
 
 ## PAGE CONTENT SOURCING
 | Page | Content Source |
@@ -12929,13 +12933,18 @@ See **PART 10: DATABASE** for full database configuration.
 | Feature | SQLite | libsql/Turso | PostgreSQL/MySQL |
 |---------|--------|--------------|------------------|
 | Files | `server.db` (local file) | Single remote DB, prefixed tables (`srv_*`) | Single remote DB, prefixed tables (`srv_*`) |
-| Timestamps | `strftime('%s','now')` | `strftime('%s','now')` (libsql is SQLite-compatible) | `EXTRACT(EPOCH FROM NOW())::bigint` / `UNIX_TIMESTAMP()` (MySQL 8.0.28+ or MariaDB 11.5+, which return values past 2038; on older servers the application writes the time itself) |
+| Timestamps | `strftime('%s','now')` | `strftime('%s','now')` (libsql is SQLite-compatible) | `EXTRACT(EPOCH FROM NOW())::bigint` / `UNIX_TIMESTAMP()` (on 64-bit servers, MySQL 8.0.28+ supports Unix-time conversion through 3001 and MariaDB Community 11.5+ / Enterprise 11.4+ through 2106; otherwise the application writes the time itself, and DB-side conversion is never used beyond that server version/platform range) |
 | Unix-seconds and integer columns | `INTEGER` (always 64-bit) | `INTEGER` (always 64-bit) | `BIGINT` on every remote driver, never `INT`: a 32-bit column overflows on 2038-01-19 |
 | Auto-increment | `AUTOINCREMENT` | `AUTOINCREMENT` | `SERIAL` / `AUTO_INCREMENT` |
 | Upsert | `ON CONFLICT DO UPDATE` | `ON CONFLICT DO UPDATE` | `ON CONFLICT DO UPDATE` / `ON DUPLICATE KEY` |
 | Boolean | `INTEGER (0/1)` | `INTEGER (0/1)` | `BOOLEAN` / `TINYINT(1)` |
 
 **MSSQL equivalents:** timestamps `DATEDIFF_BIG(SECOND, '1970-01-01', SYSUTCDATETIME())`, auto-increment `IDENTITY(1,1)`, upsert `MERGE … WHEN MATCHED THEN UPDATE WHEN NOT MATCHED THEN INSERT`, boolean `BIT`.
+
+
+**Year 2038 regression coverage.** Every timestamp or Unix-time database value uses a signed 64-bit integer, and no column, variable, API value, or wire field narrows epoch seconds to 32 bits. The ordinary unit-test suite checks conversion, parsing, and serialization at Unix seconds `2147483647` (`2038-01-19T03:14:07Z`), `2147483648` (one second later), `2208988800` (`2040-01-01T00:00:00Z`), and `253402300799` (`9999-12-31T23:59:59Z`). These cases run with the normal unit-test gate and need no database.
+
+The separate `./tests/database_compatibility.sh` suite is a manual test target and runs at least quarterly through each provider's scheduled CI trigger where supported. It also runs when a database driver, schema, or date/time mapping changes; it is never part of `make test` or ordinary push/pull-request gates. It exercises every SQL driver supported by this template: bind and read back the signed 64-bit epoch values `2147483647`, `2147483648`, `2208988800`, and `253402300799`, and round-trip the matching UTC date/time values `2038-01-19T03:14:07Z`, `2038-01-19T03:14:08Z`, `2040-01-01T00:00:00Z`, and `9999-12-31T23:59:59Z` using each driver's mapped types. It asserts that schema types match the mapping table and fails on truncation, overflow, mapping mismatch, or changed values. MySQL and MariaDB must use `DATETIME`, never `TIMESTAMP`, so range behavior does not depend on server version or platform. The test binds values directly and does not depend on database-side Unix-time conversion functions. See [MySQL date and time types](https://dev.mysql.com/doc/refman/8.4/en/datetime.html) and [MariaDB `TIMESTAMP`](https://mariadb.com/docs/server/reference/data-types/date-and-time-data-types/timestamp).
 
 **Automatic Detection:**
 
@@ -37985,6 +37994,8 @@ This allows any port configuration without service file changes.
 
 **Installation path:** `/etc/systemd/system/{internal_name}.service`
 
+The generated systemd unit sets `HOME` to the resolved `{data_dir}` for the service account. The same value is retained when the process drops privileges, and the service account owns that directory.
+
 ```ini
 [Unit]
 Description={project_name} service
@@ -37999,6 +38010,7 @@ Restart=on-failure
 RestartSec=5
 StandardOutput=journal
 StandardError=journal
+Environment="HOME={data_dir}"
 
 # Security hardening (binary drops privileges after port binding)
 # true: /usr and /boot are read-only; /etc stays writable so the binary can rewrite its config and run groupadd/useradd (they write /etc/passwd, group, shadow, gshadow and their locks)
@@ -38030,6 +38042,8 @@ WantedBy=multi-user.target
 
 **Installation path:** `/etc/init.d/{internal_name}` (executable shell script)
 
+The generated OpenRC script sets `HOME` to the resolved `{data_dir}` for the service account. The same value is retained when the process drops privileges, and the service account owns that directory.
+
 **Detection:** `/sbin/openrc-run` exists AND OpenRC is the running init (`/run/openrc` exists). This is checked BEFORE SysVinit, so an Alpine, Gentoo or Devuan host gets the OpenRC script, never the SysV one.
 
 ```sh
@@ -38042,6 +38056,7 @@ description="{app_name}"
 # actual binary (may differ from {internal_name} after rename)
 command="/usr/local/bin/{project_name}"
 command_args=""
+export HOME="{data_dir}"
 # No command_user: the service starts as root so the binary can bind privileged ports, then drops to
 # {internal_name}:{internal_name} in-process (PART 8). start_pre creates the pid and log directories for that user.
 # OpenRC's own supervisor pid file. It must NOT be the server's own PID file (/var/run/{internal_org}/{internal_name}/{internal_name}.pid): OpenRC would write its supervisor PID there and the server would find it and exit "already running"
@@ -40329,12 +40344,18 @@ jobs:
       # Empty base/head = full-history scan (schedule runs and new-branch pushes)
       - name: Determine scan range
         id: range
+        env:
+          CONTEXT_EVENT_BEFORE: ${{ github.event.before }}
+          CONTEXT_EVENT_NAME: ${{ github.event_name }}
+          CONTEXT_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CONTEXT_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CONTEXT_SHA: ${{ github.sha }}
         run: |
           BASE=""; HEAD=""
-          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
-            BASE="${{ github.event.before }}"; HEAD="${{ github.sha }}"
-          elif [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE="${{ github.event.pull_request.base.sha }}"; HEAD="${{ github.event.pull_request.head.sha }}"
+          if [ "${CONTEXT_EVENT_NAME}" = "push" ] && [ "${CONTEXT_EVENT_BEFORE}" != "0000000000000000000000000000000000000000" ]; then
+            BASE="${CONTEXT_EVENT_BEFORE}"; HEAD="${CONTEXT_SHA}"
+          elif [ "${CONTEXT_EVENT_NAME}" = "pull_request" ]; then
+            BASE="${CONTEXT_PR_BASE_SHA}"; HEAD="${CONTEXT_PR_HEAD_SHA}"
           fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
           echo "head=$HEAD" >> "$GITHUB_OUTPUT"
@@ -40369,9 +40390,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Run tests with coverage
+        env:
+          CONTEXT_REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: |
-          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
-          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
+          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${CONTEXT_REPOSITORY_OWNER}/${{ env.INTERNAL_NAME }}/runs"
+          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${CONTEXT_REPOSITORY_OWNER}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
           echo "COVDIR=$COVDIR" >> "$GITHUB_ENV"
           cargo tarpaulin --out Xml --output-dir "$COVDIR"
       - name: Enforce coverage threshold
@@ -41136,10 +41159,12 @@ jobs:
 
       - name: Set build info
         env:
+          CONTEXT_REF: ${{ github.ref }}
+          CONTEXT_REPOSITORY: ${{ github.repository }}
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
         run: |
           # ghcr.io requires a lowercase image path
-          echo "IMAGE_NAME=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+          echo "IMAGE_NAME=$(echo "${CONTEXT_REPOSITORY}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
           echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
@@ -41148,11 +41173,11 @@ jobs:
           if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then echo "::error::OFFICIAL_SITE has characters outside a URL"; exit 1; fi
           printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITHUB_ENV"
           echo "YYMM=$(date +"%y%m")" >> $GITHUB_ENV
-          if [[ "${{ github.ref }}" == refs/tags/* && "${{ github.ref }}" != refs/tags/*-beta ]]; then
+          if [[ "${CONTEXT_REF}" == refs/tags/* && "${CONTEXT_REF}" != refs/tags/*-beta ]]; then
             VERSION="${GITHUB_REF#refs/tags/}"
             echo "VERSION=${VERSION#[vV]}" >> $GITHUB_ENV
             echo "IS_TAG=true" >> $GITHUB_ENV
-          elif [[ "${{ github.ref }}" == refs/tags/*-beta ]]; then
+          elif [[ "${CONTEXT_REF}" == refs/tags/*-beta ]]; then
             BETA_TAG="${GITHUB_REF#refs/tags/}"
             echo "VERSION=${BETA_TAG#[vV]}" >> $GITHUB_ENV
             echo "IS_TAG=false" >> $GITHUB_ENV
@@ -41166,6 +41191,8 @@ jobs:
 
       - name: Determine tags (standard)
         id: tags
+        env:
+          CONTEXT_REF: ${{ github.ref }}
         run: |
           TAGS="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.COMMIT_ID }}"
 
@@ -41174,7 +41201,7 @@ jobs:
             TAGS="$TAGS,${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest"
             TAGS="$TAGS,${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.YYMM }}"
           else
-            if [[ "${{ github.ref }}" == refs/tags/*-beta ]]; then
+            if [[ "${CONTEXT_REF}" == refs/tags/*-beta ]]; then
               TAGS="$TAGS,${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:beta"
             fi
           fi
@@ -41276,10 +41303,11 @@ jobs:
 
       - name: Set build info
         env:
+          CONTEXT_REPOSITORY: ${{ github.repository }}
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
         run: |
           # ghcr.io requires a lowercase image path
-          echo "IMAGE_NAME=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+          echo "IMAGE_NAME=$(echo "${CONTEXT_REPOSITORY}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
           echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
@@ -41485,12 +41513,18 @@ jobs:
       # Empty base/head = full-history scan (schedule runs and new-branch pushes)
       - name: Determine scan range
         id: range
+        env:
+          CONTEXT_EVENT_BEFORE: ${{ github.event.before }}
+          CONTEXT_EVENT_NAME: ${{ github.event_name }}
+          CONTEXT_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CONTEXT_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CONTEXT_SHA: ${{ github.sha }}
         run: |
           BASE=""; HEAD=""
-          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
-            BASE="${{ github.event.before }}"; HEAD="${{ github.sha }}"
-          elif [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE="${{ github.event.pull_request.base.sha }}"; HEAD="${{ github.event.pull_request.head.sha }}"
+          if [ "${CONTEXT_EVENT_NAME}" = "push" ] && [ "${CONTEXT_EVENT_BEFORE}" != "0000000000000000000000000000000000000000" ]; then
+            BASE="${CONTEXT_EVENT_BEFORE}"; HEAD="${CONTEXT_SHA}"
+          elif [ "${CONTEXT_EVENT_NAME}" = "pull_request" ]; then
+            BASE="${CONTEXT_PR_BASE_SHA}"; HEAD="${CONTEXT_PR_HEAD_SHA}"
           fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
           echo "head=$HEAD" >> "$GITHUB_OUTPUT"
@@ -41525,9 +41559,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Run tests with coverage
+        env:
+          CONTEXT_REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: |
-          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
-          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
+          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${CONTEXT_REPOSITORY_OWNER}/${{ env.INTERNAL_NAME }}/runs"
+          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${CONTEXT_REPOSITORY_OWNER}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
           echo "COVDIR=$COVDIR" >> "$GITHUB_ENV"
           cargo tarpaulin --out Xml --output-dir "$COVDIR"
       - name: Enforce coverage threshold
@@ -42153,14 +42189,17 @@ jobs:
           sha512sum $FILES > sha512.txt
 
       - name: Delete previous devel release
+        env:
+          CONTEXT_REPOSITORY: ${{ github.repository }}
+          CONTEXT_SERVER_URL: ${{ github.server_url }}
         run: |
           # Use Gitea API to delete previous devel release
           curl -X DELETE \
             -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            "${{ github.server_url }}/api/v1/repos/${{ github.repository }}/releases/tags/devel" || true
+            "${CONTEXT_SERVER_URL}/api/v1/repos/${CONTEXT_REPOSITORY}/releases/tags/devel" || true
           curl -X DELETE \
             -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            "${{ github.server_url }}/api/v1/repos/${{ github.repository }}/tags/devel" || true
+            "${CONTEXT_SERVER_URL}/api/v1/repos/${CONTEXT_REPOSITORY}/tags/devel" || true
 
       - name: Create Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
@@ -42224,10 +42263,12 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
       - name: Set registry from server URL
+        env:
+          CONTEXT_SERVER_URL: ${{ github.server_url }}
         run: |
           # Extract registry from Gitea server URL (works with self-hosted)
           # Example: https://git.example.com -> git.example.com
-          SERVER_URL="${{ github.server_url }}"
+          SERVER_URL="${CONTEXT_SERVER_URL}"
           REGISTRY="${SERVER_URL#https://}"
           REGISTRY="${REGISTRY#http://}"
           echo "REGISTRY=${REGISTRY}" >> $GITHUB_ENV
@@ -42241,10 +42282,12 @@ jobs:
 
       - name: Set build info
         env:
+          CONTEXT_REF: ${{ github.ref }}
+          CONTEXT_REPOSITORY: ${{ github.repository }}
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
         run: |
           # ghcr.io requires a lowercase image path
-          echo "IMAGE_NAME=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+          echo "IMAGE_NAME=$(echo "${CONTEXT_REPOSITORY}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
           echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
@@ -42253,12 +42296,12 @@ jobs:
           if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then echo "::error::OFFICIAL_SITE has characters outside a URL"; exit 1; fi
           printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITHUB_ENV"
           echo "YYMM=$(date +"%y%m")" >> $GITHUB_ENV
-          if [[ "${{ github.ref }}" == refs/tags/* && "${{ github.ref }}" != refs/tags/*-beta ]]; then
+          if [[ "${CONTEXT_REF}" == refs/tags/* && "${CONTEXT_REF}" != refs/tags/*-beta ]]; then
             VERSION="${GITHUB_REF_NAME}"
             # Strip 'v' prefix
             echo "VERSION=${VERSION#[vV]}" >> $GITHUB_ENV
             echo "IS_TAG=true" >> $GITHUB_ENV
-          elif [[ "${{ github.ref }}" == refs/tags/*-beta ]]; then
+          elif [[ "${CONTEXT_REF}" == refs/tags/*-beta ]]; then
             BETA_TAG="${GITHUB_REF_NAME}"
             echo "VERSION=${BETA_TAG#[vV]}" >> $GITHUB_ENV
             echo "IS_TAG=false" >> $GITHUB_ENV
@@ -42272,6 +42315,8 @@ jobs:
 
       - name: Determine tags (standard)
         id: tags
+        env:
+          CONTEXT_REF: ${{ github.ref }}
         run: |
           # Use self-hosted registry URL
           TAGS="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.COMMIT_ID }}"
@@ -42283,7 +42328,7 @@ jobs:
             TAGS="$TAGS,${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.YYMM }}"
           else
             # A *-beta tag also gets the beta image tag; :devel is built separately by the build-devel job (push + daily schedule)
-            if [[ "${{ github.ref }}" == refs/tags/*-beta ]]; then
+            if [[ "${CONTEXT_REF}" == refs/tags/*-beta ]]; then
               TAGS="$TAGS,${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:beta"
             fi
           fi
@@ -42377,10 +42422,12 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
       - name: Set registry from server URL
+        env:
+          CONTEXT_SERVER_URL: ${{ github.server_url }}
         run: |
           # Extract registry from Gitea server URL (works with self-hosted)
           # Example: https://git.example.com -> git.example.com
-          SERVER_URL="${{ github.server_url }}"
+          SERVER_URL="${CONTEXT_SERVER_URL}"
           REGISTRY="${SERVER_URL#https://}"
           REGISTRY="${REGISTRY#http://}"
           echo "REGISTRY=${REGISTRY}" >> $GITHUB_ENV
@@ -42394,10 +42441,11 @@ jobs:
 
       - name: Set build info
         env:
+          CONTEXT_REPOSITORY: ${{ github.repository }}
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
         run: |
           # ghcr.io requires a lowercase image path
-          echo "IMAGE_NAME=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+          echo "IMAGE_NAME=$(echo "${CONTEXT_REPOSITORY}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
           echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
@@ -42705,7 +42753,7 @@ build:linux-amd64:
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-linux-amd64; fi
     # SBOM is release-level - generate once on the linux/amd64 leg (cargo-cyclonedx
     # is pre-installed in casjaysdev/rust:latest)
-    - cargo cyclonedx --format json --override-filename ${PROJECT_NAME}-${CI_COMMIT_TAG#[vV]}-sbom
+    - cargo cyclonedx --format json --override-filename ${PROJECT_NAME}-${CI_COMMIT_TAG#[vV]}-sbom.cdx
     # Export the stripped tag via dotenv so the downstream release job (needs:
     # this job) uses the exact same identity in its script AND its declarative
     # release/assets block instead of recomputing the strip there - this job's
@@ -42944,7 +42992,7 @@ build:beta:
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe binaries/${PROJECT_NAME}-cli-windows-arm64.exe; fi
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-freebsd-amd64; fi
     # SBOM ships in every channel (cargo-cyclonedx is pre-installed in casjaysdev/rust:latest)
-    - cargo cyclonedx --format json --override-filename ${PROJECT_NAME}-${VERSION}-sbom
+    - cargo cyclonedx --format json --override-filename ${PROJECT_NAME}-${VERSION}-sbom.cdx
     - echo "${VERSION}" > binaries/version.txt
     # Create source archive (matches GH/Gitea/Jenkins form)
     - >
@@ -43048,7 +43096,7 @@ build:devel:
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-cli && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-cli.exe binaries/${PROJECT_NAME}-cli-windows-arm64.exe; fi
     - if [ -d "src/client" ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-cli && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-cli binaries/${PROJECT_NAME}-cli-freebsd-amd64; fi
     # SBOM ships in every channel (cargo-cyclonedx is pre-installed in casjaysdev/rust:latest)
-    - cargo cyclonedx --format json --override-filename ${PROJECT_NAME}-${VERSION}-sbom
+    - cargo cyclonedx --format json --override-filename ${PROJECT_NAME}-${VERSION}-sbom.cdx
     - echo "${VERSION}" > binaries/version.txt
     # Create source archive (matches GH/Gitea/Jenkins form)
     - >
@@ -45006,9 +45054,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Run tests with coverage
+        env:
+          CONTEXT_REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: |
-          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
-          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
+          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${CONTEXT_REPOSITORY_OWNER}/${{ env.INTERNAL_NAME }}/runs"
+          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${CONTEXT_REPOSITORY_OWNER}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
           echo "COVDIR=$COVDIR" >> "$GITHUB_ENV"
           cargo llvm-cov --workspace --lcov --output-path "$COVDIR/coverage.lcov"
 
