@@ -368,7 +368,7 @@ Project root is `{project_dir}`: the Git top-level from `git rev-parse --show-to
 
 ### CRITICAL: Keep Documentation in Sync
 
-`README.md`, `LICENSE.md`, man pages, `--help` output, and shell completions must never fall out of sync with actual behavior. Any change to CLI flags, config keys, routes, or modes updates every one of these in the same commit — and any API-surface change likewise updates the Swagger/OpenAPI spec and GraphQL schema docs (PART 13).
+`README.md`, `LICENSE.md`, man pages, `--help` output, and shell completions must never fall out of sync with actual behavior. Any change to CLI flags, config keys, routes, or modes updates every one of these in the same commit — and any API-surface change likewise updates the route inventory (PART 13).
 
 ### CRITICAL: One Coherent Product
 
@@ -2244,7 +2244,7 @@ The cache backends are exactly the `cache.type` values (`none`, `memory`, `valke
 |---------|---------|-------|
 | **YAML** | `serde_yaml` | Config file parsing |
 | **UUID** | `uuid` | Standard UUID generation |
-| **Markdown** | `pulldown-cmark` | The one renderer for every Markdown surface (configured branding and page content, help pages, OpenAPI descriptions, tool descriptions). Raw HTML events are dropped before rendering and the output ALWAYS goes through the `ammonia` policy before it is served |
+| **Markdown** | `pulldown-cmark` | The one renderer for every Markdown surface (configured branding and page content, help pages, tool descriptions). Raw HTML events are dropped before rendering and the output ALWAYS goes through the `ammonia` policy before it is served |
 | **HTML sanitizer** | `ammonia` | The allow-list policy applied to rendered Markdown and to operator HTML (PART 15 "Custom HTML Validation") |
 | **OpenPGP** | `pgp` (rPGP) | Security-report keypair (PART 11): Ed25519 + X25519 generation, signing and encryption |
 
@@ -9404,7 +9404,7 @@ PHASE 5: Server startup (actual server start)
 
 | Rule | Behavior |
 |------|----------|
-| **One event, one line** | Every event is logged exactly once, as a plain-text log line (no icons, colors or box drawing: "Console Output Rules"). A decorated copy of the same event (`✅ GraphQL API enabled`, `⚠️ Failed to start ...`, `📡 For documentation see ...`, `🕐 Ready: ...`) is a second line and is forbidden. The startup banner and `--status` are the only decorated output |
+| **One event, one line** | Every event is logged exactly once, as a plain-text log line (no icons, colors or box drawing: "Console Output Rules"). A decorated copy of the same event (`✅ MCP endpoint enabled`, `⚠️ Failed to start ...`, `📡 For documentation see ...`, `🕐 Ready: ...`) is a second line and is forbidden. The startup banner and `--status` are the only decorated output |
 | **No extra console lines** | Nothing but the banner (step 20) and log lines is written to the console at startup. "Ready", "Documentation" and "feature enabled" announcements are NOT separate lines: the banner carries the URLs, and a feature is logged once at INFO when it starts |
 | **The banner is one write** | The banner is built as ONE string and written with ONE write while holding the lock the logger uses (the process stdout lock, which the logger's console writer takes for every line), so no log line from any goroutine (scheduler, file watcher) can land between two banner lines. Work that finishes after step 20 is logged after the banner |
 | **Banner header** | Line 1 of "Responsive Startup Banner" (`{app_name}: {project_version}`) shows the version in every layout except small, the one layout that prints only the name, the first URL and, when this start generated `server.token`, the token value without its label. The first-run state is the token line inside the banner (line 9), never a replacement for the version |
@@ -10035,7 +10035,7 @@ The app automatically watches config files and hot-reloads what it can. Settings
 | Logging level | `log.level` |
 | Notification settings | `notify.*` (including its `email.smtp.*`) |
 | Security headers | `web.headers.*`; the retained `server.security.headers.clear_site_data.*` compatibility alias (the legacy dotted form: `.{name}` becomes `_{name}`; a legacy name with no canonical setting in this template is discarded with the other legacy keys) is normalized to `web.headers.clear_site_data_*` before reload classification; other legacy keys are discarded during migration |
-| Any setting that is the mount condition of a route (`x-mounted-when`), for example `third_party.maps.proxy` for `/server/maps/tiles/{z}/{x}/{y}` | The router and the served OpenAPI document evaluate the condition on every request against the live configuration, so the route starts or stops answering (`404`) and its `x-mounted-when` entry appears or disappears at the next request; no route is re-registered |
+| Any setting that is the mount condition of a route (`mounted-when`), for example `third_party.maps.proxy` for `/server/maps/tiles/{z}/{x}/{y}` | The router evaluates the condition on every request against the live configuration, so the route starts or stops answering (`404`) and its `mounted-when` entry appears or disappears at the next request; no route is re-registered |
 
 **Requires Graceful Reload (no downtime):**
 
@@ -11305,7 +11305,7 @@ Raw machine values belong to JSON/API responses, Prometheus metrics, and logs on
 
 **Three variables for building URLs: `{proto}`, `{fqdn}`, `{port}`**
 
-All templates, Swagger/OpenAPI, GraphQL, email links, etc. MUST use these resolved variables.
+All templates, email links, etc. MUST use these resolved variables.
 
 | Variable | Description | Example |
 |----------|-------------|---------|
@@ -11440,7 +11440,7 @@ DOMAIN=myapp.com
 When reverse proxy headers are detected, the app:
 1. **Live reloads** the learned-domain state immediately (no restart required)
 2. **Infers wildcard domains** from observed patterns
-3. **Updates the learned domains and the CORS allow-list built from them.** URLs rendered into Swagger/GraphQL/templates are never cached: every request builds them with `BuildURL(r, ...)` (see "Usage in Templates/Swagger/GraphQL")
+3. **Updates the learned domains and the CORS allow-list built from them.** URLs rendered into templates are never cached: every request builds them with `BuildURL(r, ...)` (see "Usage in Templates")
 
 **Domain Learning Algorithm:**
 
@@ -11532,7 +11532,7 @@ pub fn build_url(headers: &HeaderMap, path: &str) -> String {
 }
 
 /// `build_url` for a consumer that needs an ABSOLUTE URL (an email link, an OAuth callback,
-/// Swagger servers): `None` when no host resolved, and the consumer follows "When no origin resolves" below.
+/// `None` when no host resolved, and the consumer follows "When no origin resolves" below.
 pub fn build_absolute_url(headers: &HeaderMap, path: &str) -> Option<String>;
 
 /// Builds an absolute URL from configured settings only.
@@ -11548,15 +11548,13 @@ pub fn get_base_domain() -> String
 pub fn get_wildcard_domain() -> Option<String>
 ```
 
-**When no origin resolves** (`BuildAbsoluteURL`/`build_absolute_url` answers false): an email link is not built, the message is NOT sent and one WARN names the missing origin; an OAuth callback makes that provider's sign-in unavailable with an admin notice (the server still starts); Swagger/OpenAPI omits `servers` (relative URLs); a page link falls back to the bare path; a JSON field whose contract is an absolute URL (the MCP help `url` and `aliases`, every other "absolute URL" field; the one exception is the origin list `urls` of `/api/autodiscover`, which is then an empty array) carries the root-relative path instead (`/api/{api_version}/server/mcp`), so the fixed schema keeps every field and its string type and a client resolves it against the URL it used. Nothing ever emits an absolute URL with an empty host. Generated `security.txt` omits its instance-form `Contact` and optional `Policy` lines when no safe absolute origin resolves; independently configured absolute report contacts and `mailto:` contacts remain. If no `Contact` remains, `/.well-known/security.txt` answers `503` rather than emitting an invalid RFC 9116 file.
+**When no origin resolves** (`BuildAbsoluteURL`/`build_absolute_url` answers false): an email link is not built, the message is NOT sent and one WARN names the missing origin; an OAuth callback makes that provider's sign-in unavailable with an admin notice (the server still starts); a page link falls back to the bare path; a JSON field whose contract is an absolute URL (the MCP help `url` and `aliases`, every other "absolute URL" field; the one exception is the origin list `urls` of `/api/autodiscover`, which is then an empty array) carries the root-relative path instead (`/api/{api_version}/server/mcp`), so the fixed schema keeps every field and its string type and a client resolves it against the URL it used. Nothing ever emits an absolute URL with an empty host. Generated `security.txt` omits its instance-form `Contact` and optional `Policy` lines when no safe absolute origin resolves; independently configured absolute report contacts and `mailto:` contacts remain. If no `Contact` remains, `/.well-known/security.txt` answers `503` rather than emitting an invalid RFC 9116 file.
 
-**Usage in Templates/Swagger/GraphQL:**
+**Usage in Templates:**
 
 | Component | Base URL Source |
 |-----------|-----------------|
 | HTML templates | `build_url(headers, "/path")` |
-| Swagger/OpenAPI | `servers[0].url` = `build_url(headers, "")` |
-| GraphQL | `build_url(headers, "/api/{api_version}/server/graphql")` (or `/api/graphql` alias for the latest version) |
 | Email links | `build_url(headers, "/server/security/report/{id}")` |
 | CORS origins | The allow-list of "CORS Allow-list Resolution Order" (explicit origins only: `web.cors`, the `DOMAIN` hosts, the learned origins); `get_wildcard_domain()` is never a CORS source, because a wildcard is not an `Origin` |
 | Generated well-known files (`/.well-known/security.txt`, `/.well-known/llms.txt`) | `build_url(headers, "/path")` for every embedded URL — resolved per request, never frozen at startup |
@@ -11916,7 +11914,6 @@ pub async fn request_id_middleware(mut req: Request, next: Next) -> Response {
 2. **URL Builder**: Create a helper that builds full URLs: `{proto}://{fqdn}:{port}/path` (strip :80/:443)
 3. **Never Import** hardcoded URLs into templates - always pass detected values
 4. **API Response URLs**: All URLs in API responses must be absolute, using detected values
-5. **Swagger/OpenAPI**: Server URL must be detected, not hardcoded
 
 ---
 
@@ -15236,7 +15233,6 @@ For SQLite this retry lives in the `write` helper of "SQLite Concurrency Contrac
 | `request_count_24h`, `active_connections`, `total_connections` | `/server/healthz` (under `metrics`) | Operational, aggregate |
 | `unique_visitors_24h`, `peak_concurrent` | `/server/healthz` (aggregate only) | Bragging rights / monitoring; no per-IP detail |
 | Public domain(s) the app serves (`{fqdn}`, learned reverse-proxy hosts) | `/api/autodiscover`, banners | Already public — that's how visitors got here |
-| OpenAPI spec, GraphQL schema | `/api/{api_version}/server/swagger`, `/api/swagger`, `/server/docs/*` | API surface is intentionally public |
 | Public OG / social metadata | HTML `<meta>` | Required for sharing / SEO |
 
 **Rule:** if a researcher would need it to file a useful CVE report, it should be in Tier 2. The version, commit, and mode triple is the minimum set.
@@ -15821,7 +15817,7 @@ Server-Timing: db;dur=12.4, render;dur=3.1, total;dur=18.7
 | Rule | Detail |
 |------|--------|
 | **Declared first** | Every third-party service is declared in IDEA.md `## Business logic` → `### Trust boundaries & external services` with: name, the purpose that needs it, the data that leaves the server or the browser (never user or server credentials, account identifiers or more of the client address than the call needs; the API key the provider issued for this service is sent as its contract requires, over HTTPS, and is never logged), the policy URL and the failure mode. A service that is not declared there is not added, and one whose purpose the application does not have is refused |
-| **Code is never third-party, except the defined exceptions** | Scripts, stylesheets, fonts and icons are served from `'self'`, and `script-src` stays `'self'` except for these exceptions, the complete list: (1) **analytics**: the provider configured in `tracking`, only after the visitor's analytics consent ("Tracking and CSP"); (2) **CAPTCHA**: the selected provider, only on the forms it protects ("Captcha providers"); (3) **embedded media**: a player or post frame from a named `frame-src` host, loaded only after the visitor's click and only with the Preferences consent the embed placeholder asks for ("Embedded media" below). Each exception adds its provider's hosts by name, only on the pages that use it, only while the feature is configured, never `'unsafe-inline'`, a wildcard scheme or another provider; a third-party script outside this list is a defect. Otherwise a service supplies data or media only: map tiles, geocoding results, routing results, an embedded video. A map or media library is a pinned release vendored under `static/vendor/{tool}/`, loaded only by the page that uses it, exactly like the Swagger and GraphiQL libraries ("Vendor files") |
+| **Code is never third-party, except the defined exceptions** | Scripts, stylesheets, fonts and icons are served from `'self'`, and `script-src` stays `'self'` except for these exceptions, the complete list: (1) **analytics**: the provider configured in `tracking`, only after the visitor's analytics consent ("Tracking and CSP"); (2) **CAPTCHA**: the selected provider, only on the forms it protects ("Captcha providers"); (3) **embedded media**: a player or post frame from a named `frame-src` host, loaded only after the visitor's click and only with the Preferences consent the embed placeholder asks for ("Embedded media" below). Each exception adds its provider's hosts by name, only on the pages that use it, only while the feature is configured, never `'unsafe-inline'`, a wildcard scheme or another provider; a third-party script outside this list is a defect. Otherwise a service supplies data or media only: map tiles, geocoding results, routing results, an embedded video. A map or media library is a pinned release vendored under `static/vendor/{tool}/`, loaded only by the page that uses it, listed in `static/vendor/VENDOR.md` |
 | **Server-side by default** | A call the server can make is made by the server: geocoding, routing, search and data APIs are server-side calls with the outbound-URL policy of "Remote URL Fetching" (a configured host, never a request-supplied URL; a feature whose purpose is to fetch a URL a user supplies, declared in IDEA.md, is not a third-party service and follows "Remote URL Fetching"), a timeout, a response cache, the provider's rate limit and an identifying `User-Agent`; the browser never contacts them (`connect-src` stays `'self'`). Only media the browser must load itself (map tiles, a video frame) may be contacted by the browser, and then through the rules below |
 | **Disclosed** | Every enabled service is listed in `privacy.third_party.services` automatically (name, purpose, `data_sent`, `policy_url`) and therefore on `/server/privacy`; the admin list cannot remove an entry for a service that is enabled. A service the visitor's browser contacts (the analytics script, the CAPTCHA widget, an embed) necessarily receives the visitor's IP address and says so in `data_sent`; analytics is never proxied or anonymized by the server to hide it, which is why it needs consent |
 | **Narrow CSP** | An enabled service that the browser contacts adds its host, by name, to the one directive it needs (`img-src` for tiles, `frame-src` for an embed) and only on the pages that use it (the default `img-src` already allows `https:`; an operator who tightens it keeps the named hosts): never `script-src` or `connect-src`, except the three defined exceptions above |
@@ -15833,7 +15829,7 @@ Server-Timing: db;dur=12.4, render;dur=3.1, total;dur=18.7
 
 | Class | Examples | Allowed when | How |
 |-------|----------|--------------|-----|
-| **Map tiles** | OpenStreetMap, OpenTopoMap, a self-hosted tile server, a commercial provider | The application shows a location, an area, a route or a place | Tiles are images: the host is added to `img-src` on the map page only. The library (Leaflet or MapLibre GL) is vendored. The attribution control is always rendered with the license text (for OpenStreetMap: "© OpenStreetMap contributors" linking to its copyright page). With `proxy: true` the server fetches the tiles and serves them from `/server/maps/tiles/{z}/{x}/{y}` (same origin, cached, bounded to valid tile coordinates, the configured host only; registered like every route with `x-mounted-when: third_party.maps.proxy`), so no browser contacts the provider and no visitor address reaches it |
+| **Map tiles** | OpenStreetMap, OpenTopoMap, a self-hosted tile server, a commercial provider | The application shows a location, an area, a route or a place | Tiles are images: the host is added to `img-src` on the map page only. The library (Leaflet or MapLibre GL) is vendored. The attribution control is always rendered with the license text (for OpenStreetMap: "© OpenStreetMap contributors" linking to its copyright page). With `proxy: true` the server fetches the tiles and serves them from `/server/maps/tiles/{z}/{x}/{y}` (same origin, cached, bounded to valid tile coordinates, the configured host only; registered like every route with `mounted-when: third_party.maps.proxy`), so no browser contacts the provider and no visitor address reaches it |
 | **Geocoding and routing** | Nominatim, Photon, OSRM, Valhalla | The application searches addresses or places or computes routes | Server-side only. The query is sent without client identifiers; results are cached; the provider's limit is enforced in a queue (the public Nominatim allows at most one request per second); an unavailable provider answers `503` with `Retry-After` |
 | **Embedded media** | A video player frame, a social post | IDEA.md says the content is part of the product | A link or a poster image first; the frame loads only after the visitor's click, from a named `frame-src` host, with a restrictive `sandbox`, |
 | **Data and enrichment APIs** | Weather, exchange rates, an IP or ASN dataset | The application's purpose is that data | Server-side only, cached, with the key in `secrets.yml` and never in a page, a log or a URL the browser sees |
@@ -15898,7 +15894,7 @@ report-uri /api/{api_version}/server/reports/csp
 | `script-src` | `'self'` | All JS lives in external files under `static/js/` (`app.js` and the declared scoped files) — no inline scripts (the `application/ld+json` block is data that is never executed) and no inline handlers — so `'self'` costs nothing and blocks every injected `<script>`, inline or cross-origin. |
 | `style-src` | `'self' 'unsafe-inline'` | Application code NEVER emits inline `style=""` attributes or `<style>` blocks (all CSS lives in static files, PART 16); the one runtime exception is a CSSOM custom-property write, `--btn-hold-width` ("Submit Button Behavior"), which adds no `style` attribute to server-rendered markup. `'unsafe-inline'` stays in `style-src` only as a tolerance for styles injected by third parties (browser extensions, embedded widgets); it is not permission for application code, and the frontend tests assert that rendered pages contain no inline styles. |
 | `img-src` | `'self' data: blob: https:` | `data:` for inline icons/SVG, `blob:` for client-side generated previews, `https:` so user avatars / CDN images / OG embeds work without per-host config. (HTTP images explicitly excluded — TLS only.) |
-| `font-src` | `'self' data: https:` | Web fonts (Google Fonts, FontAwesome CDN, custom CDNs) work without per-host config. HTTPS only, plus `data:` because the vendored GraphiQL/Monaco stylesheet embeds its editor and icon fonts as `data:` URLs. |
+| `font-src` | `'self' data: https:` | Web fonts (Google Fonts, FontAwesome CDN, custom CDNs) work without per-host config. HTTPS only, plus `data:` for a vendored stylesheet that embeds its fonts as `data:` URLs. |
 | `connect-src` | `'self' {learned_origins}` | XHR/fetch/EventSource/WebSocket. `{learned_origins}` = DOMAIN env entries + reverse-proxy-detected hosts (same source as CORS — see PART 15 → "CORS Allow-list Resolution Order"). |
 | `media-src` | `'self' blob:` | `<video>`/`<audio>` from own host + client-generated streams (recording, MediaSource API). |
 | `worker-src` | `'self' blob:` | Service workers (PWA), web workers, including blob-instantiated workers. |
@@ -16132,9 +16128,9 @@ pub fn extract_context_from_path(path: &str) -> Result<Context, anyhow::Error> {
 
 **Required entry details.** `security.txt` is the RFC 9116 file described in "security.txt (RFC 9116)" (`Contact` and `Expires` are mandatory fields; `Policy` is optional under RFC 9116); `llms.txt` is the generated AI-discovery file described in "llms.txt (AI Discovery)". Both are served with `GET` and `HEAD`, carry no authentication, resolve every URL per request with `BuildURL`. A path in the matrix that is not enabled for the project, and any path not in the matrix, answers `404`.
 
-**Drift-test reading of this matrix.** The matrix has no method column, so the drift test reads it with its own fixed rule instead of the generic inventory parser: every row is a `GET` route (`HEAD` follows), and the rows of "Well-Known Protocol Exceptions" are read with the methods that table declares, the path cell lists one path or two joined by `and`, `{token}` and `{hash}` are path parameters, and the `x-mounted-when` value of each row is this exact mapping:
+**Drift-test reading of this matrix.** The matrix has no method column, so the drift test reads it with its own fixed rule instead of the generic inventory parser: every row is a `GET` route (`HEAD` follows), and the rows of "Well-Known Protocol Exceptions" are read with the methods that table declares, the path cell lists one path or two joined by `and`, `{token}` and `{hash}` are path parameters, and the `mounted-when` value of each row is this exact mapping:
 
-| Path | `x-mounted-when` (the feature that makes the route exist) |
+| Path | `mounted-when` (the feature that makes the route exist) |
 |------|------------------|
 | `security.txt`, `llms.txt` | always mounted (no condition) |
 | `pgp-key.asc` | the security keypair exists |
@@ -16357,10 +16353,10 @@ web:
 
 #### Tools
 
-- **One tool per API operation the project defines** (`{api_version}` routes): the public reads AND every authenticated operation, create / read / list / update / delete included, for every resource the project defines. Everything the REST API lets a caller do, that caller can do as a tool; nothing authenticated is REST-only and nothing is added that REST lacks. The one exclusion is the cookie-bound `/server/preferences/**` family (it configures a browser, not the API) together with token management and issuance, and the setup API routes (their credential is the one-time setup token, never a catalogued API token), which are never tools. Generated from the same route definitions that feed Swagger and `llms.txt` — never a hand-maintained second list.
+- **One tool per API operation the project defines** (`{api_version}` routes): the public reads AND every authenticated operation, create / read / list / update / delete included, for every resource the project defines. Everything the REST API lets a caller do, that caller can do as a tool; nothing authenticated is REST-only and nothing is added that REST lacks. The one exclusion is the cookie-bound `/server/preferences/**` family (it configures a browser, not the API) together with token management and issuance, and the setup API routes (their credential is the one-time setup token, never a catalogued API token), which are never tools. Generated from the same route definitions that feed the router and `llms.txt` — never a hand-maintained second list.
 - **Annotations come from the HTTP method** (MCP tool annotations, so a client can ask its user before a risky call): `GET` → `readOnlyHint: true`; `DELETE` → `destructiveHint: true`; `PUT` and `DELETE` → `idempotentHint: true`; `POST` and `PATCH` → `readOnlyHint: false`. A `GET` that changes state, the preferences sync import (`GET /api/{api_version}/server/preferences/sync/import`, which applies preferences and sets cookies), is never a tool: the cookie-bound `/server/preferences/**` routes are not exposed over MCP, so every tool annotated `readOnlyHint: true` is really read-only.
 - **Never a tool:** the MCP endpoint itself, and every route that signs a caller in or hands out a secret: login, logout, registration, password reset, 2FA, OAuth, and any token reveal, rotate or create. MCP clients authenticate with their Bearer token, and tool results enter the model's context.
-- Tool `name` = the OpenAPI `operationId`; `description` and `inputSchema` come from the OpenAPI definition; `tools/list` returns only the tools the caller's token may use.
+- Tool `name` = the route's `OperationID`; `description` is its `Summary` and `inputSchema` is built from its `Request` model; `tools/list` returns only the tools the caller's token may use.
 - A tool call dispatches **in-process into the existing handler** with the caller's `Authorization` header — no second implementation, no loopback HTTP request, no bypass of middleware (validation, rate limits, audit, the project's ownership checks).
 - Handler errors map to the MCP tool result with `isError: true` and the API's normal error body (`ok: false`, `error`, `message`); secrets are never included in a tool result any more than in an API response.
 - Resources and prompts are not exposed unless the project's `IDEA.md` defines them.
@@ -20010,7 +20006,7 @@ Plain text, no color. The first line is always `{binary_name} {project_version} 
 - Delete superseded routes after the new route is in place
 - Do NOT keep old and new route trees alive in parallel "for now"
 - Do NOT duplicate handlers just to satisfy both old and new paths
-- Unversioned API aliases (the set in "Unversioned API Exceptions", for example `/api/swagger`, `/api/graphql`, `/api/healthz`) MUST mount the SAME handler as their versioned canonical route - never redirect, never fork behavior
+- Unversioned API aliases (the set in "Unversioned API Exceptions", for example `/api/healthz`) MUST mount the SAME handler as their versioned canonical route - never redirect, never fork behavior
 - Migration is complete only when:
   - old routes are removed
   - docs/examples name the canonical routes (an alias appears only where the alias itself is documented)
@@ -20044,11 +20040,11 @@ Plain text, no color. The first line is always `{binary_name} {project_version} 
 
 | Path | Kind | Rule |
 |------|------|------|
-| `/api/swagger`, `/api/graphql`, `/api/healthz`, `/api/mcp` | Alias of a versioned canonical route | Mounts the SAME handler as the canonical route for the current `{api_version}`; never a redirect (see "Unversioned API aliases") |
-| `/api/metrics[/{service}]` | Alias of the versioned metrics route, class INTERNAL | Mounts the same handler; like every metrics path it is INTERNAL: the drift test compares it with the router and the route inventory only, and it is in none of OpenAPI, llms.txt, GraphQL and MCP ("Template route inventory") |
+| `/api/healthz`, `/api/mcp` | Alias of a versioned canonical route | Mounts the SAME handler as the canonical route for the current `{api_version}`; never a redirect (see "Unversioned API aliases") |
+| `/api/metrics[/{service}]` | Alias of the versioned metrics route, class INTERNAL | Mounts the same handler; like every metrics path it is INTERNAL: the drift test compares it with the router and the route inventory only, and it is in neither llms.txt nor MCP ("Template route inventory") |
 | `/mcp` | Root alias of `/api/{api_version}/server/mcp` | Same handler, never a redirect; API-class (see "MCP Endpoint") |
 | `/api/autodiscover` | Unversioned by design | Clients call it before they know the API version; it has no versioned form |
-| A third-party compatibility path | Declared by IDEA.md | A project may declare, in IDEA.md, a path that a third-party protocol fixes and that is outside the canonical versioning, including a fixed path that looks versioned (for example Jenkins' `/api/json` or a target's `/api/v1/pasta`). It is an API-class route that is never mirrored by a page, appears in the route inventory as `compatibility`, is excluded from the Swagger and GraphQL documents, and has one parity test; every other unversioned path stays a defect |
+| A third-party compatibility path | Declared by IDEA.md | A project may declare, in IDEA.md, a path that a third-party protocol fixes and that is outside the canonical versioning, including a fixed path that looks versioned (for example Jenkins' `/api/json` or a target's `/api/v1/pasta`). It is an API-class route that is never mirrored by a page, appears in the route inventory as `compatibility`, is never an MCP tool, and has one parity test; every other unversioned path stays a defect |
 
 **Docs, examples, tests and client code name the canonical versioned route. An alias appears only where the alias itself is being documented, and each alias has one parity test asserting the same status, headers and body as its canonical route.**
 
@@ -20742,7 +20738,7 @@ When an HTTP tool (curl, wget, httpie) is detected, the server MUST:
 - All functionality must work without JavaScript:
   - Forms submit via standard POST (not AJAX/fetch)
   - Navigation via `<a href>` links (not JS click handlers)
-  - No client-side rendering (React, Vue, etc.) (the one exception is the vendored API explorers, Swagger UI and GraphiQL, under "Interactive API documentation pages")
+  - No client-side rendering (React, Vue, etc.)
   - Server-side rendered content only
   - `<noscript>` content is NOT sufficient - serve completely different HTML
 
@@ -20986,7 +20982,7 @@ ID: joke_123
 
 ────────────────────────────────────────────────────────────────────────────────
   • Home [/]
-  • API Docs [/docs]
+  • Help [/server/help]
   • Get Another Joke [/jokes/random]
 ────────────────────────────────────────────────────────────────────────────────
                     Powered by {project_name} • v{version}
@@ -21070,488 +21066,15 @@ fn render_no_js_html(data: &impl serde::Serialize) -> String {
 
 ## API Types
 
-**ALL PROJECTS GET ALL THREE:**
+HYBRID has ONE API form, the REST API, with MCP as its front door for AI clients. There is no OpenAPI or Swagger document or UI, no GraphQL or GraphiQL, and no vendored API explorer, in any project of this type.
 
-| Type | Required |
-|------|----------|
-| REST API | YES (primary) |
-| Swagger/OpenAPI | YES |
-| GraphQL | YES |
-
-### Swagger & GraphQL Sync
-
-**Swagger and GraphQL MUST always be in sync with each other AND with the project's API.**
+### Route Inventory and Drift Test
 
 | Rule | Description |
 |------|-------------|
-| **Sync with project** | Both MUST reflect current project API at all times |
-| **Sync with each other** | Both describe the same API: GraphQL is query-only (reads, per the route contract), so every public read operation a client may call appears in both (GraphQL carries public data only and needs no authentication: owner, operator and token-gated reads exist in REST only), while write operations (POST, PUT, PATCH, DELETE) exist in REST and Swagger only. Not every read is a GraphQL field: a route declared `Binary` (an image or a file, which a GraphQL response cannot carry) appears as its metadata and URL only, and the `service`-auth routes and the routes with `internal` set (metrics, debug) are in neither GraphQL nor MCP (the GraphQL endpoint's own `GET /api/{api_version}/server/graphql` is the transport, never a field: a field for it would call itself) GraphQL cannot declare keys that vary per project, so the health `checks` and `stats` objects (including their dynamic dataset, dependency and project keys) are exposed as lists of `{name, status, message}` and `{name, value}` entries on a single `health` query field; each REST key becomes one entry whose `name` is that key. |
-| **GraphQL mapping (the contract for every public read)** | Each public read operation is ONE `Query` field, derived the same way for every route so the schema is predictable. **Name:** the route's `operationId` (required and unique in the OpenAPI document) in lowerCamelCase with a leading `get`, `list`, `read` or `fetch` removed (`getHealth` is `health`, `listItems` is `items`, `getItem` is `item`); a collision, or a removal that would leave an empty name, keeps the verb (an operationId of just `get` is the field `get`). **Health exception:** every public health read (`/healthz`, `/api/{api_version}/server/healthz` and their aliases, whatever their operationIds) is the ONE `health` field, whose result is the bare health payload of `GET /api/{api_version}/server/healthz` (the health response has no `{ "ok", "data" }` envelope, so nothing is unwrapped) with `checks` and `stats` as the entry lists described above; no other field is derived from a health route. **State-changing GET exception:** the sanctioned GETs that write the visitor's preference cookies (`GET /server/preferences/sync/import` and its API mirror) are never fields, because a GraphQL query never mutates. **Personalized read exception:** a GET whose result depends on the requesting visitor's own cookies (`GET /server/preferences`, `GET /server/preferences/sync` and their API mirrors) is never a field, because GraphQL carries public data only; public cache headers apply only to GET/HEAD requests admitted by the API cache scope, never to GraphQL POST requests. **Arguments:** every path and query parameter is an argument with the same name in lowerCamelCase and the type of its OpenAPI schema; required ones are non-null. **Result:** the `data` object of the response, typed from the OpenAPI response schema (an object is a GraphQL object type, an array a list, with the same field names in lowerCamelCase; a map whose keys are data rather than a fixed schema, OpenAPI `additionalProperties`, is a list of `{ key, value }` entries in key order, `key: String!` and `value` typed from the map's value schema, the same pattern as the health `checks` and `stats` lists; no JSON scalar is used). **Scalars:** an OpenAPI `integer` of format `int64` or `uint64` is the output-only custom scalar `Int64` or `UInt64`, serialized as a JSON number (a 32-bit GraphQL `Int` would overflow); `int32` and an unformatted integer are `Int`; `number` is `Float`. **Open or mixed schemas:** an OpenAPI schema of `any`, free-form `object` or a heterogeneous array is never exposed through a JSON scalar: the response is normalized to one fixed OpenAPI model first, and a `oneOf` of object schemas that the document declares with a discriminator becomes a GraphQL union; a read whose result stays arbitrary JSON is a `Document` row, not a field. The `{ "ok", "data" }` envelope is not part of the result. **Errors:** a failure is a GraphQL error whose `extensions.code` is the REST error code and whose `extensions.status` is the HTTP status, with the field `null`. **Where declared:** the template's public reads follow this rule and need no table here (a template read that matches one of the reasons below, such as `GET /server/contact`, or the OpenAPI JSON, is not a field); each project-defined public read lists its field in the IDEA.md `### API routes` inventory (a `GraphQL field` column, or `-` for a read that is not a field, with the reason: `Binary`, `service` auth, `Internal`, `Authenticated` (an owner, operator or token-gated read, which GraphQL never carries), `Transport` (the GraphQL endpoint's own GET route, which is the transport itself and has no field) `Cookie write` (a sanctioned GET that writes preference cookies) `Personalized` (a read whose result depends on the visitor's own cookies) `Redirect` (a GET whose only documented response is a `3xx` redirect, a project route that only redirects; the trailing-slash `/api/{api_version}/` is not a route at all, PART 16 normalization answers it, and `GET /api/{api_version}` itself returns data and IS a field), `Document` (an API description document, the OpenAPI JSON and the GraphQL schema, whose content is a schema of arbitrary JSON rather than typed data), `Compatibility` (a third-party compatibility path, whose body is the other service's native format) or `Stateful` (a read that issues a one-use value such as a form token or a CAPTCHA challenge, which is never cacheable as `public`, for example `GET /server/contact`)). The generated `schema.graphql` is compared with this derivation by the drift test, so a read without its field, or a field with no read, fails the build |
-| **Auto-generated** | Both specs generated from code (annotations, comments, or schema) |
-| **Never manual** | NEVER manually edit the generated OpenAPI JSON or generated GraphQL output (code-first: the schema built from the code; schema-first: the generated Go types). In schema-first the hand-written `schema.graphqls` is the one source and IS edited |
-| **Committed snapshots** | `src/swagger/openapi.json` and `src/graphql/schema.graphql` are generated source assets embedded by the binary; never edit them by hand |
-| **Build-time generation** | Every build, test, and provider workflow generates candidates under `$PROJECT_TMP_DIR/runs/{run-id}/generated-api/` and compares them with the committed snapshots using `cmp`; drift fails the check without modifying the checkout |
-| **Optional routes** | The embedded build-time spec is the full SUPERSET of routes, and every route that depends on a flag or a setting (the root aliases, optional well-known files, optional features) carries `x-mounted-when` naming its condition (for example the setting that enables the feature); a PAGE-class root alias (`/healthz`) is in no OpenAPI document, so it declares its condition through the route inventory instead, exactly as "Template route inventory" defines: it takes the `x-mounted-when` of the versioned API route it aliases, or the condition its own inventory row names; INTERNAL routes (metrics, `/debug/*`, the local-CLI control routes) are never in the OpenAPI document, embedded or served. At startup the server derives the SERVED spec from the embedded one by removing every operation whose condition is false for this run and every operation marked `x-listed: false` (an operator-only or `service` API route: the embedded superset keeps it so the drift test compares every API route, and no public document or Swagger UI lists it), so the spec a client reads always matches the routes that are actually mounted. The drift test compares the superset with the route table |
-| **JSON only** | OpenAPI spec uses JSON format only (NO YAML) |
-| **Source of truth** | AI.md defines the TEMPLATE routes and the `### API routes` inventory in IDEA.md defines EVERY project-defined route, including any native or compatibility API of the project; together they are the API CONTRACT: routes, methods, auth and shapes. AI.md never enumerates project routes. The code and its annotations implement that contract, and the specs are GENERATED from the code, so they are artifacts, never edited by hand. Drift is detected by a test with three legs: the generated OpenAPI route and method list, the router's registered routes, and the union of the AI.md template routes and the IDEA.md `### API routes` inventory. A route present in one leg and missing from another fails the build, naming the route and the missing place; a project whose IDEA.md has no `### API routes` subsection fails with that message instead of passing vacuously. A deliberate change is made in AI.md or IDEA.md first, then the code, then the specs are regenerated **Pages and form actions** are inventoried the same way: the project's own server-rendered pages and actions (unversioned paths such as `/devices` or `/shares/{code}`, and the admin pages and actions of a project-defined feature under `/server/{admin_path}/`, such as billing plans or federation) are listed in the IDEA.md `### Page routes` subsection, a Markdown table whose header has the `Path` and `Method` columns (the two the drift test reads) plus `Page or action`, `Auth`, `Purpose`, `Form fields` and `Paired API route` columns (`N/A` on a page row), and that follows the parse rules of the template route inventory (an explicit method on every row; a page row is `GET`, each form action is its own `POST` row with its paired API route). The PAGE leg of the drift test compares the router's registered page and action routes with the union of the AI.md template page and action tables and that subsection, and a project that has pages but no `### Page routes` subsection fails with that message. **User and project credential pages** (an API feature that manages credentials) follow the `/users/tokens` pattern: a list showing metadata only (`id`, `name`, `prefix`, `scopes`, `created_at`, `last_used_at`, `expires_at`), a create form that shows the secret ONCE, and a revoke form per row; the secret is never shown again and never listed. Every template and project inventory row carries an explicit method, and a route that a feature section describes is inventoried by that section's own table, which the drift test reads like any other. |
-| **Template route inventory** | The template leg of the drift test is read from the project's own `AI.md` at test time, deterministically: a template route is a row of a Markdown table whose header row has a path column (`Endpoint`, `Path`, `Route` or `API Route`) and a method column (`Method` or `Methods`), in any order and with any other columns (rows are read by those headers, never by column position): the path cell is exactly one backticked path starting with `/` (or with the leading `{base}` token of the Scoped Agents API table, which is expanded first) and the method cell lists one or more of the registrable HTTP methods (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`: the `Route` method set; `HEAD` is implied by every `GET` and `OPTIONS` is answered by the CORS middleware, so neither is ever a row of a template table, and a template row naming one is malformed; an IDEA.md `### API routes` row for a standards PROTOCOL route (WebDAV, CalDAV and the like) may also name `HEAD`, `OPTIONS` and the protocol's own methods (`PROPFIND`, `PROPPATCH`, `MKCOL`, `COPY`, `MOVE`, `LOCK`, `UNLOCK`, `REPORT`, `SEARCH`, or any other token of capital ASCII letters the protocol defines), and the router leg then counts every such method the router registers EXPLICITLY on that path, while an implicit `HEAD` of a `GET` row and the CORS `OPTIONS` answer stay unlisted and uncounted) separated by `/` or `,` and nothing else (each method of the path is its own route; a restriction such as "GET for queries only" belongs in the description cell, never in the method cell), and the method is always explicit. A row of such a table (in AI.md or in an IDEA.md inventory) whose path cell is not exactly one backticked path, or whose method cell is empty or holds anything but that method list, is MALFORMED: the drift test fails on it, naming the file, the line and the cell, and never skips it silently. A table with a path column but no method column, such as the Unversioned API Exceptions table or a monitoring-endpoint summary, is descriptive and declares no route, even when a cell names several paths; every route such a table mentions has its own one-path, methoded row in a route table (the aliases, `/mcp`, every metrics path and the preferences and sync routes with their API mirrors do), and that row is what the drift test reads. The same holds for prose, response-shape tables, web-to-API pairing tables and other descriptive lists: they are descriptive, and the page-registry leg reads the methoded `GET` rows of PAGE-class routes and the frontend page-list rows (below). A methodless row outside the frontend page lists (an access table, an overview) never implies `GET` or any other method: the methods are those of the route's methoded row. The admin Metrics dashboard `GET /server/{admin_path}/metrics` is a PAGE of the admin panel, and its settings routes (`POST /server/{admin_path}/metrics`, `GET` and `PATCH /api/{api_version}/server/{admin_path}/metrics`) are ordinary admin routes, not INTERNAL metrics routes: INTERNAL covers only the scrape routes (`/server/metrics[/{service}]`, `/metrics[/{service}]` and their API forms). A row whose method cell is `ALL` and whose path ends in `/*` declares a PREFIX, not routes (the admin panel and admin API rows): the drift test does not expand it, the concrete routes under the prefix are the rows of the tables that define them (each with explicit methods), and the test requires at least one registered route under the prefix and every registered route under it to be such a row; `ALL` is valid only on a prefix row. Route classes: a row whose path starts with `/api/`, or is a root alias of an API route (`/mcp`), is an API route and is compared with all three legs (an INTERNAL path, below, is compared with the router and the inventory only, never with the OpenAPI leg); a non-`/api` path that the project lists under `### API routes` (a native or compatibility endpoint such as a short-link redirect `GET /{slug}`) is an API-class route by that listing, compared with the router and the inventory, and with the OpenAPI leg only when it has an OpenAPI operation, while a project path listed under `### Page routes` is PAGE-class and a project path listed in neither fails the drift test; every other row (`/`, `/server/healthz` and its root alias `/healthz` (the alias of the frontend handler, never of the API one), the Swagger and GraphiQL pages, the admin pages, the preferences forms) is a PAGE-class route, compared with the router's registered routes and, when it renders a page, with the page registry (an action route that only changes state, such as `GET /server/preferences/sync/import`, is a route but not a page and is never in the page registry), and expected in NONE of the OpenAPI document. INTERNAL is a class of path, not a marker on each row: every path of the INTERNAL services (metrics with its `/metrics`, `/api/metrics` and versioned aliases, the `/debug/*` routes and the local-CLI control routes;txt, GraphQL and MCP; an alias is its own row (a path cell never holds two paths); optional-segment brackets such as `/metrics[/{service}]` expand to two routes, the path without and the path with the bracketed segment. A row in a fenced code block or in a table introduced as an illustrative example (for example the generic REST row `/api/{api_version}/{resource}`) is not a template route. `{api_version}` is the API version in use, `{admin_path}` the configured admin path, a representation suffix (`.txt`) of an inventoried route is the same handler and is not inventoried by itself, with ONE exception: `/api/{api_version}/server/healthz.txt` has its own methoded `GET` row (probes, the Makefile and the E2E suite call that exact path), so it is an API route like any other row, a leading `{base}` (the Scoped Agents API table only) is replaced by the Base Route of each enabled scope (admin always, user with the optional Multi-User feature, org with the optional Organizations feature), any other `{name}` segment matches a path parameter. A row under a section marked OPTIONAL counts only when the project enables that feature (its `x-mounted-when` condition); root aliases are classified by the handler they invoke: `/healthz` is PAGE-class, while `/metrics` is INTERNAL; both are excluded from OpenAPI, and their mount condition is the `x-mounted-when` of the versioned API route they alias; a row whose description names its own condition (an alias that exists `when healthz.root.enabled is true`) is optional in the same way and carries that condition as its `x-mounted-when`. A row whose condition is IDEA.md (`only when IDEA.md defines organization billing`) is decided by the project's IDEA.md `### API routes` inventory: the route counts and must be mounted when that inventory lists it, and must not be mounted when it does not. The frontend page lists (`Path`/`Route` tables without a method column that list the web pages) and the static-file lists are the one methodless exception, read exactly this way: a row whose description restricts its methods (logout's "POST only") or says it is not a page (the SAML ACS and SLO protocol endpoints) has exactly the methods it names and is not a page; every other row is a page implying `GET` and `HEAD`, any other method its description mentions (a form's `POST`) needs its own explicit-method row, and the drift check requires its path in RouteRegistry and its rendered-page metadata in PageRegistry; the Well-Known Support Matrix is the named methodless route-matrix exception parsed only by PART 11, “Drift-test reading of this matrix” (ordinary entries are `GET` with implicit `HEAD`; Well-Known Protocol Exceptions supply their own methods). A methodless table is read only when it is a route table: a table of filesystem locations (a directory layout, the per-platform path tables, install and mount points; recognizable by a `Platform`, `OS`, `Placeholder`, `Gitignored`, `Present` or `Allowed` column, or by cells that begin with a directory placeholder such as `{config_dir}` or `{data_dir}`, with `~/` or `%`, or with an operating-system root such as `/etc`, `/var`, `/usr`, `/opt`, `/Library`, `/home`, `/srv`, `/run`, `/tmp` or `/data`) is not an inventory and is never compared with the RouteRegistry. A state-changing route never sits in a methodless table: it is an explicit-method row. Any additional method, including `POST`, is declared in an explicit-method inventory row. A table that writes the method inside the route cell (`GET /path`) instead of a method column illustrates the page/API pairing and is not an inventory: its routes are inventoried by the section tables that define them. The one exception is the `Web action` table of the HTML action registry (the "Admin web actions" table and the feature contracts' web-action tables), whose first cell is `POST /path` by design: it is read by its `Web action` header, each row is an explicit-method PAGE-class action route (a `POST`, never in the page registry and never in OpenAPI), and its paired-API cell is compared with the API inventory. A route table in any other form is not a route inventory: a new template route is added to AI.md in this form, and nothing is copied into a project |
-| **Match site theme** | Both UIs styled to match site theme (light/dark/auto) |
-| **Standardized locations** | ALWAYS `src/swagger/` and `src/graphql/` (NEVER in root `.`) |
-
-**Standardized File Locations :**
-
-| Component | Location | Never Use |
-|-----------|----------|-----------|
-| Swagger handler | `src/swagger/swagger.rs` | `./swagger.rs`, `swagger/swagger.rs` |
-| Swagger theming | `src/swagger/theme.rs` | `./theme.rs`, `public/swagger-theme.css` |
-| Swagger annotations | `src/swagger/annotations.rs` | `./docs/`, anywhere else |
-| GraphQL handler | `src/graphql/graphql.rs` | `./graphql.rs`, `graphql/graphql.rs` |
-| GraphQL schema | `src/graphql/schema.rs` | `./schema.graphql`, `graph/schema.graphqls` |
-| GraphQL resolvers | `src/graphql/resolvers.rs` | `./resolvers.rs`, anywhere else |
-| GraphQL theming | `src/graphql/theme.rs` | `./theme.rs`, `public/graphql-theme.css` |
-
-**All paths MUST be relative to `src/` directory. Files in project root (`.`) are FORBIDDEN.**
-
-**Sync Flow:**
-```
-Code Changes (handlers, routes, types)
-         │
-         ▼
-Build Process
-         │
-         ├──► src/swagger/swagger.rs → Generate OpenAPI JSON from code annotations
-         │
-         └──► src/graphql/schema.rs → Generate GraphQL schema from code annotations
-         │
-         ▼
-Both specs automatically in sync with project
-```
-
-**Snapshot update policy:** An intentional API change generates candidates under the project temp root, reviews them, then promotes them to the committed snapshot paths in the same source change. Routine builds, tests, and provider workflows only generate and compare temp candidates; they never rewrite the checkout. Promotion is a manual step: a failed comparison keeps its run directory and prints the candidate paths; the maintainer reviews the diff, copies each accepted candidate over its committed snapshot, and commits it with the change. No Makefile target (the set stays at six), script or workflow ever writes a committed snapshot.
-
-**Implementation:**
-- Use Rust struct attributes and doc comments for documentation
-- Generate OpenAPI and GraphQL snapshot candidates at build time under `$PROJECT_TMP_DIR/runs/{run-id}/generated-api/`; use generators appropriate to the source approach (for OpenAPI, e.g., utoipa)
-- Code-first: build the GraphQL schema from Rust types (for example, `async-graphql`). Schema-first: keep ONE `src/graphql/schema.graphqls` as the only schema source and use a Rust-compatible generator for its Rust types and resolver stubs. A project uses one approach, never both
-- Embed `src/swagger/openapi.json` and `src/graphql/schema.graphql` in the binary after the candidate comparison passes
-- Serve at runtime from embedded files
-- All implementation files in `src/swagger/` and `src/graphql/`
-
-**Why both?**
-- Swagger: Industry standard, tooling support, code generation
-- GraphQL: Flexible queries, reduced over-fetching, modern clients
-
-**NEVER:**
-- Manually edit `openapi.json`
-- Manually edit generated GraphQL output (in schema-first, `schema.graphqls` is the source and is edited)
-- Let specs drift from actual API
-- Have endpoints not documented in both
-- Put swagger/graphql files in project root (`.`)
-- Use relative paths from project root
-
-### Swagger & GraphQL Theming
-
-**Both Swagger UI and GraphiQL MUST match the PROJECT-WIDE theme system.**
-
-See the **"Themes (NON-NEGOTIABLE - PROJECT-WIDE)"** section for the complete theme system that applies to the entire project, including Swagger and GraphQL.
-
-**Key Points:**
-- Swagger/GraphQL UIs automatically use the same theme as the rest of the application
-- Theme switching is synchronized across all components: the header toggle is a form POST that reloads the page without JavaScript, and `app.js` upgrades it to switch in place with no reload (one contract, "Theme Toggle")
-- BOTH light AND dark themes MUST be easy to read with no color conflicts
-- File locations: `src/swagger/theme.rs` and `src/graphql/theme.rs`
-- Every color below is the value of a `ThemePalette` role ("Unified Color Palette") or of a page-only role of `common.css` (hover, active, code and tint backgrounds, `on-error`; PART 15 → "CSS Variable Reference"; a card or secondary surface is the palette role `Surface` or `SurfaceAlt`), and the Rust palette is the source of truth for the palette roles: `common.css` carries the same literal values (a unit test asserts that every palette role equals its `common.css` token in both themes), the page-only roles live only in `common.css`, and the generated theme files (`swagger-theme.css`, `graphql-theme.css`) read `THEME_PALETTE_DARK` and `THEME_PALETTE_LIGHT` instead of defining their own hex values
-- Any value in the examples below that is not exactly a palette role (for example `#959bad`, `#f1fa8c`, or a light-theme value that differs from `THEME_PALETTE_LIGHT`) is illustrative only: the real theme file takes the nearest role (`Border`, `Muted`, `Primary`, `Warning`) and never ships such a literal
-
----
-
-**Dark Theme - DEFAULT:**
-
-**Color Palette:**
-```css
-/* Dark Theme Colors */
---dark-bg: #282a36;           /* Background */
---dark-bg-alt: #21222c;       /* Alternate background (topbar, etc.) */
---dark-bg-elevated: #44475a;  /* Elevated elements (inputs, buttons) */
---dark-text: #f8f8f2;         /* Primary text */
---dark-text-muted: #b8c0e0;   /* Muted text, borders */
---dark-accent-cyan: #8be9fd;  /* Links, GET methods */
---dark-accent-green: #50fa7b; /* Success, POST methods */
---dark-accent-orange: #ffb86c; /* Warning, PUT methods */
---dark-accent-red: #ffb3b3;   /* Error, DELETE methods */
---dark-accent-purple: #e0c7ff; /* Primary accent */
---dark-accent-pink: #ffb3d9;  /* Secondary accent */
---dark-accent-yellow: #f1fa8c; /* Highlights */
-```
-
-| Element | Style |
-|---------|-------|
-| Background | `#282a36` (--dark-bg) |
-| Text | `#f8f8f2` (--dark-text) |
-| Links/Accents | Cyan `#8be9fd`, Green `#50fa7b`, Purple `#e0c7ff` |
-| Code blocks | Syntax highlighted with dark theme colors |
-| Inputs | Dark background `#44475a`, light text `#f8f8f2`, visible borders `#959bad` |
-| Buttons | Accent colors from dark palette |
-
-**Swagger UI - Dark Theme:**
-
-```css
-/* Swagger UI - Dark Theme */
-.swagger-ui.theme-dark {
-  background: #282a36;
-  color: #f8f8f2;
-}
-
-.swagger-ui.theme-dark .topbar {
-  background: #21222c;
-}
-
-.swagger-ui.theme-dark .info .title,
-.swagger-ui.theme-dark .opblock-tag {
-  color: #f8f8f2;
-}
-
-.swagger-ui.theme-dark .opblock.opblock-get {
-  background: rgba(139, 233, 253, 0.1);
-  border-color: #8be9fd;
-}
-
-.swagger-ui.theme-dark .opblock.opblock-post {
-  background: rgba(80, 250, 123, 0.1);
-  border-color: #50fa7b;
-}
-
-.swagger-ui.theme-dark .opblock.opblock-put {
-  background: rgba(255, 184, 108, 0.1);
-  border-color: #ffb86c;
-}
-
-.swagger-ui.theme-dark .opblock.opblock-delete {
-  background: rgba(255, 85, 85, 0.1);
-  border-color: #ffb3b3;
-}
-
-.swagger-ui.theme-dark input,
-.swagger-ui.theme-dark textarea,
-.swagger-ui.theme-dark select {
-  background: #44475a;
-  color: #f8f8f2;
-  border: 1px solid #959bad;
-}
-
-.swagger-ui.theme-dark .btn {
-  background: #959bad;
-  color: #f8f8f2;
-}
-```
-
-**GraphiQL - Dark Theme:**
-
-```css
-/* GraphiQL - Dark Theme */
-.graphiql-container.theme-dark {
-  background: #282a36;
-  color: #f8f8f2;
-}
-
-.graphiql-container.theme-dark .CodeMirror {
-  background: #282a36;
-  color: #f8f8f2;
-}
-
-.graphiql-container.theme-dark .CodeMirror-gutters {
-  background: #21222c;
-  border-inline-end: 1px solid #44475a;
-}
-
-.graphiql-container.theme-dark .result-window {
-  background: #282a36;
-}
-
-.graphiql-container.theme-dark .execute-button {
-  background: #50fa7b;
-  color: #282a36;
-}
-
-.graphiql-container.theme-dark .toolbar-button {
-  background: #44475a;
-  color: #f8f8f2;
-}
-```
-
----
-
-**Light Theme:**
-
-**Color Palette:**
-```css
-/* Light Theme Colors */
---light-bg: #ffffff;           /* Background */
---light-bg-alt: #f6f8fa;       /* Alternate background (topbar, etc.) */
---light-bg-elevated: #818b98;  /* Elevated elements, borders */
---light-text: #1f2328;         /* Primary text */
---light-text-muted: #59636e;   /* Muted text */
---light-accent-blue: #0969da;  /* Links, GET methods */
---light-accent-green: #1a7f37; /* Success, POST methods */
---light-accent-orange: #7d4e00; /* Warning, PUT methods */
---light-accent-red: #d1242f;   /* Error, DELETE methods */
---light-accent-purple: #8250df; /* Primary accent */
---light-accent-teal: #0969da;  /* Secondary accent */
-```
-
-| Element | Style |
-|---------|-------|
-| Background | `#ffffff` (--light-bg) |
-| Text | `#1f2328` (--light-text) |
-| Links/Accents | Blue `#0969da`, Green `#1a7f37`, Purple `#8250df` |
-| Code blocks | Syntax highlighted with light theme colors |
-| Inputs | White background, dark text, visible borders `#818b98` |
-| Buttons | Accent colors with sufficient contrast (4.5:1 minimum) |
-
-**Swagger UI - Light Theme:**
-
-```css
-/* Swagger UI - Light Theme */
-.swagger-ui.theme-light {
-  background: #ffffff;
-  color: #1f2328;
-}
-
-.swagger-ui.theme-light .topbar {
-  background: #f6f8fa;
-  border-bottom: 1px solid #818b98;
-}
-
-.swagger-ui.theme-light .info .title,
-.swagger-ui.theme-light .opblock-tag {
-  color: #1f2328;
-}
-
-.swagger-ui.theme-light .opblock.opblock-get {
-  background: rgba(9, 105, 218, 0.05);
-  border-color: #0969da;
-}
-
-.swagger-ui.theme-light .opblock.opblock-post {
-  background: rgba(0, 128, 0, 0.05);
-  border-color: #1a7f37;
-}
-
-.swagger-ui.theme-light .opblock.opblock-put {
-  background: rgba(255, 140, 0, 0.05);
-  border-color: #7d4e00;
-}
-
-.swagger-ui.theme-light .opblock.opblock-delete {
-  background: rgba(204, 0, 0, 0.05);
-  border-color: #d1242f;
-}
-
-.swagger-ui.theme-light input,
-.swagger-ui.theme-light textarea,
-.swagger-ui.theme-light select {
-  background: #ffffff;
-  color: #1f2328;
-  border: 1px solid #818b98;
-}
-
-.swagger-ui.theme-light .btn {
-  background: #0969da;
-  color: #ffffff;
-}
-```
-
-**GraphiQL - Light Theme:**
-
-```css
-/* GraphiQL - Light Theme */
-.graphiql-container.theme-light {
-  background: #ffffff;
-  color: #1f2328;
-}
-
-.graphiql-container.theme-light .CodeMirror {
-  background: #ffffff;
-  color: #1f2328;
-}
-
-.graphiql-container.theme-light .CodeMirror-gutters {
-  background: #f6f8fa;
-  border-inline-end: 1px solid #818b98;
-}
-
-.graphiql-container.theme-light .result-window {
-  background: #ffffff;
-}
-
-.graphiql-container.theme-light .execute-button {
-  background: #1a7f37;
-  color: #ffffff;
-}
-
-.graphiql-container.theme-light .toolbar-button {
-  background: #f6f8fa;
-  color: #1f2328;
-  border: 1px solid #818b98;
-}
-```
-
-**Swagger UI & GraphiQL - Auto Mode Fallback:**
-
-**Auto mode sets NO `.theme-dark`/`.theme-light` class, so it needs `@media (prefers-color-scheme: …)` fallbacks — same pattern as the web frontend's `html:not(.theme-dark):not(.theme-light)` rule. Without these, an auto-mode visitor gets unstyled (default) Swagger/GraphiQL.**
-
-```css
-/* Auto mode: follow OS preference when no explicit theme class is set */
-@media (prefers-color-scheme: dark) {
-  .swagger-ui:not(.theme-dark):not(.theme-light) {
-    background: #282a36;
-    color: #f8f8f2;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) .topbar {
-    background: #21222c;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) .info .title,
-  .swagger-ui:not(.theme-dark):not(.theme-light) .opblock-tag {
-    color: #f8f8f2;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) .opblock.opblock-get {
-    background: rgba(139, 233, 253, 0.1);
-    border-color: #8be9fd;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) .opblock.opblock-post {
-    background: rgba(80, 250, 123, 0.1);
-    border-color: #50fa7b;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) .opblock.opblock-put {
-    background: rgba(255, 184, 108, 0.1);
-    border-color: #ffb86c;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) .opblock.opblock-delete {
-    background: rgba(255, 85, 85, 0.1);
-    border-color: #ffb3b3;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) input,
-  .swagger-ui:not(.theme-dark):not(.theme-light) textarea,
-  .swagger-ui:not(.theme-dark):not(.theme-light) select {
-    background: #44475a;
-    color: #f8f8f2;
-    border: 1px solid #959bad;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) .btn {
-    background: #959bad;
-    color: #f8f8f2;
-  }
-  .graphiql-container:not(.theme-dark):not(.theme-light) {
-    background: #282a36;
-    color: #f8f8f2;
-  }
-  .graphiql-container:not(.theme-dark):not(.theme-light) .CodeMirror {
-    background: #282a36;
-    color: #f8f8f2;
-  }
-  .graphiql-container:not(.theme-dark):not(.theme-light) .CodeMirror-gutters {
-    background: #21222c;
-    border-inline-end: 1px solid #44475a;
-  }
-  .graphiql-container:not(.theme-dark):not(.theme-light) .result-window {
-    background: #282a36;
-  }
-  .graphiql-container:not(.theme-dark):not(.theme-light) .execute-button {
-    background: #50fa7b;
-    color: #282a36;
-  }
-  .graphiql-container:not(.theme-dark):not(.theme-light) .toolbar-button {
-    background: #44475a;
-    color: #f8f8f2;
-  }
-}
-
-@media (prefers-color-scheme: light) {
-  .swagger-ui:not(.theme-dark):not(.theme-light) {
-    background: #ffffff;
-    color: #1f2328;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) .topbar {
-    background: #f6f8fa;
-    border-bottom: 1px solid #818b98;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) .info .title,
-  .swagger-ui:not(.theme-dark):not(.theme-light) .opblock-tag {
-    color: #1f2328;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) .opblock.opblock-get {
-    background: rgba(9, 105, 218, 0.05);
-    border-color: #0969da;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) .opblock.opblock-post {
-    background: rgba(0, 128, 0, 0.05);
-    border-color: #1a7f37;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) .opblock.opblock-put {
-    background: rgba(255, 140, 0, 0.05);
-    border-color: #7d4e00;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) .opblock.opblock-delete {
-    background: rgba(204, 0, 0, 0.05);
-    border-color: #d1242f;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) input,
-  .swagger-ui:not(.theme-dark):not(.theme-light) textarea,
-  .swagger-ui:not(.theme-dark):not(.theme-light) select {
-    background: #ffffff;
-    color: #1f2328;
-    border: 1px solid #818b98;
-  }
-  .swagger-ui:not(.theme-dark):not(.theme-light) .btn {
-    background: #0969da;
-    color: #ffffff;
-  }
-  .graphiql-container:not(.theme-dark):not(.theme-light) {
-    background: #ffffff;
-    color: #1f2328;
-  }
-  .graphiql-container:not(.theme-dark):not(.theme-light) .CodeMirror {
-    background: #ffffff;
-    color: #1f2328;
-  }
-  .graphiql-container:not(.theme-dark):not(.theme-light) .CodeMirror-gutters {
-    background: #f6f8fa;
-    border-inline-end: 1px solid #818b98;
-  }
-  .graphiql-container:not(.theme-dark):not(.theme-light) .result-window {
-    background: #ffffff;
-  }
-  .graphiql-container:not(.theme-dark):not(.theme-light) .execute-button {
-    background: #1a7f37;
-    color: #ffffff;
-  }
-  .graphiql-container:not(.theme-dark):not(.theme-light) .toolbar-button {
-    background: #f6f8fa;
-    color: #1f2328;
-    border: 1px solid #818b98;
-  }
-}
-```
-
----
-
-**Theme Implementation Requirements:**
-
-1. **Theme Detection:**
-   - Check the `theme` cookie (`light|dark|auto`) for user preference — a cookie, not `localStorage`, because the server must read it to render the theme class on `<html>` (no FOUC, works without JS)
-   - Fall back to the `prefers-color-scheme` media query if auto mode — pure CSS, so a no-JS visitor still gets correct auto theming
-   - Default to dark if no preference set
-
-2. **Theme Switching:**
-   - Provide the theme control in the UI: one cycle button in the header (the server-computed next mode, dark → light → auto → dark) and the three named choices (light, dark, auto) on the Preferences page
-   - Store preference in the `theme` cookie (server-readable)
-   - Apply theme class to root element (`theme-light`, `theme-dark`)
-   - NO page reload required
-
-3. **Accessibility:**
-   - Both themes MUST pass WCAG AA contrast requirements
-   - Focus indicators MUST be visible in both themes
-   - Keyboard navigation MUST work identically in both themes
+| **Optional routes** | Every route that depends on a flag or a setting (the root aliases, optional well-known files, optional features) carries a `mounted-when` condition naming it (for example the setting that enables the feature); a PAGE-class root alias (`/healthz`) takes the condition of the versioned API route it aliases, or the one its own inventory row names. The drift test compares the inventory with the route table |
+| **Source of truth** | AI.md defines the TEMPLATE routes and the `### API routes` inventory in IDEA.md defines EVERY project-defined route, including any native or compatibility API of the project; together they are the API CONTRACT: routes, methods, auth and shapes. AI.md never enumerates project routes. The code implements that contract. Drift is detected by a test with two legs: the router's registered routes, and the union of the AI.md template routes and the IDEA.md `### API routes` inventory. A route present in one leg and missing from another fails the build, naming the route and the missing place; a project whose IDEA.md has no `### API routes` subsection fails with that message instead of passing vacuously. A deliberate change is made in AI.md or IDEA.md first, then the code **Pages and form actions** are inventoried the same way: the project's own server-rendered pages and actions (unversioned paths such as `/devices` or `/shares/{code}`, and the admin pages and actions of a project-defined feature under `/server/{admin_path}/`, such as billing plans or federation) are listed in the IDEA.md `### Page routes` subsection, a Markdown table whose header has the `Path` and `Method` columns (the two the drift test reads) plus `Page or action`, `Auth`, `Purpose`, `Form fields` and `Paired API route` columns (`N/A` on a page row), and that follows the parse rules of the template route inventory (an explicit method on every row; a page row is `GET`, each form action is its own `POST` row with its paired API route). The PAGE leg of the drift test compares the router's registered page and action routes with the union of the AI.md template page and action tables and that subsection, and a project that has pages but no `### Page routes` subsection fails with that message. **User and project credential pages** (an API feature that manages credentials) follow the `/users/tokens` pattern: a list showing metadata only (`id`, `name`, `prefix`, `scopes`, `created_at`, `last_used_at`, `expires_at`), a create form that shows the secret ONCE, and a revoke form per row; the secret is never shown again and never listed. Every template and project inventory row carries an explicit method, and a route that a feature section describes is inventoried by that section's own table, which the drift test reads like any other. |
+| **Template route inventory** | The template leg of the drift test is read from the project's own `AI.md` at test time, deterministically: a template route is a row of a Markdown table whose header row has a path column (`Endpoint`, `Path`, `Route` or `API Route`) and a method column (`Method` or `Methods`), in any order and with any other columns (rows are read by those headers, never by column position): the path cell is exactly one backticked path starting with `/` (or with the leading `{base}` token of the Scoped Agents API table, which is expanded first) and the method cell lists one or more of the registrable HTTP methods (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`: the `Route` method set; `HEAD` is implied by every `GET` and `OPTIONS` is answered by the CORS middleware, so neither is ever a row of a template table, and a template row naming one is malformed; an IDEA.md `### API routes` row for a standards PROTOCOL route (WebDAV, CalDAV and the like) may also name `HEAD`, `OPTIONS` and the protocol's own methods (`PROPFIND`, `PROPPATCH`, `MKCOL`, `COPY`, `MOVE`, `LOCK`, `UNLOCK`, `REPORT`, `SEARCH`, or any other token of capital ASCII letters the protocol defines), and the router leg then counts every such method the router registers EXPLICITLY on that path, while an implicit `HEAD` of a `GET` row and the CORS `OPTIONS` answer stay unlisted and uncounted) separated by `/` or `,` and nothing else (each method of the path is its own route; a restriction such as "GET for queries only" belongs in the description cell, never in the method cell), and the method is always explicit. A row of such a table (in AI.md or in an IDEA.md inventory) whose path cell is not exactly one backticked path, or whose method cell is empty or holds anything but that method list, is MALFORMED: the drift test fails on it, naming the file, the line and the cell, and never skips it silently. A table with a path column but no method column, such as the Unversioned API Exceptions table or a monitoring-endpoint summary, is descriptive and declares no route, even when a cell names several paths; every route such a table mentions has its own one-path, methoded row in a route table (the aliases, `/mcp`, every metrics path and the preferences and sync routes with their API mirrors do), and that row is what the drift test reads. The same holds for prose, response-shape tables, web-to-API pairing tables and other descriptive lists: they are descriptive, and the page-registry leg reads the methoded `GET` rows of PAGE-class routes and the frontend page-list rows (below). A methodless row outside the frontend page lists (an access table, an overview) never implies `GET` or any other method: the methods are those of the route's methoded row. The admin Metrics dashboard `GET /server/{admin_path}/metrics` is a PAGE of the admin panel, and its settings routes (`POST /server/{admin_path}/metrics`, `GET` and `PATCH /api/{api_version}/server/{admin_path}/metrics`) are ordinary admin routes, not INTERNAL metrics routes: INTERNAL covers only the scrape routes (`/server/metrics[/{service}]`, `/metrics[/{service}]` and their API forms). A row whose method cell is `ALL` and whose path ends in `/*` declares a PREFIX, not routes (the admin panel and admin API rows): the drift test does not expand it, the concrete routes under the prefix are the rows of the tables that define them (each with explicit methods), and the test requires at least one registered route under the prefix and every registered route under it to be such a row; `ALL` is valid only on a prefix row. Route classes: a row whose path starts with `/api/`, or is a root alias of an API route (`/mcp`), is an API route and is compared with both legs; a non-`/api` path that the project lists under `### API routes` (a native or compatibility endpoint such as a short-link redirect `GET /{slug}`) is an API-class route by that listing, compared with the router and the inventory, while a project path listed under `### Page routes` is PAGE-class and a project path listed in neither fails the drift test; every other row (`/`, `/server/healthz` and its root alias `/healthz` (the alias of the frontend handler, never of the API one), the admin pages, the preferences forms) is a PAGE-class route, compared with the router's registered routes and, when it renders a page, with the page registry (an action route that only changes state, such as `GET /server/preferences/sync/import`, is a route but not a page and is never in the page registry). INTERNAL is a class of path, not a marker on each row: every path of the INTERNAL services (metrics with its `/metrics`, `/api/metrics` and versioned aliases, the `/debug/*` routes and the local-CLI control routes;txt and MCP; an alias is its own row (a path cell never holds two paths); optional-segment brackets such as `/metrics[/{service}]` expand to two routes, the path without and the path with the bracketed segment. A row in a fenced code block or in a table introduced as an illustrative example (for example the generic REST row `/api/{api_version}/{resource}`) is not a template route. `{api_version}` is the API version in use, `{admin_path}` the configured admin path, a representation suffix (`.txt`) of an inventoried route is the same handler and is not inventoried by itself, with ONE exception: `/api/{api_version}/server/healthz.txt` has its own methoded `GET` row (probes, the Makefile and the E2E suite call that exact path), so it is an API route like any other row, a leading `{base}` (the Scoped Agents API table only) is replaced by the Base Route of each enabled scope (admin always, user with the optional Multi-User feature, org with the optional Organizations feature), any other `{name}` segment matches a path parameter. A row under a section marked OPTIONAL counts only when the project enables that feature (its `mounted-when` condition); root aliases are classified by the handler they invoke: `/healthz` is PAGE-class, while `/metrics` is INTERNAL; their mount condition is the `mounted-when` of the versioned API route they alias; a row whose description names its own condition (an alias that exists `when healthz.root.enabled is true`) is optional in the same way and carries that condition as its `mounted-when`. A row whose condition is IDEA.md (`only when IDEA.md defines organization billing`) is decided by the project's IDEA.md `### API routes` inventory: the route counts and must be mounted when that inventory lists it, and must not be mounted when it does not. The frontend page lists (`Path`/`Route` tables without a method column that list the web pages) and the static-file lists are the one methodless exception, read exactly this way: a row whose description restricts its methods (logout's "POST only") or says it is not a page (the SAML ACS and SLO protocol endpoints) has exactly the methods it names and is not a page; every other row is a page implying `GET` and `HEAD`, any other method its description mentions (a form's `POST`) needs its own explicit-method row, and the drift check requires its path in RouteRegistry and its rendered-page metadata in PageRegistry; the Well-Known Support Matrix is the named methodless route-matrix exception parsed only by PART 11, “Drift-test reading of this matrix” (ordinary entries are `GET` with implicit `HEAD`; Well-Known Protocol Exceptions supply their own methods). A methodless table is read only when it is a route table: a table of filesystem locations (a directory layout, the per-platform path tables, install and mount points; recognizable by a `Platform`, `OS`, `Placeholder`, `Gitignored`, `Present` or `Allowed` column, or by cells that begin with a directory placeholder such as `{config_dir}` or `{data_dir}`, with `~/` or `%`, or with an operating-system root such as `/etc`, `/var`, `/usr`, `/opt`, `/Library`, `/home`, `/srv`, `/run`, `/tmp` or `/data`) is not an inventory and is never compared with the RouteRegistry. A state-changing route never sits in a methodless table: it is an explicit-method row. Any additional method, including `POST`, is declared in an explicit-method inventory row. A table that writes the method inside the route cell (`GET /path`) instead of a method column illustrates the page/API pairing and is not an inventory: its routes are inventoried by the section tables that define them. The one exception is the `Web action` table of the HTML action registry (the "Admin web actions" table and the feature contracts' web-action tables), whose first cell is `POST /path` by design: it is read by its `Web action` header, each row is an explicit-method PAGE-class action route (a `POST`, never in the page registry), and its paired-API cell is compared with the API inventory. A route table in any other form is not a route inventory: a new template route is added to AI.md in this form, and nothing is copied into a project |
 
 ## External API Compatibility
 
@@ -21816,21 +21339,14 @@ Need additional compatible endpoints?"
 | `/server/contact` | GET, POST | None (POST: CSRF) | Report form page (HTML) and its submit; `POST` validates and files the report; linked from no page, reached from `security.txt` and `/server/security` |
 | `/server/help/mcp` | GET | None | MCP help page (HTML); always registered, the MCP endpoint is always on (JSON at `/api/{api_version}/server/help/mcp`) |
 | `/healthz` | GET | None | Optional direct alias to `/server/healthz` when `healthz.root.enabled` is `true` |
-| `/server/docs/swagger` | GET | None | Swagger UI (interactive REST explorer; fetches the spec from `/api/{api_version}/server/swagger`) |
-| `/server/docs/graphql` | GET | None | GraphiQL UI (interactive GraphQL explorer; POSTs to `/api/{api_version}/server/graphql`) |
 | `/server/metrics[/{service}]` | GET | Bearer token (per service) | Prometheus/Grafana metrics (PART 19); mounted only while metrics are enabled (`metrics.enabled`, default on) |
 | `/metrics[/{service}]` | GET | Bearer token (per service) | Root alias to `/server/metrics[/{service}]` when `metrics.root.enabled` is `true` (default true); same handler, never a redirect |
 | `/api/metrics[/{service}]` | GET | Bearer token (per service) | Metrics — direct alias for current `{api_version}` |
 | `/api/{api_version}` | GET | None | API root (no trailing slash; `/api/{api_version}/` redirects `301` to it): returns the identical `{"ok":true,"data":{...}}` envelope and `data` schema as `/api/autodiscover`, including `urls` as an array of public-origin strings |
 | `/api/autodiscover` | GET | None | Discovery document for API clients (non-versioned): `name`, `version`, `api`, `urls` |
-| `/api/swagger` | GET | None | OpenAPI JSON spec — direct alias for current `{api_version}` |
-| `/api/graphql` | POST, GET | None | GraphQL queries — direct alias for current `{api_version}` (POST, and GET with `query` for queries only, exactly like the versioned route) |
 | `/api/mcp` | POST | Bearer (required) | MCP endpoint — direct alias for current `{api_version}`; same auth as the API |
 | `/mcp` | POST | Bearer (required) | MCP endpoint — root alias for current `{api_version}`; same handler, never a redirect |
 | `/api/healthz` | GET | None | Health check JSON — direct alias for current `{api_version}` |
-| `/api/{api_version}/server/swagger` | GET | None | OpenAPI JSON spec (versioned) |
-| `/api/{api_version}/server/graphql` | POST | None | GraphQL queries (versioned; schema may differ across versions) |
-| `/api/{api_version}/server/graphql` | GET | None | The same queries over GET (`query`, optional `variables` and `operationName` parameters; the API is query-only, so a GET can never mutate). This is the link target of the no-JavaScript docs card; a request with no `query` answers a short usage message |
 | `/api/{api_version}/server/mcp` | POST | Bearer (required) | MCP endpoint (versioned; Streamable HTTP, same tokens as the API) |
 | `/api/{api_version}/server/healthz` | GET | None | Health check (JSON default; text via API rules) |
 | `/api/{api_version}/server/healthz.txt` | GET | None | Health check as plain text: the same data as the JSON route, flat `key: value` lines (a distinct route, the `.txt` suffix form) |
@@ -21842,21 +21358,17 @@ Need additional compatible endpoints?"
 | `/api/{api_version}/server/preferences/sync/import` | GET | None | Import; JSON with `applied` and `ignored` |
 | `/api/{api_version}/server/*` | ALL | None | Server API (publicly accessible) |
 
-**NOTE:** OpenAPI is JSON only — no `.yaml` endpoint, no `.json` suffix on the path. The `/api/{api_version}/server/swagger` and `/api/swagger` paths return `Content-Type: application/json`.
-
-**Old paths removed:** `/openapi`, `/openapi.json`, `/graphql` (GET and POST at root) are no longer served. The new paths above are the only valid routes — do not implement redirects from the old paths.
-
 ### Unversioned API aliases — when, why, where
 
 **When to add an unversioned `/api/<thing>` alias for a versioned `/api/{api_version}/<thing>` endpoint:**
 
 | Add an alias when… | Skip the alias when… |
 |--------------------|----------------------|
-| The endpoint is *operationally* useful to clients that haven't picked a version yet (spec discovery, GraphQL entry, debug tooling) | The endpoint is *data*-shaped and could change between versions (resources, business logic) |
+| The endpoint is *operationally* useful to clients that haven't picked a version yet (discovery, debug tooling) | The endpoint is *data*-shaped and could change between versions (resources, business logic) |
 | The contract is stable across versions OR the alias is documented as "current version's contract" | The contract is version-specific and clients should pin a version |
 | The cost of forcing clients to read `/api/autodiscover` first is real | Versioning is the whole point (e.g., `/api/{api_version}/items`) |
 
-**Examples that get an alias:** `/api/swagger`, `/api/graphql`, `/api/healthz`, `/api/metrics[/{service}]`, `/api/mcp` (plus the root `/mcp`) (the complete set, see "Unversioned API Exceptions"). `/api/autodiscover` is not an alias; it is unversioned by design.
+**Examples that get an alias:** `/api/healthz`, `/api/metrics[/{service}]`, `/api/mcp` (plus the root `/mcp`) (the complete set, see "Unversioned API Exceptions"). `/api/autodiscover` is not an alias; it is unversioned by design.
 **Examples that do NOT get an alias:** `/api/{api_version}/items`, `/api/{api_version}/server/contact` (these stay versioned only).
 
 **Why "served directly — no redirect" (not a 301/302 to the versioned URL):**
@@ -21864,16 +21376,16 @@ Need additional compatible endpoints?"
 | Reason | Detail |
 |--------|--------|
 | **Compatibility** | Many CLI tools, language SDKs, and minimal HTTP clients do not follow redirects by default. A direct response works for everyone. |
-| **Latency** | Saves an extra round-trip on every cold call — matters most for `/api/swagger` (fetched on every SDK regen), `/api/graphql` (every introspection), and `/api/healthz` (frequent health probes). |
+| **Latency** | Saves an extra round-trip on every cold call — matters most for `/api/healthz` (frequent health probes). |
 | **Caching** | Caches and CDNs cache the alias body directly. A 301 forces clients to cache *both* the redirect and the target, doubling cache entries. |
-| **POST safety** | `/api/graphql` accepts POST (and GET for queries). A 301/302 from POST may convert to GET on some clients (RFC ambiguity). Direct serving avoids this. |
+| **POST safety** | `/mcp` and `/api/mcp` accept POST. A 301/302 from POST may convert to GET on some clients (RFC ambiguity). Direct serving avoids this. |
 | **Consistency** | The unversioned alias and versioned URL share one handler tree mounted at both paths — no duplicate code. |
 
 **What "no redirect" does NOT mean:**
 
 | Behavior | Still applies? | Why |
 |----------|----------------|-----|
-| Trailing-slash 301 normalization (`/api/swagger/` → `/api/swagger`) | **Yes** | URL canonicalization, not version routing — see "URL Normalization Middleware" in PART 15 |
+| Trailing-slash 301 normalization (`/api/healthz/` → `/api/healthz`) | **Yes** | URL canonicalization, not version routing — see "URL Normalization Middleware" in PART 15 |
 | HTTP → HTTPS 301 | **Yes** | Transport-level, unrelated to API versioning |
 | Auth redirect for protected endpoints (e.g., operator-token-protected debug API → 401) | **Yes** | Security, unrelated |
 
@@ -22002,10 +21514,9 @@ Before proceeding, confirm you understand:
 - [ ] Project JavaScript is `static/js/app.js` plus declared scoped files (`static/js/pages/{page}.js`, `static/js/components/{component}.js`), each with its IDEA.md row and within its budget
 - [ ] No gratuitous JS - grep the diff for `<script>`; each must cite a capability impossible in HTML5+CSS (forms/validation/disclosure/dialogs/tabs use native mechanisms - PART 15)
 - [ ] Project-wide theme system: light/dark/auto (dark is default)
-- [ ] Themes apply to entire project: WebUI, Swagger, GraphQL
-- [ ] All 3 API types required: REST, Swagger, GraphQL (Swagger & GraphQL in sync)
-- [ ] Standard endpoints must exist (`/server/healthz`, `/api/{api_version}/server/swagger`, `/api/{api_version}/server/graphql`, `/api/swagger` alias, `/api/graphql` alias, `/server/docs/swagger`, `/server/docs/graphql`)
-- [ ] OpenAPI uses JSON only (no YAML)
+- [ ] Themes apply to entire project: WebUI and admin panel
+- [ ] REST is the only API form, with MCP over it: no OpenAPI, Swagger or GraphQL anywhere
+- [ ] Standard endpoints must exist (`/server/healthz`, `/api/{api_version}/server/healthz`, `/api/autodiscover`, `/api/{api_version}/server/mcp`, `/mcp`)
 
 ---
 
@@ -24272,7 +23783,7 @@ document.addEventListener('click', function(e) {
 
 | # | Rule | Wrong (seen in real projects) | Right |
 |---|------|-------------------------------|-------|
-| 1 | **Stylesheets** are `common.css`, `components.css`, `public.css`, `admin.css` (plain CSS, no template actions inside) and the generated `runtime.css`, `swagger-theme.css` and `graphql-theme.css`; vendored files live under `static/vendor/` | `*.css.tmpl` with `{{.Dark.Primary}}` inside, `style.css`, `theme.css`, `app.css`, a `<style>` block, one file per page | A project palette is set through `web.ui.accent` and the generated `runtime.css` only |
+| 1 | **Stylesheets** are `common.css`, `components.css`, `public.css`, `admin.css` (plain CSS, no template actions inside) and the generated `runtime.css`; vendored files live under `static/vendor/` | `*.css.tmpl` with `{{.Dark.Primary}}` inside, `style.css`, `theme.css`, `app.css`, a `<style>` block, one file per page | A project palette is set through `web.ui.accent` and the generated `runtime.css` only |
 | 2 | **No CSS framework** and no framework output: no Tailwind, Bootstrap, Font Awesome, no compiled-component classes | `flex items-center py-2 rounded-md text-sm`, `fas fa-copy`, `svelte-1gf5iup`, `tw-bg-opacity` | `.cluster`, `.stack`, `.grid`, `.btn`, `.icon` and the utilities of "Utilities" |
 | 3 | **Token names** are exactly those of "CSS Variable Reference" and "Additional tokens", plus a component property `--{component}-{property}` or a project token `--{project}-{name}` ("Additional tokens"); a name outside them is a defect, a defined component or project token that nothing uses is a defect; the scale tokens of the "CSS Variable Reference" block are defined whole and are exempt (an entry such as `--space-10` without a consumer is not a defect) | `--accent`, `--bg`, `--border`, `--text`, `--primary`, `--color-text-primary`, `--color-bg-tertiary`, `--color-on-accent`, `--font-family`, `--border-radius` | "Token name map" below |
 | 4 | **Contrast of a color pair** is computed by the lint from the hex values of both themes: `--color-primary` on `--color-on-primary`, `--color-error` on `--color-on-error`, `--color-text`, `--color-muted` and `--color-border-strong` on `--color-bg` and `--color-bg-card`, each at least 4.5:1 (the border at least 3:1). `--color-on-primary` and `--color-on-error` are defined per theme, never one fixed `#ffffff` | A pastel primary with `color: #fff` (1.6:1), `--color-on-accent: #ffffff` in both themes | The pair of the reference palette, or a darker or lighter step until the lint passes |
@@ -24281,7 +23792,7 @@ document.addEventListener('click', function(e) {
 | 7 | **Class names** come from the catalog, the primitives, the utilities, the feature components, the project components of IDEA.md `### UI components`, a page hook or a `data-js-*` hook | See "Class name map" | The cataloged class |
 | 8 | **HTML has no styling or scripting of its own**: no `style="…"`, no `<style>`, no `<script>` with code (a `<script type="application/json">` data block is allowed), no `on*=` attribute | `<div style="text-align:center">`, `onclick="window.location.reload()"`, a `<script>` that builds the page | A class, a `data-js-*` hook and `app.js` |
 | 9 | **JavaScript** is the closed list and the budget of "JavaScript budget and the closed list", in `app.js` and in the declared scoped files of "Scoped JavaScript files" | Consent logic, i18n loading, theme cycling and HTML building in a 2,000 line `app.js` | HTML, CSS and the server |
-| 10 | **Third-party code** (a library, a bundle, a word-segmenter, a map or chart kit) lives in `static/vendor/{name}/` with a row in `static/vendor/VENDOR.md` (name, version, license, the one page that loads it), and is linked only on the pages that need it | `static/js/wordcut.js` (6,700 lines) loaded on every page, `static/js/swagger-ui-bundle.js` | `static/vendor/wordcut/` loaded by the one page that segments text |
+| 10 | **Third-party code** (a library, a bundle, a word-segmenter, a map or chart kit) lives in `static/vendor/{name}/` with a row in `static/vendor/VENDOR.md` (name, version, license, the one page that loads it), and is linked only on the pages that need it | `static/js/wordcut.js` (6,700 lines) loaded on every page, a vendored chart library in `static/js/` | `static/vendor/wordcut/` loaded by the one page that segments text |
 
 ### Token name map
 
@@ -24637,7 +24148,7 @@ The layout tests of "Page Layouts by Size, Forms and Filters" also assert, at ev
 | `public.css` | `pages` | Placement and spacing of public page content only; shared header and footer component styles live in `components.css` | Third, on public pages |
 | `admin.css` | `pages` | The same for the admin panel (only where the admin panel exists) | Third, on admin pages instead of `public.css` |
 
-No other stylesheet is written by hand: a project never adds a file per page. The server also GENERATES stylesheets from its configuration and the tokens, each served as `/static/css/{name}.css` with an `ETag` from its inputs and never stored in the repository: `runtime.css` (layer `tokens`, linked right after `common.css` on every page and ALWAYS generated: it carries the toast durations `--toast-duration` and `--toast-duration-warning` rendered from `notify.webui`, plus the accent variables when a valid `web.ui.accent` is set, "Accent") and, only where the Swagger and GraphQL pages exist, `swagger-theme.css` and `graphql-theme.css` (built by `src/swagger/theme.rs` and `src/graphql/theme.rs` from the same tokens and linked only on those pages). The HTML links the files in this order and the service worker precaches the hand-written files (`PRECACHE_ASSETS`); the generated stylesheets are never precached because their content follows the configuration: they are fetched network-first and cached at runtime under their `?v=` stamp (for `runtime.css` the stamp includes the configuration hash); the layer order, not the file order, decides the cascade.
+No other stylesheet is written by hand: a project never adds a file per page. The server also GENERATES stylesheets from its configuration and the tokens, each served as `/static/css/{name}.css` with an `ETag` from its inputs and never stored in the repository: `runtime.css` (layer `tokens`, linked right after `common.css` on every page and ALWAYS generated: it carries the toast durations `--toast-duration` and `--toast-duration-warning` rendered from `notify.webui`, plus the accent variables when a valid `web.ui.accent` is set, "Accent"). The HTML links the files in this order and the service worker precaches the hand-written files (`PRECACHE_ASSETS`); the generated stylesheets are never precached because their content follows the configuration: they are fetched network-first and cached at runtime under their `?v=` stamp (for `runtime.css` the stamp includes the configuration hash); the layer order, not the file order, decides the cascade.
 
 ### Additional tokens
 
@@ -24923,10 +24434,10 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 
 **Exempt from the class, token and lint rules of this section:**
 
-- Third-party theme CSS shown as an illustration (`.md-typeset`, `.swagger-ui`, `.opblock`, `.admonition`, `.graphiql-container`, CodeMirror). Its own palette is mapped from the project tokens; it never adds a second palette.
+- Third-party theme CSS shown as an illustration (`.md-typeset`, `.admonition`, CodeMirror). Its own palette is mapped from the project tokens; it never adds a second palette.
 - Examples labelled `WRONG`, which exist to show what the lint rejects (for example `.my-export-btn`). They are never copied into a stylesheet.
 - The literal sizes in the CSS examples of this specification are illustrative; the stylesheet writes each as its token (`0.25rem` is `--space-1`, `0.5rem` is `--space-2`, `0.75rem` is `--space-3`, `1rem` is `--space-4`, `2px` is `--radius-sm`, `4px` is `--radius-base`, `1px` is `--border-width`), and the lint is the contract, not the example.
-- Vendored third-party stylesheets (`static/vendor/**`, for example `swagger-ui.css`) and the generated `swagger-theme.css` and `graphql-theme.css` are linked only on their own pages and are unlayered: unlayered rules outrank layered ones, so the theme mapping that must win over the vendor file is unlayered too. The CSS lint skips these files and nothing edits them.
+- Vendored third-party stylesheets (`static/vendor/**`) are linked only on their own pages and are unlayered: unlayered rules outrank layered ones, so the theme mapping that must win over the vendor file is unlayered too. The CSS lint skips these files and nothing edits them.
 - The `@media print` block and the single `@media (prefers-reduced-motion: reduce)` block may use `!important` to override screen rules, and only there.
 - Component custom properties with a fallback (`--cluster-gap`, `--control-height`, `--grid-min`, `--stack-gap`, `--toast-duration`); they are set by the component, not defined in `:root`.
 
@@ -27603,7 +27114,7 @@ Screenshots are optional. Include screenshot files only when `manifest.json` ref
 
 ## Unified Response Format
 
-**Every JSON response for an API route (`/api/**`), and every JSON response to an `Accept: application/json` request on a frontend route, uses this exact format. Simple to parse everywhere.** The only exceptions: health endpoints return the bare health object (PART 13); compatibility-layer routes return the target service's native body and error shape (PART 13 -> "External API Compatibility"); a route declared `Binary` returns its own bytes and `Content-Type`; the MCP endpoints (PART 11 -> "MCP") answer with JSON-RPC 2.0 objects, keeping the canonical error body only for a request that cannot be parsed as JSON-RPC; the GraphQL endpoint (`/api/{api_version}/server/graphql` and its alias) answers with the standard GraphQL response map, never the envelope: success is `{"data": {...}}`; an execution error is `{"data": null or partial, "errors": [{"message": ..., "extensions": {"code": ...}}]}` with HTTP `200`; a request that fails before execution (`401`, `429`, malformed JSON body) keeps the canonical error body and its HTTP status; and HTML pages, plain text, CLI output and webhook bodies follow their own sections and are never enveloped.
+**Every JSON response for an API route (`/api/**`), and every JSON response to an `Accept: application/json` request on a frontend route, uses this exact format. Simple to parse everywhere.** The only exceptions: health endpoints return the bare health object (PART 13); compatibility-layer routes return the target service's native body and error shape (PART 13 -> "External API Compatibility"); a route declared `Binary` returns its own bytes and `Content-Type`; the MCP endpoints (PART 11 -> "MCP") answer with JSON-RPC 2.0 objects, keeping the canonical error body only for a request that cannot be parsed as JSON-RPC; and HTML pages, plain text, CLI output and webhook bodies follow their own sections and are never enveloped.
 
 ### Success Response
 
@@ -27818,26 +27329,26 @@ ERROR: VALIDATION_FAILED: email must be valid
 
 A route opts into bare-value output only by declaring a primary value; there is no per-request switch. Clients that need the structure use JSON.
 
-**Route definition (the one contract every HTTP route is registered from).** The RouteRegistry owns API, PAGE and INTERNAL routes. A route is registered once, as a `Route` value, and the router, Swagger/OpenAPI, llms.txt and the text serializer all read that same value, so nothing is declared twice:
+**Route definition (the one contract every HTTP route is registered from).** The RouteRegistry owns API, PAGE and INTERNAL routes. A route is registered once, as a `Route` value, and the router, llms.txt and the text serializer all read that same value, so nothing is declared twice:
 
 ```rust
 pub struct Route {
     // GET, POST, PUT, PATCH, DELETE (HEAD is implied by every GET, OPTIONS is answered by the CORS middleware: neither is registered)
     pub method: Method,
-    // api, page or internal: the class the route is compared under (api: OpenAPI, router and inventory; page: router, inventory and, for a rendered page, the PageRegistry; internal: router and inventory only). The registry checks it against the Path (a path under /api/ or the /mcp alias is api, except that every metrics route, including /api/metrics[/{service}] and /api/{api_version}/server/metrics[/{service}], is internal: the metrics routes are in no OpenAPI, GraphQL, MCP or llms.txt document, yet they are never content-negotiated; the debug and local-CLI control routes are internal; every other route is page, with ONE exception: the OIDC back-channel logout receiver `POST /server/auth/oidc/{provider}/backchannel-logout` is a server-to-server protocol route outside `/api/` and is api, in the OpenAPI document with Auth `signed` and in no MCP tool list and no PageRegistry) and rejects a contradiction. Internal is true exactly when Kind is internal
+    // api, page or internal: the class the route is compared under (api: router and inventory; page: router, inventory and, for a rendered page, the PageRegistry; internal: router and inventory only). The registry checks it against the Path (a path under /api/ or the /mcp alias is api, except that every metrics route, including /api/metrics[/{service}] and /api/{api_version}/server/metrics[/{service}], is internal: the metrics routes are in no MCP tool list or llms.txt document, yet they are never content-negotiated; the debug and local-CLI control routes are internal; every other route is page, with ONE exception: the OIDC back-channel logout receiver `POST /server/auth/oidc/{provider}/backchannel-logout` is a server-to-server protocol route outside `/api/` and is api, with Auth `signed`, in no MCP tool list and no PageRegistry) and rejects a contradiction. Internal is true exactly when Kind is internal
     pub kind: RouteKind,
     // The versioned path, for example /api/{api_version}/jokes/{id}
     pub path: &'static str,
     // Unique, camelCase: listJokes
     pub operation_id: &'static str,
-    // One line; feeds Swagger and llms.txt
+    // One line; feeds llms.txt and the MCP tool description
     pub summary: &'static str,
     // None, Owner, Operator, Token (any valid Bearer token, owner or linked: the MCP endpoint), Service (a per-service metrics token) Setup (the one-time setup Bearer token, valid only while setup is pending: the setup API routes), Session (a signed-in session: the web session cookie, plus a Bearer token of the same account on a route whose row of the auth-exceptions table says Bearer, such as logout), Partial (the mid-login `partial_token`: the 2FA and recovery-key routes) or Signed (no cookie and no Bearer: the signed token or message in the request is the credential, such as the OIDC back-channel logout receiver and the SAML ACS and SLO callback)
     pub auth: Auth,
-    // Listed in llms.txt and Swagger (public and authenticated routes; never operator-only or service ones; the build-time OpenAPI superset still holds such an API route, marked `x-listed: false`, so the drift test sees it, while the served OpenAPI document and Swagger UI drop it). Listed does NOT limit MCP: the MCP tool list is generated for every route the caller's token may call, never the service routes, the setup routes, the `Signed` routes and the routes with `internal` set
+    // Listed in llms.txt (public and authenticated routes; never operator-only or service ones). Listed does NOT limit MCP: the MCP tool list is generated for every route the caller's token may call, never the service routes, the setup routes, the `Signed` routes and the routes with `internal` set
     pub listed: bool,
     pub internal: bool,
-    // None means always mounted; otherwise this stable config predicate also becomes OpenAPI x-mounted-when.
+    // None means always mounted; otherwise this is its stable config predicate (`mounted-when`).
     pub mounted_when: Option<&'static str>,
     // Request and response schemas; the response struct's declared field order is the text output order
     pub request: Option<SchemaFn>,
@@ -27852,11 +27363,11 @@ pub struct Route {
 }
 ```
 
-`registry.add(Route { .. })` is the only way to mount an API, PAGE or INTERNAL route; it answers the route only while `mounted_when` is absent or its named condition is true, evaluated on every request against the live configuration (a hot reload of the setting takes effect without re-registering anything). The build-time OpenAPI document is the full API-route superset and carries each `mounted_when` as `x-mounted-when`; the document served at runtime filters that superset by the same predicate the router evaluates, on every request, so the router and the document change together. `internal` controls visibility only and does not imply a mount condition. Swagger builds request and response schemas from `request` and `response`, llms.txt lists the `listed` routes by `summary`, and the text serializer reads `response`, `primary` and `message`.
+`registry.add(Route { .. })` is the only way to mount an API, PAGE or INTERNAL route; it answers the route only while `mounted_when` is absent or its named condition is true, evaluated on every request against the live configuration (a hot reload of the setting takes effect without re-registering anything). `internal` controls visibility only and does not imply a mount condition. MCP builds tool input schemas from `request`, llms.txt lists the `listed` routes by `summary`, and the text serializer reads `response`, `primary` and `message`.
 
 **Page registry composition:** a global PageRegistry records every rendered PAGE route and its page metadata; the Help and Preferences hub registries are child registries composed into it. RouteRegistry remains authoritative for HTTP methods and mounting, while PageRegistry marks which PAGE routes render pages and drives page navigation, sitemap exclusions and conformance checks. State-changing routes are in RouteRegistry but never in PageRegistry.
 
-**Where the pieces come from:** `{message}` is the response's `message` when the handler set one; otherwise the default for the operation: `Retrieved successfully` (GET), `Created successfully` (POST that creates), `Updated successfully` (PUT, PATCH), `Deleted successfully` (DELETE), `OK` (anything else). `message` is optional in a JSON success body, so these defaults exist only for the text output. A route declares its primary value (`Primary`: the JSON field name, empty when there is none) once, in the same route definition that feeds Swagger and `llms.txt`. Field order is the order of the fields in the Rust response struct (the order `serde` writes); a map type is written with its keys sorted alphabetically, so a response whose order matters is a struct, never a map type.
+**Where the pieces come from:** `{message}` is the response's `message` when the handler set one; otherwise the default for the operation: `Retrieved successfully` (GET), `Created successfully` (POST that creates), `Updated successfully` (PUT, PATCH), `Deleted successfully` (DELETE), `OK` (anything else). `message` is optional in a JSON success body, so these defaults exist only for the text output. A route declares its primary value (`Primary`: the JSON field name, empty when there is none) once, in the same route definition that feeds MCP and `llms.txt`. Field order is the order of the fields in the Rust response struct (the order `serde` writes); a map type is written with its keys sorted alphabetically, so a response whose order matters is a struct, never a map type.
 
 ## Server Response Rules
 
@@ -28511,7 +28022,7 @@ A Copy control may, only after a direct user gesture, read the value already ren
 |------|-------------|
 | **Global file plus scoped files** | `static/js/app.js` is the global file: the closed list and budget of "Frontend Conformance Contract", loaded on every page. Behavior that only one page or one component needs lives in a scoped file ("Scoped JavaScript files"): `static/js/pages/{page}.js` or `static/js/components/{component}.js`, one file each, never a shared grab-bag. The other exceptions are the vendor documentation tools of "Interactive API documentation pages" and the service worker `static/js/sw.js`, served at `/sw.js` because its scope is the site root |
 | **Minimal JS** | CSS-first, JS only when absolutely necessary |
-| **No frameworks** | No React, Vue, Alpine, jQuery, etc. in the project's own JS (the vendored documentation tools, which bundle their own, are the exception) |
+| **No frameworks** | No React, Vue, Alpine, jQuery, etc. in the project's own JS |
 | **No bundlers** | No webpack, vite, rollup - plain JS only |
 | **No transpilers** | No TypeScript, Babel - browser-native JS only |
 | **No npm/node** | No package.json for frontend |
@@ -28680,7 +28191,6 @@ components/
 - No user menu in the nav: a signed-in user gets the User Menu (Username → Preferences, Help, Logout) in `.site-header-actions`
 
 **Nav does NOT contain:**
-- API link (users access via `/server/docs/swagger` if needed)
 - Admin link (don't advertise - admins know where it is)
 - Help, About, Privacy and Terms links (they belong in the footer); the Contact form is linked nowhere (see "/server/contact")
 - Language selector (language is detected automatically and changed in Preferences, see "Language Selection")
@@ -29229,15 +28739,13 @@ Full CSS rules (custom properties, theming, layout): see "CSS Rules" earlier in 
 **Theme system applies to THE ENTIRE PROJECT - ALL interfaces share the same colors and settings:**
 - Web interface (HTML pages)
 - Admin panel (when the project implements it — PART 28)
-- Swagger UI
-- GraphiQL interface
 - CLI colored output
 - TUI (ratatui/crossterm)
 - Native GUI
 - ReadTheDocs documentation (if possible)
 - All interactive elements
 
-**Scope split:** Web, Swagger, and GraphiQL consume the literal hex palette below directly. CLI and TUI map the same semantic roles to ANSI-safe colors instead of literal hex — see "CLI/TUI Color Mapping" below. Native GUI follows platform light/dark theming rather than painting widgets with the literal hex palette — see "GUI Theming" below.
+**Scope split:** The web UI consumes the literal hex palette below directly. CLI and TUI map the same semantic roles to ANSI-safe colors instead of literal hex — see "CLI/TUI Color Mapping" below. Native GUI follows platform light/dark theming rather than painting widgets with the literal hex palette — see "GUI Theming" below.
 
 **Three Required Themes:**
 
@@ -29251,7 +28759,7 @@ Full CSS rules (custom properties, theming, layout): see "CSS Rules" earlier in 
 - **BOTH light AND dark themes MUST be easy to read**
 - **NO color conflicts** - nothing should be invisible or unreadable in either theme
 - **Sufficient contrast ratio** - minimum WCAG AA compliance (4.5:1) in both themes
-- **Theme applies everywhere** - WebUI, admin panel, Swagger, GraphQL, etc.
+- **Theme applies everywhere** - WebUI, admin panel, etc.
 - **Theme switching MUST work seamlessly**: without JavaScript the toggle's form POST sets the cookie and reloads the page; with JavaScript, `app.js` submits it in the background and switches the theme class in place with no reload
 - **All interactive elements MUST be clearly visible** in both themes
 - **Syntax highlighting MUST adapt** to theme (use appropriate colors for each theme)
@@ -29264,8 +28772,6 @@ Full CSS rules (custom properties, theming, layout): see "CSS Rules" earlier in 
 |-----------|---------------|---------|
 | **Common palette** | `src/common/theme/colors.rs` | Shared colors (single source of truth) |
 | Theme core logic | `src/server/theme.rs` | Theme detection, switching, persistence |
-| Swagger theming | `src/swagger/theme.rs` | Swagger UI theme application |
-| GraphQL theming | `src/graphql/theme.rs` | GraphiQL theme application |
 | WebUI theming | `templates/` | HTML template theme classes |
 | CSS variables | `static/css/common.css`, in its `:root {}` block (embedded in the binary with the other static assets) | Theme-specific CSS custom properties: the one canonical location, never copied into templates; there is no separate `variables.css` |
 | **TUI theming** | `src/ui/tui/styles.rs` | Ratatui styles from palette |
@@ -29274,7 +28780,7 @@ Full CSS rules (custom properties, theming, layout): see "CSS Rules" earlier in 
 
 ### Unified Color Palette
 
-**The Rust `ThemePalette` definition is authoritative for shared semantic color roles. `common.css` maps those roles to the same values (checked by a unit test), while page-only roles remain CSS-defined; Swagger and GraphiQL themes are generated from the Rust palette.** CLI, TUI, and GUI derive their theming from the same semantic roles but resolve them differently (see below) rather than consuming the hex values directly.
+**The Rust `ThemePalette` definition is authoritative for shared semantic color roles. `common.css` maps those roles to the same values (checked by a unit test), while page-only roles remain CSS-defined.** CLI, TUI, and GUI derive their theming from the same semantic roles but resolve them differently (see below) rather than consuming the hex values directly.
 
 ```rust
 // src/common/theme/colors.rs
@@ -29447,7 +28953,7 @@ For terminal theme selection, an explicit `tui.theme: dark` or `light` wins. `tu
   URL carries no `consent_required`); there is no preview before the response.
   Any other outcome falls back to the plain form submit, so the preference is
   always actually persisted
-- All components (Swagger, GraphQL, admin) switch simultaneously
+- All components (public pages, admin) switch simultaneously
 
 **Accessibility Requirements:**
 - Both themes MUST pass WCAG AA contrast requirements (4.5:1 minimum)
@@ -29471,7 +28977,6 @@ For terminal theme selection, an explicit `tui.theme: dark` or `light` wins. `tu
 | Email "From" name | Binary name |
 | SEO meta tags | API routes |
 | OpenGraph data | Service names |
-| Swagger UI title | Container names |
 
 ### Branding Settings
 
@@ -29601,7 +29106,7 @@ branding:
 
 | Field | Used In |
 |-------|---------|
-| `title` | `<title>` tag, header, emails, footer, Swagger UI |
+| `title` | `<title>` tag, header, emails, footer |
 | `tagline` | The homepage lead (`.page-lead` under the `<h1>`, "Homepage Rendering"), meta description fallback |
 | `description` | Meta description, OpenGraph description, manifest, `llms.txt`; never the visible About page body (IDEA.md plus `branding.content.about`) |
 | `keywords` | Meta keywords tag |
@@ -29787,12 +29292,6 @@ seo:
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
-  <url>
-    <loc>{app_url}/server/docs/swagger</loc>
-    <lastmod>{last_modified}</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.7</priority>
-  </url>
   <!-- Additional pages dynamically added -->
 </urlset>
 ```
@@ -29806,7 +29305,6 @@ seo:
 | Homepage (`/`) | Always | 1.0 | daily |
 | Public pages | Always | 0.8 | weekly |
 | Public documentation pages (project-defined, if any) | Dynamic | 0.8 | weekly |
-| API docs (`/server/docs/swagger`, `/server/docs/graphql`): public frontend pages, the one deliberate listing among the `/server/*` pages | Always | 0.7 | weekly |
 | Public content pages (project-defined, if any) | Dynamic | 0.6 | weekly |
 | Admin pages (`/server/{admin_path}/*`) | **NEVER** | - | - |
 | Auth pages (`/server/auth/*`) | **NEVER** | - | - |
@@ -30565,8 +30063,6 @@ When `branding.content.footer` is set, the server logs at startup and on every r
     <span>•</span>
     <a href="/server/help">Help</a>
     <span>•</span>
-    <a href="/server/docs/swagger">API</a>
-    <span>•</span>
     {% if docs_url %}<a href="{{ docs_url }}">Docs</a>
     <span>•</span>{% endif %}
     <a href="/server/preferences">Preferences</a>
@@ -31068,16 +30564,6 @@ pub fn tracking_script(headers: &HeaderMap, cfg: &Config) -> askama::MarkupDispl
 | **Classes** | Only the shared theme classes (see "Shared Theme Classes"). A page never borrows a wrapper class from another page type (a help page is not a `search-section`, a preferences page is not a `paste-view`) and never invents a page-specific wrapper or a class that styles anything. A hook-only name is allowed: a semantic scope or content class such as `about-page`, `privacy-policy`, `tagline` or `key-point` that has NO rule of its own in any stylesheet (it exists for anchors, tests and readable markup; every look comes from the shared classes and components). A hook-only name is only ever ADDED to an element that already carries the catalog class giving it its look: no section, card, grid, button row or code block relies on a hook-only name for its layout, because nothing styles it ("Homepage Rendering") |
 | **Frontend rules** | The "HTML5 & CSS Over JavaScript", "CSS Rules", "JavaScript Rules", "Template Rules" and "CSRF" sections apply unchanged: semantic HTML5 first, no inline `style`, executable `<script>` body (the `application/ld+json` data block is the one exception) or `on*` handler, every state-changing form is a `POST` with the CSRF token, and the page is fully usable without JavaScript |
 
-**Interactive API documentation pages (`/server/docs/swagger`, `/server/docs/graphql`).** These two pages follow the shell above: the shared chrome, `<h1 class="page-title">`, `.page-lead`, and the interactive tool mounted inside one `.section-card`. The tool itself (Swagger UI, GraphiQL) is a JavaScript application and is the one place a page may require JavaScript, so the "usable without JavaScript" rule applies to everything around it, not to the tool:
-
-| Rule | Detail |
-|------|--------|
-| **Assets** | The tool's JavaScript and CSS are served from the project's own static files (`'self'`, never a CDN) and its start-up code lives in a static file (no inline script, no inline style, no `on*` handler), so the Content Security Policy of PART 11 holds unchanged |
-| **Vendor files** | The tool's libraries (for example React, ReactDOM, GraphiQL, the Swagger UI bundle and its preset) are pinned releases vendored under `static/vendor/{tool}/`, loaded only by their own page, never combined into `app.js` and never edited; the tool's start-up code is one small file, `static/js/docs-{tool}.js`. This is the explicit exception to the one-file, no-framework and no-bundler rules, which govern the project's own JavaScript |
-| **Theme** | The tool follows the project-wide theme through the project's Swagger and GraphiQL theme modules and the shared CSS custom properties; no hardcoded colors |
-| **Without JavaScript** | A `<noscript>` card states that the interactive view needs JavaScript and links to the plain endpoints: the OpenAPI JSON (`/api/{api_version}/server/swagger`) or the GraphQL endpoint (`/api/{api_version}/server/graphql`). The text-browser variant of the page is served without the tool script and carries a server-rendered fallback inside the card: for Swagger an operation list (method, path, summary) built from the same spec, for GraphQL a `<form method="get" action="/api/{api_version}/server/graphql">` with a `query` textarea whose answer is the JSON response |
-| **Same chrome everywhere** | The same header, footer, consent banner and skip links on every page, error pages included. The two exemptions: the guaranteed last-resort fallback of the error handler, and the admin tree (which uses its own admin header and footer, PART 28), and the consent banner (and the header theme toggle) on `/server/preferences`, whose one form already carries the consent and appearance controls. A page never adds, removes or reorders header or footer elements |
-
 **Shared shell CSS (in `components.css`, tokens only, no pixel literals except the width caps):**
 
 ```css
@@ -31168,7 +30654,7 @@ pub fn tracking_script(headers: &HeaderMap, cfg: &Config) -> askama::MarkupDispl
 | Tables | `.table-wrapper` containing `table.data-table` with a `<thead>`, `<th scope="col">` headers and a caption or heading; horizontal scroll happens inside the wrapper only; never a table for layout |
 | Status | `.badge` (Active, Expired, Revoked, Enabled …), colored from the status tokens and also carrying text, never color alone |
 | Messages | `.alert` variants (`success`, `info`, `warning`, `error`: `.alert-error`, the one name of the error variant) rendered after the post-redirect-get `303`; an `.empty-state` with a message and one next action when a list is empty |
-| Markdown text | Any text that comes from configuration, the registry or an OpenAPI description (tool descriptions, branding content, help content) is rendered from Markdown to sanitized HTML; literal backticks or Markdown markers never reach the page |
+| Markdown text | Any text that comes from configuration, the registry (tool descriptions, branding content, help content) is rendered from Markdown to sanitized HTML; literal backticks or Markdown markers never reach the page |
 | Icons | Header icons are inline SVG using `currentColor`, with the accessible name on the control (`aria-label`); the hamburger is the `☰` glyph or an SVG; an emoji is never a header control |
 
 ### Token Fields (any page that needs a token)
@@ -31189,7 +30675,7 @@ pub fn tracking_script(headers: &HeaderMap, cfg: &Config) -> askama::MarkupDispl
 
 **Polish standard (what "uniform and professional" means, all measurable):** spacing only from the `--space-*` tokens and corners from the `--radius-*` tokens; one type scale; prose lines at most `70ch`; the same card padding, border and radius everywhere; destructive actions visually separate from safe ones and always behind a confirmation popover; sentence-case labels without trailing punctuation; the same word for the same thing on every page ("token", "revoke", "sync"); no layout shift on load; visible focus rings; contrast from the token pairs only; phone, tablet and desktop layouts defined per page type (one column on phones, content never wider than its container modifier).
 
-**Page conformance test (required, runs in CI).** For every registered page (see below) and every error page the test renders the HTML and asserts: exactly one `<main>` and one `<h1>`; the skip links come first; no inline `style` attribute, no `<style>` element, no executable `<script>` body (the one exception is the `<script type="application/ld+json">` structured-data block, which is data and is never executed), and no `on*` attribute; every `<img>` has `alt`; every form control has a label; every `POST` form carries `csrf_token`, except the setup-token entry form `POST /server/{admin_path}/setup`, which carries the token the operator typed instead; every `<table>` has a `<thead>` and sits in `.table-wrapper`; every internal link resolves; the header contains only the elements allowed by "Header and Navigation Conformance"; no install wording or install control appears on any page except the `#install` card of `/server/help`; a sub-page of a hub has exactly one breadcrumb link to its hub, a hub has none, and an admin page has the trail of the "Back link" rule. The same test asserts the `<body>` child order of "Body and Page-Chrome Conformance", that every header and drawer name of header rule 9 exists in the markup and has a CSS rule, that every drawer selector matches a rendered element, that no stylesheet selects a bare `header`, `footer`, `nav` or `main` element, and that no page is wider than a 320 px viewport. For a data page it also asserts the three side-column, label and command-block rules of the layout contract at 1024, 1200 and 1440 px. **The test works from the rendered page, never from a description or a screenshot:** it requests every registered page over HTTP (and in a headless browser for layout) and compares what comes back with the HTML example of the template section that defines the page, so a person never has to supply a screenshot for a defect to be found. For `/server/healthz` it asserts the "Health page rendering contract" (no `health.check.unknown` text, every finite key with its `health.check.{key}` and every dynamic kind with its `health.check_kind.{kind}`, no label without its emoji, every status cell with its icon and `status-*` class, the `dl.info-list` statistics, the `Refresh` link and, in the JavaScript run, the `auto-refresh` line with its `Pause` button, and no `<meta http-equiv="refresh">`); for every public page it asserts the footer rows of "Default Application Footer" (an admin page asserts the "Default Admin Footer" instead) with their exact link labels (`About`, `Privacy`, `Terms`, `Help`, `API`, `Docs` (when a docs URL answers), `Preferences`, the language name), and that an address row's icon link lies on the same line as its address, to its left in a left-to-right language, at 320, 768 and 1280 px.
+**Page conformance test (required, runs in CI).** For every registered page (see below) and every error page the test renders the HTML and asserts: exactly one `<main>` and one `<h1>`; the skip links come first; no inline `style` attribute, no `<style>` element, no executable `<script>` body (the one exception is the `<script type="application/ld+json">` structured-data block, which is data and is never executed), and no `on*` attribute; every `<img>` has `alt`; every form control has a label; every `POST` form carries `csrf_token`, except the setup-token entry form `POST /server/{admin_path}/setup`, which carries the token the operator typed instead; every `<table>` has a `<thead>` and sits in `.table-wrapper`; every internal link resolves; the header contains only the elements allowed by "Header and Navigation Conformance"; no install wording or install control appears on any page except the `#install` card of `/server/help`; a sub-page of a hub has exactly one breadcrumb link to its hub, a hub has none, and an admin page has the trail of the "Back link" rule. The same test asserts the `<body>` child order of "Body and Page-Chrome Conformance", that every header and drawer name of header rule 9 exists in the markup and has a CSS rule, that every drawer selector matches a rendered element, that no stylesheet selects a bare `header`, `footer`, `nav` or `main` element, and that no page is wider than a 320 px viewport. For a data page it also asserts the three side-column, label and command-block rules of the layout contract at 1024, 1200 and 1440 px. **The test works from the rendered page, never from a description or a screenshot:** it requests every registered page over HTTP (and in a headless browser for layout) and compares what comes back with the HTML example of the template section that defines the page, so a person never has to supply a screenshot for a defect to be found. For `/server/healthz` it asserts the "Health page rendering contract" (no `health.check.unknown` text, every finite key with its `health.check.{key}` and every dynamic kind with its `health.check_kind.{kind}`, no label without its emoji, every status cell with its icon and `status-*` class, the `dl.info-list` statistics, the `Refresh` link and, in the JavaScript run, the `auto-refresh` line with its `Pause` button, and no `<meta http-equiv="refresh">`); for every public page it asserts the footer rows of "Default Application Footer" (an admin page asserts the "Default Admin Footer" instead) with their exact link labels (`About`, `Privacy`, `Terms`, `Help`, `Docs` (when a docs URL answers), `Preferences`, the language name), and that an address row's icon link lies on the same line as its address, to its left in a left-to-right language, at 320, 768 and 1280 px.
 
 ### Preferences and Help Hubs (page registry)
 
@@ -31275,7 +30761,7 @@ These rules tighten the document skeleton of the public pages. The admin tree ke
 | 4 | **Headings and brand:** the brand is a link, never a heading. The first heading is the one `<h1 class="page-title">`; the `<h1>`, the brand text and the first card `<h2>` never repeat the same word or phrase (a home page whose brand, `<h1>` and first card are all "Search" is a defect): the `<h1>` names the page and each `<h2>` names what its card does |
 | 5 | **Skip-link targets** `#main-content` and `#navigation` each exist exactly once on the page they are on; a skip link whose target is missing is a defect |
 | 6 | **Footer:** ONE `.site-footer` with the content of "Default Application Footer (Always Shown)"; the footer is a block of its own, not a `<p>` stack inside a page container, and it carries no install wording (header rule 8) |
-| 7 | **Stylesheets:** `common.css`, `components.css` and `public.css` only (on admin pages `admin.css` replaces `public.css`); the Swagger and GraphiQL pages additionally load their generated theme stylesheet and vendored library stylesheet; a selector that matches no element of any page rendered by the conformance test is dead and is removed; `!important` appears only in the `prefers-reduced-motion` and print blocks |
+| 7 | **Stylesheets:** `common.css`, `components.css` and `public.css` only (on admin pages `admin.css` replaces `public.css`); a selector that matches no element of any page rendered by the conformance test is dead and is removed; `!important` appears only in the `prefers-reduced-motion` and print blocks |
 
 ### Language Selection
 
@@ -31352,7 +30838,6 @@ Language is detected automatically and changed in Preferences. It is never a hea
       <li>Multiple joke categories (programming, misc, dark, pun)</li>
       <li>Safe mode filtering</li>
       <li>Multiple response formats (JSON, XML, YAML, plain text)</li>
-      <li>GraphQL support</li>
       <li>No authentication required</li>
     </ul>
   </section>
@@ -31883,7 +31368,6 @@ All thresholds named below (`per_ip`, `per_email`, `global`, `window`, `reject_m
 | Features | How to use key features |
 | Install the app | The dedicated `#install` card (why install, static steps per browser, one install button revealed only when the browser supports it); the only place install wording or an install control may appear, see "Install Action" |
 | More help | The `More help` card links every registered help page (`/server/help/mcp` and the project's own pages), see "Preferences and Help Hubs" |
-| API Documentation | Links to Swagger (`/server/docs/swagger`) and GraphQL (`/server/docs/graphql`); the MCP help page is linked once, by the "More help" card (the registry rule), never repeated here — UIs fetch from the versioned `/api/{api_version}/server/swagger` and `/api/{api_version}/server/graphql` routes |
 | FAQ | Frequently asked questions |
 | Troubleshooting | Common issues and solutions |
 
@@ -31962,18 +31446,6 @@ curl -H "Accept: application/xml" https://jokes.example.com/api/{api_version}/jo
     <p>Some category/filter combinations may have no results. Try removing filters.</p>
   </section>
 </article>
-```
-
-**API Documentation section (always shown):**
-```html
-<div class="api-docs">
-  <h3>API Documentation</h3>
-  <p>This application provides a full REST API with interactive documentation.</p>
-  <ul>
-    <li><a href="/server/docs/swagger">Swagger UI</a> - Interactive REST API explorer</li>
-    <li><a href="/server/docs/graphql">GraphiQL</a> - Interactive GraphQL explorer</li>
-  </ul>
-</div>
 ```
 
 **⚠️ REMINDER: All content sections MUST be populated from IDEA.md - see sourcing rules above.**
@@ -32103,17 +31575,12 @@ When the project implements the admin panel (PART 28) all pages are editable at 
 | `/api/{api_version}/server/security/policy` | GET | Disclosure policy (JSON, no auth): `policy` (Markdown) |
 | `/api/{api_version}/server/security/thanks` | GET | Hall of fame (JSON, no auth): `entries` (list of `{credit, date, severity}`; `credit` is the stored credit string, `date` is `disclosed_on` as an ISO 8601 date `YYYY-MM-DD`, `severity` is `critical`, `high`, `medium`, `low` or `informational`; newest first, `[]` when empty) |
 | `/api/{api_version}/server/healthz` | GET | Health check (JSON default; text via API rules) |
-| `/api/{api_version}/server/swagger` | GET | OpenAPI JSON spec |
-| `/api/{api_version}/server/graphql` | POST | GraphQL endpoint |
-| `/api/{api_version}/server/graphql` | GET | GraphQL queries over GET (`query`, `variables`, `operationName`; queries only) |
 | `/api/{api_version}/server/mcp` | POST | MCP endpoint (Streamable HTTP) |
 
 **Direct alias endpoints (same handler, no redirect):**
 
 | Alias | Canonical route |
 |-------|-----------------|
-| `/api/swagger` | `/api/{api_version}/server/swagger` |
-| `/api/graphql` | `/api/{api_version}/server/graphql` |
 | `/api/mcp` | `/api/{api_version}/server/mcp` |
 | `/mcp` | `/api/{api_version}/server/mcp` |
 | `/api/healthz` | `/api/{api_version}/server/healthz` |
@@ -32132,8 +31599,6 @@ When the project implements the admin panel (PART 28) all pages are editable at 
 | `/server/dpo` | Data Protection Officer contact page (HTML) |
 | `/server/healthz` | Health page (HTML) |
 | `/healthz` | Optional direct alias to `/server/healthz` when `healthz.root.enabled` is `true` |
-| `/server/docs/swagger` | Swagger UI (HTML) |
-| `/server/docs/graphql` | GraphQL UI (HTML) |
 
 **This table is descriptive, not a second inventory.** It has no method column, so the drift test does not read it. The methoded rows of the template pages are in the "Root-Level Endpoints" table (`/server/about`, `/server/help`, `/server/help/mcp`, `/server/terms`, `/server/contact`, `/server/healthz`), the "Public Pages" table (the `/server/security` pages) and the Compliance Routes table (`/server/privacy`, `/server/dpo`); those rows are the template page inventory the page-registry leg reads, and every page named here is a row in them. The IDEA.md `### Page routes` subsection adds only the project's own pages and never repeats a template page.
 
@@ -43899,9 +43364,9 @@ Documentation uses MkDocs Material theme with dark/light/auto switching.
 **`docs/` is the operator/user/integrator documentation set. It MUST explain the shipped product as it actually behaves now.**
 
 - `docs/` MUST cover the browser surface, CLI surface, API surface, configuration surface, and any enabled public protocol/integration surface
-- If the project exposes public discovery or standards endpoints (for example `/.well-known/**`, Swagger/GraphQL docs, autodiscover, OAuth/OIDC provider metadata, native app association files, or security-reporting endpoints), the relevant docs pages MUST explain them
+- If the project exposes public discovery or standards endpoints (for example `/.well-known/**`, MCP, autodiscover, OAuth/OIDC provider metadata, native app association files, or security-reporting endpoints), the relevant docs pages MUST explain them
 - If a feature exists in code and affects operators, integrators, or end users, it MUST be reflected in `docs/`
-- `docs/` is prose/reference documentation; generated OpenAPI/GraphQL output does NOT replace the required docs pages
+- `docs/` is prose/reference documentation; generated output does NOT replace the required docs pages
 
 | File | Required | Purpose |
 |------|:--------:|---------|
@@ -44443,7 +43908,7 @@ docker run --rm --name "{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | t
 
 - [Installation](installation.md) - How to install and run
 - [Configuration](configuration.md) - All configuration options
-- [API Reference](api.md) - REST API, Swagger, GraphQL
+- [API Reference](api.md) - REST API, MCP
 - [Security](security.md) - Auth, public endpoints, reporting, and hardening behavior
 - [Integrations](integrations.md) - Machine/agent identity, discovery, and platform integrations
 - [Development](development.md) - Contributing guide
@@ -44453,10 +43918,8 @@ docker run --rm --name "{project_name}-$(head -c6 /dev/urandom | od -An -tx1 | t
 
 - [Repository]({PLATFORM_REPO_URL})
 - [Project site or source repository]({official_site}) (when supplied)
-- API documentation route: `/server/docs/swagger` (link only when an explicit deployment URL is supplied)
-- GraphiQL route: `/server/docs/graphql` (link only when an explicit deployment URL is supplied)
 
-Documentation is hosted away from the running server, so a root-relative `/server/docs/...` link would resolve on the documentation host. Link to runtime pages only when a distinct deployed server URL has been explicitly supplied; otherwise show the route as plain code text.
+Documentation is hosted away from the running server, so a root-relative `/server/...` link would resolve on the documentation host. Link to runtime pages only when a distinct deployed server URL has been explicitly supplied; otherwise show the route as plain code text.
 
 ## License
 
@@ -44556,8 +44019,7 @@ Base URL: `/api/{api_version}/`
 
 Document:
 - canonical versioned routes
-- direct aliases such as `/api/swagger`, `/api/graphql`, and `/api/healthz`
-- public docs routes under `/server/docs/*`
+- direct aliases such as `/api/healthz` and `/api/mcp`
 
 ### Endpoints
 
@@ -44565,20 +44027,6 @@ Document:
 |----------|--------|-------------|
 | `/api/{api_version}/server/healthz` | GET | Health check |
 | `/api/{api_version}/{resource}` | GET | List resources |
-
-## Swagger UI
-
-Interactive API documentation route: `/server/docs/swagger` (link only when an explicit deployment URL is supplied)
-
-## GraphQL
-
-GraphiQL route: `/server/docs/graphql` (link only when an explicit deployment URL is supplied)
-
-### Schema
-
-```graphql
-# ... (GraphQL schema)
-```
 
 ```
 
@@ -44627,8 +44075,7 @@ GraphiQL route: `/server/docs/graphql` (link only when an explicit deployment UR
 
 ## Discovery & Protocol Endpoints
 
-- Public docs endpoints (`/server/docs/swagger`, `/server/docs/graphql`)
-- API aliases (`/api/swagger`, `/api/graphql`, `/api/healthz`)
+- API aliases (`/api/healthz`)
 - Any `/.well-known/*` discovery/integration endpoints the project defines
 
 ## Platform Integrations
@@ -44723,8 +44170,6 @@ make test
 |-------|---------------------|
 | **Web Frontend** | All UI text: navigation, headings, labels, buttons, tooltips, placeholders, footers, legal pages |
 | **API Responses** | Error messages, validation messages, status descriptions |
-| **Swagger/OpenAPI** | Endpoint descriptions, parameter descriptions, schema descriptions, error examples |
-| **GraphQL** | Type descriptions and field descriptions of the query-only schema (GraphQL is query-only and never has mutations: writes belong to REST and Swagger, PART 14) |
 | **Email Templates** | Subject lines, body text, headings, CTAs, regulatory/compliance notices |
 | **Server CLI Output** | Help text, status messages, error messages, startup banners |
 | **Client CLI Output** | Help text, command descriptions, error messages, TUI labels, operator output |
@@ -45040,8 +44485,6 @@ pub struct LocaleFS;
     "getting_started": "Primeros pasos",
     "features": "Características",
     "api_documentation": "Documentación de API",
-    "swagger_description": "Swagger UI - Explorador interactivo de API REST",
-    "graphql_description": "Explorador interactivo de GraphQL",
     "how_to_connect": "Cómo conectarse",
     "faq": "Preguntas frecuentes",
     "troubleshooting": "Solución de problemas"
@@ -45236,66 +44679,6 @@ pub struct LocaleFS;
       "alert_heading": "ALERTA DEL OPERADOR",
       "alert_description": "El sistema ha detectado una condición que requiere la atención del operador.",
       "from": "De: {app_name} ({fqdn})"
-    }
-  },
-
-  "swagger": {
-    "title": "Documentación de API - {app_name}",
-    "description": "Explorador interactivo de API REST",
-    "try_it_out": "Probar",
-    "authorize": "Autorizar",
-    "no_description": "Sin descripción disponible",
-    "request_body": "Cuerpo de la solicitud",
-    "responses": "Respuestas",
-    "parameters": "Parámetros",
-    "example_value": "Valor de ejemplo",
-    "model": "Modelo",
-    "headers": "Encabezados",
-    "media_type": "Tipo de medio",
-    "endpoint_descriptions": {
-      "health_check": "Verificar el estado del servidor",
-      "get_version": "Obtener información de la versión",
-      "get_config": "Obtener configuración actual",
-      "update_config": "Actualizar configuración",
-      "list_items": "Listar elementos",
-      "get_item": "Obtener elemento por ID",
-      "create_item": "Crear nuevo elemento",
-      "update_item": "Actualizar elemento existente",
-      "delete_item": "Eliminar elemento"
-    },
-    "parameter_descriptions": {
-      "id": "Identificador único del recurso",
-      "page": "Número de página para paginación",
-      "per_page": "Elementos por página",
-      "sort": "Campo de ordenamiento",
-      "order": "Dirección de ordenamiento (asc/desc)",
-      "search": "Término de búsqueda",
-      "filter": "Expresión de filtro"
-    },
-    "error_descriptions": {
-      "400": "Solicitud incorrecta - La solicitud no se pudo procesar",
-      "401": "No autorizado - Se requiere autenticación",
-      "403": "Prohibido - Permisos insuficientes",
-      "404": "No encontrado - El recurso no existe",
-      "409": "Conflicto - El recurso ya existe",
-      "429": "Demasiadas solicitudes - Límite de velocidad excedido",
-      "500": "Error del servidor - Error interno"
-    }
-  },
-
-  "graphql": {
-    "title": "Explorador GraphQL - {app_name}",
-    "description": "Explorador interactivo de GraphQL",
-    "query": "Consulta",
-    "mutation": "Mutación",
-    "subscription": "Suscripción",
-    "variables": "Variables",
-    "docs": "Documentación",
-    "schema": "Esquema",
-    "type_descriptions": {
-      "query": "Consultas disponibles para obtener datos",
-      "mutation": "Mutaciones disponibles para modificar datos",
-      "subscription": "Suscripciones para datos en tiempo real"
     }
   },
 
@@ -45512,35 +44895,6 @@ Response to `GET /api/{api_version}/items/999?lang=es`:
 }
 ```
 
-### Swagger/OpenAPI Translation
-
-**Swagger UI descriptions are served in the requested language:**
-
-```rust
-pub async fn swagger_handler(
-    Extension(lang): Extension<String>,
-) -> impl IntoResponse {
-    // Translates descriptions
-    let spec = generate_swagger_spec(&lang);
-    Json(spec)
-}
-```
-
-The OpenAPI spec `description`, `summary`, and `x-description` fields are populated from `swagger.*` translation keys.
-
-### GraphQL Schema Translation
-
-**GraphQL type and field descriptions are translated:**
-
-```rust
-pub fn build_schema(lang: &str) -> Schema {
-    let query_description = i18n::translate(lang, "graphql.type_descriptions.query");
-    Schema::build(QueryRoot, MutationRoot, EmptySubscription)
-        .data(SchemaData { lang: lang.to_string() })
-        .finish()
-}
-```
-
 ### Email Template Translation
 
 **All email templates use translation keys, not hardcoded strings:**
@@ -45711,7 +45065,7 @@ LANG=es_ES.UTF-8 {project_name} --help
 | **Plurals** | Provide every CLDR plural category the language needs (`zero`, `one`, `two`, `few`, `many`, `other`; see "Plural Rules"). Translators check the category list for their language at the CLDR plural chart; a missing category fails the build |
 | **Whole sentences** | Each value is a complete phrase. Never rely on joining fragments; word order, gender and case differ per language. If an English string looks like a fragment, report it as an issue instead of working around it |
 | **Register and tone** | One consistent register per language (formal "you": `Sie`, `usted`, `vous`, `Lei`, ...). Short and neutral, matching the English UI tone; no slang, humor or idioms that do not travel |
-| **What stays untranslated** | Product and brand names, protocol and technology names (API, JSON, token), code, file names, config keys, URLs and the literal values users type (`dark`, `auto`), the machine discovery document `llms.txt` (its headings, instructions and the route-registry `Summary` values are fixed English, like an OpenAPI `operationId`; only the resolved branding strings inside it follow the request language, and a person reads the translated pages, help and Swagger UI instead), the license-mandated attribution text (the DB-IP link text, PART 19), the last-resort error page of PART 16 (fixed English with no translation lookup, because it runs when the template and translation machinery themselves failed), and the service worker's first-use offline fallback: the English `DEFAULT_STRINGS` page (with `lang="en"`) the worker serves only before any page has stored the translated offline strings (PART 16). It is the one hardcoded document language allowed, and it is replaced by the translated strings from the first page load on. The project's glossary in `docs/translating.md` lists the agreed term for every recurring word (token, paste, rotate, revoke, ...), and translators reuse it |
+| **What stays untranslated** | Product and brand names, protocol and technology names (API, JSON, token), code, file names, config keys, URLs and the literal values users type (`dark`, `auto`), the machine discovery document `llms.txt` (its headings, instructions and the route-registry `Summary` values are fixed English, like an `OperationID`; only the resolved branding strings inside it follow the request language, and a person reads the translated pages and help instead), the license-mandated attribution text (the DB-IP link text, PART 19), the last-resort error page of PART 16 (fixed English with no translation lookup, because it runs when the template and translation machinery themselves failed), and the service worker's first-use offline fallback: the English `DEFAULT_STRINGS` page (with `lang="en"`) the worker serves only before any page has stored the translated offline strings (PART 16). It is the one hardcoded document language allowed, and it is replaced by the translated strings from the first page load on. The project's glossary in `docs/translating.md` lists the agreed term for every recurring word (token, paste, rotate, revoke, ...), and translators reuse it |
 | **Typography** | Follow the language's own rules (French non-breaking space before `: ; ! ?`, quotation marks, decimal and thousands separators come from the ICU4X data (`icu`), not from the translation) |
 | **AI and machine translation** | Expected and encouraged: when the AI is fluent enough in the language it translates the strings itself (natural, idiomatic wording, not word-for-word), and a language is NOT held back waiting for a native speaker. Where the AI is not fluent enough to produce a reliable translation (rare or low-resource languages), it says so and the language waits for a human translator instead of shipping guesses. Human translators fix mistakes at any time through a normal pull request, and their corrections win over the AI wording on every later sync |
 | **Layout check** | Translations are often longer than English (up to about 40%). The translator or reviewer opens the app in that language at 320, 768 and 1280 px (see the review matrix) and confirms nothing is clipped, wrapped badly or overflowing; right-to-left languages are also checked mirrored |
@@ -46462,8 +45816,6 @@ async function changeAdminPath(newPath) {
 
 | System | Update Required |
 |--------|-----------------|
-| **Swagger/OpenAPI** | Base path for admin endpoints in the generated document only for an authenticated operator's tooling: the public OpenAPI document and Swagger UI list no admin or operator routes (`Listed` is false for them), so nothing advertises the admin panel |
-| **GraphQL** | Admin schema endpoint path |
 | **WebSocket** | Admin notification channels |
 | **CORS** | Allowed origins for admin path |
 | **CSP** | Content Security Policy paths |
@@ -46727,8 +46079,6 @@ pub fn register_admin_routes(cfg: &Config) -> axum::Router<Arc<AppState>> {
 | Public API endpoints | ✓ Yes |
 | Public web pages | ✓ Yes |
 | Health checks (`/server/healthz`) | ✓ Yes |
-| OpenAPI docs (`/server/docs/swagger`) | ✓ Yes |
-| GraphQL (if applicable) | ✓ Yes |
 | Admin panel (`/server/{admin_path}`) | ✓ Yes (requires setup token) |
 | Email features | ✓ Yes (if SMTP auto-detected) |
 | Scheduled tasks | ✓ Yes (with defaults) |
@@ -46998,8 +46348,6 @@ The web pages render the same values from the same service calls; a field never 
 
 **Admin theme applies to:**
 - Admin panel (`/server/{admin_path}/*`)
-- Admin-accessible Swagger UI
-- Admin-accessible GraphiQL
 
 **Note:** Admin theme preference is independent of the site-wide default theme. The site default is dark, but each admin can choose their own preference.
 
@@ -48343,7 +47691,7 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 
 ## Implementation Checklist
 
-- [ ] Core logic is shared across the server (web frontend + REST/GraphQL) and client (CLI/TUI)
+- [ ] Core logic is shared across the server (web frontend + REST API) and client (CLI/TUI)
 - [ ] Runtime mode auto-detect (server vs. client-only CLI) follows the documented priority
 - [ ] CLI commands work for non-interactive/scripted use
 - [ ] Privilege escalation is optional and explicit-request only
@@ -48368,7 +47716,7 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 - [ ] Per-system-user tokens: generated on first run, stored hash-only in `system_users`, rotation works via both web settings and `{project_name} token rotate`, and every socket operation is kernel peer-credential verified (PARTs 4, 8)
 - [ ] System service mode: the root-started service is the only TCP listener (single/dual port per PART 14); per-user instances bind no TCP ports in this mode and are reached only through per-user relays (PART 4 → "System Service Mode")
 - [ ] System service mode: a request with user A's `sys_` token can never reach user B's instances — verified with two system users and forged/blank tokens (expect 401/403, never cross-user routing)
-- [ ] Web frontend and REST/GraphQL API are served from the same binary and the same port — no separate frontend deployment
+- [ ] Web frontend and REST API are served from the same binary and the same port — no separate frontend deployment
 - [ ] If a GUI surface is in scope, both X11 and Wayland backends are supported and runtime-selected — neither X11-only nor Wayland-only is acceptable (PART 0 → "X11 AND Wayland Are Both Required")
 
 ## Settled Rules Checklist
@@ -48442,7 +47790,7 @@ All gates run inside the project Docker image — never on the host.
 - [ ] Artifact filenames follow `{project_name}-{platform}-{arch}{.ext}` with `-musl`/vendor/ABI tokens stripped
 - [ ] Artifacts cover the supported target matrix declared in IDEA.md (defaults: `{project_name}-linux-{amd64,arm64}`, `{project_name}-windows-{amd64,arm64}.exe`, `{project_name}-darwin-{amd64,arm64}`)
 - [ ] SBOM generated via `cargo-cyclonedx` and published with the release; provenance/attestation included when the platform supports it
-- [ ] Packaging metadata matches the supported server (web frontend + REST/GraphQL) and client (CLI/TUI) surfaces
+- [ ] Packaging metadata matches the supported server (web frontend + REST API) and client (CLI/TUI) surfaces
 - [ ] Backup and restore were exercised against a built release binary, not just in-tree via `cargo test`
 - [ ] `--status` / the healthz endpoint were verified against the release binary before publishing
 
@@ -48465,7 +47813,7 @@ These are constraints to check against AI.md, IDEA.md, project data and current 
 A compliant Rust project following this specification:
 - is driven by `IDEA.md` project variables while `AI.md` stays read-only
 - preserves the governance/documentation discipline of this specification
-- ships one default statically linked binary per target that contains the full server (web frontend, REST API, GraphQL API) and the declared CLI/TUI surfaces, plus the separate GUI artifact when IDEA.md declares GUI — never described as merely an "API server"
+- ships one default statically linked binary per target that contains the full server (web frontend, REST API) and the declared CLI/TUI surfaces, plus the separate GUI artifact when IDEA.md declares GUI — never described as merely an "API server"
 - ships the optional server admin panel (PART 28) only when IDEA.md declares it, and is complete when it does
 - registers every running instance on the per-user socket registry and offers web instance switching scoped to the authenticated system user (PARTs 2, 4, 8, 15)
 - in system service mode, serves every system user from a single root-started listener (single/dual port) that routes to per-user instances through per-user relays — never per-user port binds (PART 4 → "System Service Mode")
@@ -48537,7 +47885,6 @@ maintainer_email: {maintainer@example.com — or empty; used only if set}
 - CLI: {yes / no}
 - Web frontend: {yes / no}
 - REST API: {yes / no}
-- GraphQL API: {yes / no}
 
 **Optional server features (implemented completely or absent — see PART 2 → "Optional Server Features (Implemented Only When IDEA.md Declares Them)"; declare only when the server surface is in scope):**
 - Server admin (admin user + admin routes): {yes / no}
@@ -48609,7 +47956,7 @@ maintainer_email: {maintainer@example.com — or empty; used only if set}
 - The examples below are condensed: they use short labels and omit some of the required `## Business logic` subsections for brevity; a real IDEA.md MUST use the `###` subsections of the template above (see "IDEA.md Required Layout").
 - Routes appear only under `### API routes` and `### Page routes` (server-rendered pages and form actions), and only the routes the project defines beyond the template's own (AI.md PART 13); everywhere else describe the behavior ("Get random joke"), not the path.
 - No implementation details — describe behavior, not algorithms or libraries. AI.md PARTs 0–29 define HOW; compliance verification is covered in PART 30.
-- This specification targets the HYBRID model: a single static Rust binary that is both a full server (web frontend + REST + GraphQL) and, together with its companion client, a CLI/TUI surface (PART 2 → "Application & Server Model").
+- This specification targets the HYBRID model: a single static Rust binary that is both a full server (web frontend + REST) and, together with its companion client, a CLI/TUI surface (PART 2 → "Application & Server Model").
 - Cross-reference AI.md PARTs by number for any pattern that already exists there (database → PART 10, security → PART 11, scheduler → PART 17, license exceptions → PART 25, etc.).
 - `internal_name` and `internal_org` are stable after first set and reset only on an explicit rename or at a fork's first setup (see "IDEA.md Required Layout" → Project variables rules).
 - Never describe the project as an "API server" in IDEA.md — always "server".
@@ -48618,7 +47965,7 @@ maintainer_email: {maintainer@example.com — or empty; used only if set}
 
 ## IDEA.md Examples
 
-The six examples below are carried forward from the two source templates this HYBRID spec unifies: three application-flavored examples (GUI/TUI/CLI, no server surface) and three server-flavored examples (web frontend + API, no GUI/TUI). All six describe projects of the unified template above in condensed form — an example simply leaves the fields that don't apply to it out, or marks them "no" / "none". A real HYBRID project's IDEA.md typically lands somewhere between these, declaring whichever surfaces (web frontend, REST, GraphQL, CLI, TUI) it actually ships.
+The six examples below are carried forward from the two source templates this HYBRID spec unifies: three application-flavored examples (GUI/TUI/CLI, no server surface) and three server-flavored examples (web frontend + API, no GUI/TUI). All six describe projects of the unified template above in condensed form — an example simply leaves the fields that don't apply to it out, or marks them "no" / "none". A real HYBRID project's IDEA.md typically lands somewhere between these, declaring whichever surfaces (web frontend, REST, CLI, TUI) it actually ships.
 
 ### Application-Flavored Examples
 
@@ -48654,7 +48001,6 @@ maintainer_email: jane@example.com
 - CLI: yes (`notes new`, `notes search`, `notes ls`)
 - Web frontend: no
 - REST API: no
-- GraphQL API: no
 
 **Features:**
 - **Note management**: create, edit, archive, delete with markdown support
@@ -48721,7 +48067,6 @@ maintainer_email: jane@example.com
 - CLI: yes (`feeds add`, `feeds sync`, `feeds export`)
 - Web frontend: no
 - REST API: no
-- GraphQL API: no
 
 **Features:**
 - **Subscription**: add / remove / rename feeds; OPML import / export
@@ -48788,7 +48133,6 @@ maintainer_email: jane@example.com
 - CLI: yes (`dotctl link`, `dotctl unlink`, `dotctl status`, `dotctl diff`)
 - Web frontend: no
 - REST API: no
-- GraphQL API: no
 
 **Features:**
 - **Link / unlink**: create or remove symlinks from a dotfiles repo into the user's home
@@ -48826,7 +48170,7 @@ maintainer_email: jane@example.com
 ```markdown
 ## Project description
 
-A server (web interface + REST/GraphQL API) that serves random programming jokes.
+A server (web interface + REST API) that serves random programming jokes.
 Provides curated, high-quality developer humor with category filtering and search.
 
 ## Project variables
@@ -48854,7 +48198,6 @@ maintainer_email: jane@example.com
 - CLI: yes (commands of the same binary, over the local sockets)
 - Web frontend: yes
 - REST API: yes
-- GraphQL API: yes
 
 **Features:**
 - **Joke delivery**: random joke selection with rating-based weighting
@@ -48924,7 +48267,6 @@ maintainer_email: jane@example.com
 - CLI: yes (commands of the same binary, over the local sockets)
 - Web frontend: yes
 - REST API: yes
-- GraphQL API: no
 
 **Features:**
 - **URL shortening**: generate 6-char short codes or custom slugs
@@ -48967,7 +48309,7 @@ maintainer_email: jane@example.com
 ## Project description
 
 A weather aggregation server that fetches data from external providers, caches it, and
-serves it in a unified format through the web frontend, REST API, and GraphQL API.
+serves it in a unified format through the web frontend and REST API.
 Provides current conditions, forecasts, and alerts.
 
 ## Project variables
@@ -48995,7 +48337,6 @@ maintainer_email: jane@example.com
 - CLI: yes (commands of the same binary, over the local sockets)
 - Web frontend: yes
 - REST API: yes
-- GraphQL API: yes
 
 **Features:**
 - **Current conditions**: temperature, humidity, wind, conditions by location
