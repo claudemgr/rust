@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST API Specification
+# {PROJECT_NAME} RUST API Specification - 0.0.202612301200
 
 **Name**: {project_name}
 
