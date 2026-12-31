@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST API Specification - 0.0.202612311323
+# {PROJECT_NAME} RUST API Specification - 0.0.202612311337
 
 **Name**: {project_name}
 
@@ -3843,7 +3843,7 @@ When the specification is unclear:
 | **CLI commands** | `--service`, `--maintenance`, `--update` action flags - same interface everywhere (the CLI is flags-only; no subcommands) |
 | **Flag formats** | Short/long flag patterns, output formats |
 | **Makefile structure** | Targets, variables, Docker commands |
-| **Makefile targets** | `build`, `test`, `release`, `docker`, `clean`, `help` |
+| **Makefile targets** | `build`, `test`, `lint`, `release`, `docker`, `clean`, `help` |
 | **CI/CD workflows** | GitHub/Gitea/Jenkins pipeline structure |
 | **Directory layout** | `src/`, `docker/`, and committed project files; no generated output directories |
 | **Config file format** | YAML structure, standard keys |
@@ -37952,7 +37952,7 @@ fn service_main(_arguments: Vec<std::ffi::OsString>) {
 
 # PART 25: MAKEFILE
 
-**Six targets (`build`, `test`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` is a housekeeping target that removes only `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/` and builds nothing; `help` lists the targets, builds nothing and is the default goal. There is no `all` target and none is required. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none. A restricted build helper or scanner data that a project's `SPEC.md` requires is built by `make build` (a step of its recipe, output under `$PROJECT_TMP_DIR`), never by a seventh target such as `build-helper`.
+**Seven targets (`build`, `test`, `lint`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` is a housekeeping target that removes only `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/` and builds nothing; `help` lists the targets, builds nothing and is the default goal. There is no `all` target and none is required. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none. A restricted build helper or scanner data that a project's `SPEC.md` requires is built by `make build` (a step of its recipe, output under `$PROJECT_TMP_DIR`), never by a seventh target such as `build-helper`.
 
 ## Targets
 
@@ -37960,6 +37960,7 @@ fn service_main(_arguments: Vec<std::ffi::OsString>) {
 |--------|---------|-----------------|-------------|
 | `build` | Debug binaries, all 7 platforms (symbols kept, no optimization) | `$PROJECT_TMP_DIR/rust/bin/` | Active coding, debugging, cross-platform verification |
 | `test` | Lints, vulnerability scan, unit tests with coverage, then the binary checks (start, `--help`, `--version`, CLI) | Coverage report | Before every commit |
+| `lint` | `cargo fmt --check`, `cargo clippy` and the shell lint, with no tests | stdout | While working; `test` runs it too |
 | `release` | Production binaries, all 7 platforms (stripped, optimized), source archive and checksums; never tags or publishes | `$PROJECT_TMP_DIR/rust/release/` | Checking the production artifacts locally |
 | `docker` | Build the container image for the local platform (no push: CI/CD publishes) | `$REGISTRY` tags | Container deployment |
 | `clean` | Remove `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/` | none | Fresh start |
@@ -38245,7 +38246,7 @@ RUST_DOCKER_RUN := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthch
 RUST_DOCKER := $(RUST_DOCKER_RUN) casjaysdev/rust:latest
 
 .DEFAULT_GOAL := help
-.PHONY: build release docker test clean help
+.PHONY: build release docker test lint clean help
 
 # =============================================================================
 # BUILD - Debug binaries for all platforms (via Docker with cached crates)
@@ -38371,6 +38372,12 @@ docker:
 	@echo "Docker build complete: $(REGISTRY):$(VERSION)"
 
 # =============================================================================
+# LINT - Static analysis and format checks in Docker, no tests
+# =============================================================================
+lint:
+	@$(RUST_DOCKER) sh -c 'cargo fmt --check && cargo clippy -- -D warnings && if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi'
+
+# =============================================================================
 # TEST - Run all tests with coverage enforcement (via Docker)
 # =============================================================================
 test:
@@ -38412,6 +38419,7 @@ help:
 	@echo "Targets:"
 	@echo "  build    Debug binaries for all platforms to $(BINDIR)/"
 	@echo "  test     Lint, vulnerability scan, unit tests, then the binary checks (start, --help, --version, CLI)"
+	@echo "  lint     Static analysis and format checks, no tests"
 	@echo "  release  Production binaries for all platforms, source archive and checksums to $(RELDIR)/"
 	@echo "  docker   Container image for the local platform (no push)"
 	@echo "  clean    Remove $(BINDIR)/ and $(RELDIR)/"
@@ -43925,7 +43933,7 @@ DOCS_URL = "https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}/tree/main/docs"
 
 Before proceeding, confirm you understand:
 - [ ] Docker uses tini as init, Alpine base
-- [ ] Makefile has exactly 6 targets (build, test, release, docker, clean, help); no `all`
+- [ ] Makefile has exactly 7 targets (build, test, lint, release, docker, clean, help); no `all`
 - [ ] Binary naming: NEVER include -musl suffix
 - [ ] All 8 platform builds required (4 OS x 2 arch)
 - [ ] CLI builds (if src/client/ exists): 8 additional binaries with `-cli` suffix
