@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST API Specification - 0.0.202612310932
+# {PROJECT_NAME} RUST API Specification - 0.0.202612310943
 
 **Name**: {project_name}
 
@@ -1547,7 +1547,7 @@ For complete details, see AI.md PART 0, 1, 33
 
 **Example Rules File Content (frontend-rules.md):**
 
-```markdown
+````markdown
 # Frontend Rules (PART 16)
 
 ⚠️ **These rules are NON-NEGOTIABLE. Violations are bugs.** ⚠️
@@ -1626,7 +1626,7 @@ Apply to: IPv6, API tokens, hashes, UUIDs, Base64 — values with no adjacent co
 
 ---
 For complete details, see AI.md PART 16, 17
-```
+````
 
 **Claude Code Project Memory (.claude/memory/):**
 
@@ -5360,7 +5360,7 @@ Router::new()
 
 **Use the appropriate badges and URLs for your platform (see above).**
 
-```markdown
+````markdown
 # {project_name}
 
 {PLATFORM_BUILD_BADGE}
@@ -5515,7 +5515,7 @@ make test
 
 ### Project Structure
 
-```
+````
 src/           # Source code
 tests/         # Test files
 $PROJECT_TMP_DIR/rust/bin/  # Local build output (outside checkout)
@@ -46930,7 +46930,7 @@ pymdown-extensions>=10.0
 
 ### docs/index.md
 
-```markdown
+````markdown
 # {PROJECT_NAME}
 
 {Brief project description}
@@ -46974,11 +46974,11 @@ Documentation is hosted away from the running server, so a root-relative `/serve
 ## License
 
 Source: MIT. Binaries: GPL-3.0-or-later. See [LICENSE.md]({PLATFORM_REPO_URL}/blob/main/LICENSE.md)
-```
+````
 
 ### docs/installation.md
 
-```markdown
+````markdown
 # Installation
 
 ## Docker (Recommended)
@@ -47015,7 +47015,7 @@ sudo systemctl enable {project_name}
 ## Configuration
 
 See [Configuration](configuration.md) for all options.
-```
+````
 
 ### docs/configuration.md
 
@@ -47059,7 +47059,7 @@ PORT=8080 DOMAIN=example.com {project_name}
 
 ### docs/api.md
 
-```markdown
+````markdown
 # API Reference
 
 ## REST API
@@ -47091,7 +47091,7 @@ GraphiQL route: `/server/docs/graphql` (link only when an explicit deployment UR
 ```graphql
 # ... (GraphQL schema)
 ```
-```
+````
 
 ### docs/security.md
 
@@ -47156,7 +47156,7 @@ GraphiQL route: `/server/docs/graphql` (link only when an explicit deployment UR
 
 ### docs/development.md
 
-```markdown
+````markdown
 # Development Guide
 
 ## Prerequisites
@@ -47201,7 +47201,7 @@ make test
 - Follow Rust standard formatting
 - Add tests for new features
 - Update documentation
-```
+````
 
 ---
 

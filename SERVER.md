@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST SERVER Specification - 0.0.202612310932
+# {PROJECT_NAME} RUST SERVER Specification - 0.0.202612310943
 
 **Name**: {project_name}
 
@@ -1572,7 +1572,7 @@ For complete details, see AI.md PART 0, 1, 37
 
 **Example Rules File Content (frontend-rules.md):**
 
-```markdown
+````markdown
 # Frontend Rules (PART 16, 17)
 
 ⚠️ **These rules are NON-NEGOTIABLE. Violations are bugs.** ⚠️
@@ -1651,7 +1651,7 @@ Apply to: IPv6, API tokens, hashes, UUIDs, Base64 — values with no adjacent co
 
 ---
 For complete details, see AI.md PART 16, 17
-```
+````
 
 **Claude Code Project Memory (.claude/memory/):**
 
@@ -5612,7 +5612,7 @@ if cfg.server.healthz.root.enabled {
 
 **Use the appropriate badges and URLs for your platform (see above).**
 
-```markdown
+````markdown
 # {project_name}
 
 {PLATFORM_BUILD_BADGE}
@@ -5767,7 +5767,7 @@ make test
 
 ### Project Structure
 
-```
+````
 src/           # Source code
 tests/         # Test files
 $PROJECT_TMP_DIR/rust/bin/  # Local build output (outside checkout)
@@ -37089,7 +37089,9 @@ fn validate_admin_path(new_path: &str, registered_routes: &[String]) -> Result<(
    c. Frontend shows "Reloading..." overlay
    d. Server triggers graceful reload
    e. After reload, frontend redirects to new path
-```**Frontend JavaScript:**
+```
+
+**Frontend JavaScript:**
 ```javascript
 async function changeAdminPath(newPath) {
     const response = await fetch(`/api/{api_version}/server/{admin_path}/settings`, {
