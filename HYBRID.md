@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST HYBRID Specification - 0.0.202612310758
+# {PROJECT_NAME} RUST HYBRID Specification - 0.0.202612310820
 
 **Name**: {project_name}
 
@@ -5229,7 +5229,7 @@ The `Expires` line of `security.txt` is calculated at generation, one year ahead
 
 #### `session.*`: Sessions
 
-These keys, `mfa.*` and `server.admin_path` exist only when the project has the feature they belong to (PART 28, PART 34).
+These keys, `mfa.*` and `server.admin_path` exist only when the project has the feature they belong to (PART 28).
 
 | Key | Default | Bare number | Description |
 |-----|---------|-------------|-------------|
@@ -9228,7 +9228,7 @@ PHASE 5: Server startup (actual server start)
 |------|----------|
 | **One event, one line** | Every event is logged exactly once, as a plain-text log line (no icons, colors or box drawing: "Console Output Rules"). A decorated copy of the same event (`✅ MCP endpoint enabled`, `⚠️ Failed to start ...`, `📡 For documentation see ...`, `🕐 Ready: ...`) is a second line and is forbidden. The startup banner and `--status` are the only decorated output |
 | **No extra console lines** | Nothing but the banner (step 20) and log lines is written to the console at startup. "Ready", "Documentation" and "feature enabled" announcements are NOT separate lines: the banner carries the URLs, and a feature is logged once at INFO when it starts |
-| **The banner is one write** | The banner is built as ONE string and written with ONE write while holding the lock the logger uses (the process stdout lock, which the logger's console writer takes for every line), so no log line from any goroutine (scheduler, file watcher) can land between two banner lines. Work that finishes after step 20 is logged after the banner |
+| **The banner is one write** | The banner is built as ONE string and written with ONE write while holding the lock the logger uses (the process stdout lock, which the logger's console writer takes for every line), so no log line from any task (scheduler, file watcher) can land between two banner lines. Work that finishes after step 20 is logged after the banner |
 | **Banner header** | Line 1 of "Responsive Startup Banner" (`{app_name}: {project_version}`) shows the version in every layout except small, the one layout that prints only the name, the first URL and, when this start generated `server.operator_token`, the token value without its label. The first-run state is the token line inside the banner (line 9), never a replacement for the version |
 | **Banner order** | One sequence, in this order: the startup log lines of steps 1–19, then the banner (step 20, one contiguous write), then the step 21 lines (`Listening on {address}:{port}`, `Mode`) and any work that finishes after step 20, then the main loop. Nothing credential- or setup-related comes before the banner: the first-start `token: ... (shown once)` line is part of the banner (in every layout) and the setup URL line follows it in the same write; neither is printed earlier or in any other wording |
 | **Disabled is silent** | An optional feature that is not active logs nothing at INFO or above: an optional feature that is disabled or that the project does not have |
@@ -11778,7 +11778,7 @@ display:
 - Accessibility requirements
 - Testing specific modes
 
-**Auto-detection remains default.** Config override is for users who explicitly want to force a mode. A remote session (SSH or Mosh) always uses the TUI, even when `DISPLAY` is set through X11 forwarding ("Why remote sessions skip GUI"); otherwise, when both a display and an interactive terminal exist, the GUI wins, and the TUI is only the fallback when no display is available. A command argument always beats every display mode.
+**Auto-detection remains default.** Config override is for users who explicitly want to force a mode. A remote session (SSH or Mosh) always uses the TUI, even when `DISPLAY` is set through X11 forwarding; otherwise, when both a display and an interactive terminal exist, the GUI wins, and the TUI is only the fallback when no display is available. A command argument always beats every display mode.
 
 | Condition | Result |
 |-----------|--------|
@@ -14607,14 +14607,14 @@ SQLite allows ONE writer at a time. Without the rules below, concurrent requests
 | Short transactions | A write transaction holds no network call, email send, file I/O, sleep or user callback. Target under 100 ms; `write` defaults to a 10 s deadline; only schema migrations and the other explicitly documented 5-minute atomic operations call `write_with_timeout(Duration::from_secs(300), f)`, which uses the same writer and retry path. The two operations the specification requires to be ONE atomic transaction, owner privacy deletion and PGP key rotation re-encryption (PART 11), are explicit exceptions to this target and to the batch limit below: each runs as one transaction under a dedicated 5-minute deadline, bounded by the owner's own rows or the stored reports, and keeps its crash-recovery marker inside the same transaction |
 | Rows are closed first | Rows from a query are fully read and closed before a write in the same flow: collect the ids, close, then write. A cursor held open across a write is a defect |
 | Batches | Cleanup, retention, audit purge and import work in batches of at most 500 rows per transaction, with a short yield between batches (the scheduler tasks of PART 19). `VACUUM` runs only from a maintenance task on the write handle, never inside a transaction and never during a request |
-| Hot counters | Rate-limit counters, request metrics, session `last_used` and other per-request bookkeeping are NOT written per request. They live in memory and one goroutine flushes them every 30 s and on shutdown, in one transaction per database file (a single transaction cannot span `server.db` and `users.db`): a failed flush of one file leaves its counters in memory for the next flush and never blocks or rolls back the other. `last_used` (a token's `last_used_at`, and a session's where the template has sessions) is updated only when the stored value is older than 60 seconds and then reaches the database with the next flush, so a token or session is written at most once a minute |
+| Hot counters | Rate-limit counters, request metrics, session `last_used` and other per-request bookkeeping are NOT written per request. They live in memory and one task flushes them every 30 s and on shutdown, in one transaction per database file (a single transaction cannot span `server.db` and `users.db`): a failed flush of one file leaves its counters in memory for the next flush and never blocks or rolls back the other. `last_used` (a token's `last_used_at`, and a session's where the template has sessions) is updated only when the stored value is older than 60 seconds and then reaches the database with the next flush, so a token or session is written at most once a minute |
 | Retry | `write` makes at most 5 attempts (the first one and 4 retries) on a busy or locked error (`SQLITE_BUSY`, `SQLITE_LOCKED` and their extended codes) with exponential backoff (25 ms base, doubled each time) plus jitter, always inside the context deadline. A callback is never retried after its commit succeeded |
 | One process | Only the server process writes the file. A CLI or `--maintenance` command that runs while the server is up uses the same store helper (same pragmas, same busy timeout, short transactions). A second server instance is refused by the PID check; `--maintenance restore` requires the server to be stopped (the WebUI and API restore run the same flow inside the running server, see "Restore Behavior"; they exist only when PART 28 is implemented, and without it restore is CLI only). A CLI or `--maintenance` command started as root drops to `{internal_name}:{internal_name}` (after creating any missing directory and repairing ownership as start steps 8b-8d do) BEFORE it opens the database or writes any app file, so no `-wal`, `-shm`, database, backup, key or `secrets.yml` file is ever left owned by root (the ONE exception is the step that replaces the installed binary, `--update yes` and the install step of `--maintenance update`: it stays root because replacing the binary needs it, and it touches only the binary path and its temporary sibling; every other update command, `--update check` and `--update branch` included, drops to the service user like any other command before it writes update state or `server.yml`): such a file makes every write of the server fail with `attempt to write a readonly database` (or a permission error) until the next start repairs it |
 | Location | A local disk only, never NFS, SMB or a FUSE mount. The `-wal` and `-shm` files stay next to the database. In Docker the data volume is a local volume or bind mount |
 | Backups | The SQLite online backup API or `VACUUM INTO` through the write handle, never `cp` of a live file |
 | Shutdown | After in-flight requests drain: `PRAGMA wal_checkpoint(TRUNCATE)`, then close `read pool`, then `write pool` |
 | Observability | A write that waited more than 1 s logs WARN `db.busy` with `wait_ms` and the caller (never SQL parameters). The metrics `db_busy_total` and `db_write_wait_seconds` are exported (PART 19 → "Database Metrics") |
-| Test | A concurrency test runs 20 writer goroutines and 20 reader goroutines for 10 s against a temporary database and asserts zero `database is locked` errors; a failure test makes the callback fail, makes the commit fail and (Rust) drops the write future between BEGIN and COMMIT, and asserts each time that the next write succeeds (the write connection is never left inside a transaction); and a path test opens the database from a `file:///` URL and an absolute path and asserts both reach the same file |
+| Test | A concurrency test runs 20 writer tasks and 20 reader tasks for 10 s against a temporary database and asserts zero `database is locked` errors; a failure test makes the callback fail, makes the commit fail and (Rust) drops the write future between BEGIN and COMMIT, and asserts each time that the next write succeeds (the write connection is never left inside a transaction); and a path test opens the database from a `file:///` URL and an absolute path and asserts both reach the same file |
 
 ```rust
 use futures::future::BoxFuture;
@@ -15121,7 +15121,7 @@ When `DEBUG=true` is active and an error occurs, the canonical error body (PART 
 | Compression bombs | Abort and delete the partial output when the expanded-to-compressed ratio exceeds `100:1` (project-defined) or any size limit above is exceeded; count bytes and files while streaming, never trust archive headers |
 | Permissions | Normalize extracted file modes to safe defaults; never preserve executable bits unless the feature explicitly needs them |
 | Overwrite policy | Do not overwrite existing files outside an explicit replace flow |
-| Input kinds | The import limits and the body-cap exception of "Request Limits" apply to a route that RECEIVES archive bytes (an upload). An import that reads an archive from a server-side file path, or fetches one from a URL, follows the same extraction rules and the same import size limits: the size of the file on disk, or the bytes counted while streaming a download, is checked against the import archive size limit before and while extracting, and the route keeps `limit.max_body_size` because its own body is a small JSON or form document naming the source. A route whose input is a database DSN or another non-archive source (a migration API) extracts nothing and has no import limits. IDEA.md `### API routes` names the input kind of every import route (upload, server-side path, URL or DSN); without it the route is not built ("Routes that only IDEA.md names") |
+| Input kinds | The import limits and the body-cap exception of "Request Limits" apply to a route that RECEIVES archive bytes (an upload). An import that reads an archive from a server-side file path, or fetches one from a URL, follows the same extraction rules and the same import size limits: the size of the file on disk, or the bytes counted while streaming a download, is checked against the import archive size limit before and while extracting, and the route keeps `limit.max_body_size` because its own body is a small JSON or form document naming the source. A route whose input is a database DSN or another non-archive source (a migration API) extracts nothing and has no import limits. IDEA.md `### API routes` names the input kind of every import route (upload, server-side path, URL or DSN); without it the route is not built |
 
 **Default posture:** if the project does not explicitly need archive upload/import/extract, do NOT implement it.
 
@@ -17802,9 +17802,9 @@ if !constant_time_eq(got.as_bytes(), want.as_bytes()) {
 }
 ```
 
-**Inbound webhooks (only the receivers IDEA.md declares).** The template defines no inbound route; a receiver that IDEA.md names (a CI or git-host event, for example) follows this contract and its own request and response contract ("Routes that only IDEA.md names"). The per-webhook route is `POST /hooks/{webhook_id}` unless IDEA.md names another path for the receiver (for example `/api/{api_version}/webhooks/{provider}/{webhook_id}`). A named per-webhook path changes only where the route is mounted, never the model: it always ends in `{webhook_id}`, and a `{provider}` segment only selects the signature scheme below and must equal the provider stored with the webhook (otherwise `404`). The route is unauthenticated by session and exempt from CSRF like every machine route. There are two shapes; every secret belongs to exactly one webhook and never to `server.yml` or a code constant.
+**Inbound webhooks (only the receivers IDEA.md declares).** The template defines no inbound route; a receiver that IDEA.md names (a CI or git-host event, for example) follows this contract and its own request and response contract. The per-webhook route is `POST /hooks/{webhook_id}` unless IDEA.md names another path for the receiver (for example `/api/{api_version}/webhooks/{provider}/{webhook_id}`). A named per-webhook path changes only where the route is mounted, never the model: it always ends in `{webhook_id}`, and a `{provider}` segment only selects the signature scheme below and must equal the provider stored with the webhook (otherwise `404`). The route is unauthenticated by session and exempt from CSRF like every machine route. There are two shapes; every secret belongs to exactly one webhook and never to `server.yml` or a code constant.
 
-**Per webhook** (`.../{webhook_id}`, for receivers that several accounts register): `{webhook_id}` is an opaque random identifier that selects the webhook, its owning account and its secret, never anything read from the body. The secret is 32 random bytes generated by the server, shown once at creation and stored as an `enc:v1:` value in the webhook's row, never in a log or a response afterwards. IDEA.md declares the creation, rotation and revocation routes with their full contract; a per-webhook receiver whose IDEA.md names no such registration is not built, and the gap is reported like any incomplete route ("Routes that only IDEA.md names"). Rotation creates a new secret and keeps the previous one valid for 10 minutes; revoking deletes the webhook, and later deliveries and an unknown `{webhook_id}` answer `404`.
+**Per webhook** (`.../{webhook_id}`, for receivers that several accounts register): `{webhook_id}` is an opaque random identifier that selects the webhook, its owning account and its secret, never anything read from the body. The secret is 32 random bytes generated by the server, shown once at creation and stored as an `enc:v1:` value in the webhook's row, never in a log or a response afterwards. IDEA.md declares the creation, rotation and revocation routes with their full contract; a per-webhook receiver whose IDEA.md names no such registration is not built, and the gap is reported like any incomplete route. Rotation creates a new secret and keeps the previous one valid for 10 minutes; revoking deletes the webhook, and later deliveries and an unknown `{webhook_id}` answer `404`.
 
 **One per provider** (`/api/{api_version}/webhooks/{provider}`, with no `{webhook_id}`): the installation has ONE webhook for that provider; `{provider}` selects the webhook, its signature scheme and its secret, and its owner is the installation (the Server Admins), never an account. The secret is the project-specific secret `webhooks.{provider}.secret` of `secrets.yml` ("Secrets File"), its ONLY storage: the server generates it at start when the key is absent (32 random bytes), so the route is live from the first start; it is read only from `secrets.yml` as root (no API, page or log ever shows it), is shared by every node of a cluster like every key of that file, and is compared in constant time. Rotation and the revocation of a leaked value are the same step: blank the key and restart; the new value replaces the old one at that restart with no grace period, so the provider's configuration is updated right after. A `{provider}` that IDEA.md does not name answers `404`. IDEA.md declares no registration routes for this shape, only the provider and its events.
 
@@ -25130,7 +25130,7 @@ fn next_theme(current: &str) -> &'static str {
 </div>
 ```
 
-No JS required — the button is a real form submit whose target is the server-computed next mode (dark → light → auto → dark; see "Theme Cycle Logic"), so repeated clicks keep cycling; it sets the `theme` cookie server-side and redirects back (303 See Other), exactly like the authenticated theme toggle. External JS may preview the theme class instantly but never replaces the submit (progressive enhancement, not a requirement).
+No JS required — the button is a real form submit whose target is the server-computed next mode (dark → light → auto → dark), so repeated clicks keep cycling; it sets the `theme` cookie server-side and redirects back (303 See Other), exactly like the authenticated theme toggle. External JS may preview the theme class instantly but never replaces the submit (progressive enhancement, not a requirement).
 
 ### User Menu
 
@@ -26301,7 +26301,7 @@ Set-Cookie: lang=fr; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly
 Preferences aren't tied to identity — any two guests who set the same `theme`/`lang` produce the same code/URL, because the code/URL *is* the preference values, not a lookup key. This lets a preference be carried to a new browser/device without an account and without the server ever storing anything.
 
 - `theme`, `lang`, and every app-specific `{project_name}_pref_*` cookie are exportable — export/import round-trips the full guest preference set, not just theme/lang. `cookie_consent` and `ccpa_opt_out` are NEVER included — consent is a per-browser legal acknowledgment that must be re-affirmed on each device, not a portable preference. `{project_name}_build` is NEVER included — it is a device-local cache-purge stamp. Credential cookies (session, CSRF, and any owner/linked token cookie) are NEVER exportable — tokens are credentials, not preferences.
-- Guest preferences live at `/server/preferences` (mirrors the authenticated `/server/{admin_path}/{admin_username}/preferences` pattern minus the identity segment, since guests have none), API-mirrored at `/api/{api_version}/server/preferences` — the sync page and its import action live under `/server/preferences/sync`, never the standalone `/prefs/*` path, nor bare `/preferences` without the `/server` prefix. `preferences` MUST be added to the `{admin_path}` reserved-word list (see "Route Conflict Detection") so an operator can never set `admin_path=preferences` and collide with it. If an old/non-canonical route (e.g. a bare `/preferences` or `/prefs/*`) exists in already-written code, delete it outright and update all callers to `/server/preferences` — never keep it as a redirect or alias "for backward compatibility" (see "Canonical Terms Only").
+- Guest preferences live at `/server/preferences` (mirrors the authenticated `/server/{admin_path}/{admin_username}/preferences` pattern minus the identity segment, since guests have none), API-mirrored at `/api/{api_version}/server/preferences` — the sync page and its import action live under `/server/preferences/sync`, never the standalone `/prefs/*` path, nor bare `/preferences` without the `/server` prefix. `preferences` MUST be added to the `{admin_path}` reserved-word list (see "Route Conflict Detection") so an operator can never set `admin_path=preferences` and collide with it. If an old/non-canonical route (e.g. a bare `/preferences` or `/prefs/*`) exists in already-written code, delete it outright and update all callers to `/server/preferences` — never keep it as a redirect or alias "for backward compatibility".
 - **Export** (`GET /server/preferences/sync`, API-mirrored at `GET /api/{api_version}/server/preferences/sync`, rendered inline on the sync page per rule 13), **Import** (`GET /server/preferences/sync/import`, API-mirrored at `GET /api/{api_version}/server/preferences/sync/import`, via the sync page's `code` field per rule 14), **Save** (`POST /server/preferences`, API-mirrored at `POST /api/{api_version}/server/preferences`) and the sync form (`POST /server/preferences/sync`) follow the exact contract below. Every value, name, status and field in it is fixed — implement it as written; never invent alternative parameter names, JSON fields, routes (`/server/preferences/save`, `/prefs/*`) or formats.
 - No account, no DB row, no user-preferences table is needed for this flow — decode → validate → set cookie → respond happens in the one request; nothing is written or looked up server-side.
 
@@ -35656,7 +35656,7 @@ docker run --rm \
 | **Duration** | Connection check: hold the full target for 2 to 3 minutes after the ramp (3 minutes by default), never longer unless the user asks for it. Soak (part of the acceptance run): 2 minutes right after the connection check, under a steady load whose connection count and request rate are written in the report (default: 10% of the connection target, each connection sending one health request per interval); the memory and handle criteria below are measured over it against its own baseline (the Soak phase row). Long soak: 24 hours under the same load, ONLY when the user explicitly asks for it; it is never part of an automatic test, a checklist pass, a CI job or the acceptance run |
 | **Pass: connections** | At the end of the hold at least 99.9% of the target connections are established and received a valid response, at the end of the soak at least 99.9% of the soak share are, and the process did not crash, restart or get killed |
 | **Pass: latency** | The p99 of the health request during the hold is at most twice the p99 measured with 1% of the target open |
-| **Pass: memory and handles** | After the warm-up of each phase (the hold: the ramp and its first 10%; the soak: the closes and its first 10%) resident memory, the open-descriptor count and the goroutine or thread count each stay within 10% of their value at the end of that warm-up, with no steadily rising trend over the rest of the phase |
+| **Pass: memory and handles** | After the warm-up of each phase (the hold: the ramp and its first 10%; the soak: the closes and its first 10%) resident memory, the open-descriptor count and the task or thread count each stay within 10% of their value at the end of that warm-up, with no steadily rising trend over the rest of the phase |
 | **Output** | The run writes its report outside the project tree ("Temporary Directory Structure"), and a failed run names the first criterion that failed |
 
 **Concrete internal task-pool cap:** the bounded worker pool for internal CPU-bound tasks MUST have a real configured bound; it is separate from HTTP handler admission, which uses `limit.max_active_requests` above. Never spawn one unbounded task per request or connection.
@@ -35852,25 +35852,6 @@ trap 'rm -rf "$RUN_DIR"' EXIT INT TERM
 `mktemp` is allowed only for a disposable child under this one root when concurrent runs need isolation. Save its exact path and clean only that run directory. Never make run-specific copies of a language cache (`cargo-cache-fresh`, `test-cargo-cache`, `build-cargo-cache`, or similar); every build and test uses the same cache path for that project and language. Persistence between jobs or runs through a provider cache is optional; every job must succeed from a cold cache.
 
 ### Runtime code uses the same stable root
-
-**Go:**
-```go
-func projectTempRoot(projectOrg, internalName string) (string, error) {
-    base := os.Getenv("TMPDIR")
-    if base == "" {
-        home, err := os.UserHomeDir()
-        if err != nil {
-            return "", fmt.Errorf("resolve home directory for temp root: %w", err)
-        }
-        base = filepath.Join(home, ".local", "tmp")
-    }
-    root := filepath.Join(base, projectOrg, internalName)
-    if err := os.MkdirAll(root, 0o700); err != nil {
-        return "", fmt.Errorf("create project temp root: %w", err)
-    }
-    return root, nil
-}
-```
 
 **Rust:**
 ```rust
@@ -47231,6 +47212,16 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 - [ ] A staged update carries the version selector `{project_name}.new.version`, deleted at the swap, on failure and before a new staging
 - [ ] The previous stable tag is found for every stable form (`1.2.3`, `v1.2.3`, `V1.2.3`), beta excluded; GitLab schedules carry `SCHEDULE_TARGET` (`binary` or `image`)
 - [ ] A client built without GUI support maps a detected GUI to the TUI and answers `gui_unavailable` for `display.mode: gui`
+
+## No Migrations and Reset Checklist
+
+- [ ] No migration code exists: no migration files, tools, conversions, backfills or legacy key handling ("No Migrations")
+- [ ] Every table is written in its final form; no `ADD COLUMN` older than the reset cutoff
+- [ ] The version is recorded at first run as `template_version`
+- [ ] The reset exists only when `SPEC.md` sets `app_reset` truthy; `AppReset` and `AppResetCutoff` are build-time constants and a test fails when they disagree with `SPEC.md`
+- [ ] Step 0 runs in the written order: paths, read configuration, connect, compare records, reset the database, wipe directories, continue; nothing is wiped when the database reset fails
+- [ ] After a wipe the connection settings, `ssl/`, `tor/`, `i2p/` and the audit log remain; README and docs warn that the reset is destructive
+- [ ] After a newer reset cutoff the generated Markdown was regenerated, `IDEA.md` updated and `SPEC.md` checked
 
 ## Quality Checklist
 
