@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST API Specification - 0.0.202612311025
+# {PROJECT_NAME} RUST API Specification - 0.0.202612311039
 
 **Name**: {project_name}
 
@@ -8690,6 +8690,7 @@ The `Expires` line of `security.txt` is calculated at generation, one year ahead
 |-----|---------|-------------|-------------|
 | `security.blocklists.enabled` | `true` | | Block addresses on threat lists |
 | `security.blocklists.sources` | `[]` | | Lists added to the built-in `firehol_level1`, which is always active |
+| `security.blocklists.message` | `""` | | Text a blocked visitor sees; empty uses the translated `errors.forbidden` |
 | `security.ip_block.addresses` | `[]` | | IPs and CIDR ranges that are always blocked |
 | `security.allowlist` | `[]` | | IPs and CIDR ranges that skip blocklists, country rules and rate limits; entries are `cidr` with an optional `description`, or a bare string ("Allowlist", PART 12) |
 | `security.encryption_key` | `""` | | Key that encrypts stored secrets (base64, 32 bytes); generated at first run, never edited by hand (secret) |
@@ -9044,7 +9045,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | **Never generated** | Credentials that someone else issues stay empty until the operator sets them: `notify.email.smtp.password`, `db.cache.password`, `db.token`, `db.url` and `db.cache.url` with a credential in them, `page.contact.captcha.secret_key`, `ssl.letsencrypt.dns.credentials`, `backup.encryption.password`, the webhook URLs and every project-specific credential that someone else issues (the secret of an inbound one-per-provider webhook, `webhooks.{provider}.secret`, is not one: the server issues it and generates it, see "Generated"); remote Loki credentials (`metric.loki.push_token`, `metric.loki.user` and `metric.loki.password`) |
 | **Rotation** | Blank a generated key in `secrets.yml` and restart: a new value is generated. `--maintenance secret rotate {name}` rotates `installation_secret` or the encryption key with their grace periods (PART 11); those are the only two with a manual rotation, while `cookie_signing_key` and `csrf_token_secret` rotate automatically and any other name is rejected with a usage error |
 | **Written by** | The server writes the FILE-based secrets (every key of this list; PART 11 keeps three others in `app_secrets`) to `secrets.yml` and ONLY there, never to `server.yml` and never to a drop-in (this limits what the server writes; an operator may still hand-write a value elsewhere, see "Operator-set values"): the first-run `server.operator_token`, `security.encryption_key` with its version, and its rotation (`--maintenance secret rotate encryption_key`). The `app_secrets` rows (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`) are written to the database only (never to a file): `server.db` when the primary is SQLite, or the remote primary database when there is one, where the encrypted local mirror then holds a read-only copy refreshed by the sync ("Local SQLite Mirror" → "Secrets while degraded"; the remote copy always wins, and a backup takes the primary's rows, never the mirror's); a rotation of `installation_secret` (`--maintenance secret rotate installation_secret`) updates its row there |
-| **Operator-set values** | An operator MAY write a secret key in `server.yml` or a drop-in (for example from configuration management). At the next start the server moves it to `secrets.yml` (the ONE move between files the server ever makes, "Configuration Files"), where it wins over any other file; the source file is rewritten in place without that key, after a `.bak` copy. A value may also be an environment reference such as `${DB_TOKEN}`, which is moved like any other value. A plaintext DNS credential is encrypted as `enc:v1:` in `secrets.yml` by that same write, so it is never left as plaintext in `server.yml` or a drop-in. The key file path `DNSUPDATE_TSIG_FILE` is the one `dns_credentials` entry that is no credential: it is neither moved nor encrypted and stays where the operator put it. So `secrets.yml` is where a secret lives at rest, and a secret in `server.yml` or a drop-in is a hand-off that ends at the next start. **A source the server cannot rewrite** (a symlinked drop-in, "Nested links", or a read-only file) is the exception: the value is read and used from there, is not copied to `secrets.yml`, and ONE `WARN` at each start names the key and the file |
+| **Operator-set values** | An operator MAY write a secret key in `server.yml` or a drop-in (for example from configuration management). At the next start the server moves it to `secrets.yml` (the ONE move between files the server ever makes, "Configuration Files"), where it wins over any other file; the source file is rewritten in place without that key, after a `.bak` copy. A value may also be an environment reference such as `${DB_TOKEN}`, which is moved like any other value. A plaintext DNS credential is encrypted as `enc:v1:` in `secrets.yml` by that same write, so it is never left as plaintext in `server.yml` or a drop-in. The key file path `DNSUPDATE_TSIG_FILE` is the one `ssl.letsencrypt.dns.credentials` entry that is no credential: it is neither moved nor encrypted and stays where the operator put it. So `secrets.yml` is where a secret lives at rest, and a secret in `server.yml` or a drop-in is a hand-off that ends at the next start. **A source the server cannot rewrite** (a symlinked drop-in, "Nested links", or a read-only file) is the exception: the value is read and used from there, is not copied to `secrets.yml`, and ONE `WARN` at each start names the key and the file |
 | **Misplaced secret** | At start, if `server.operator_token` or `security.encryption_key` is found in `server.yml` and `secrets.yml` does not hold it, the server writes `secrets.yml` first (atomic, `0600`, fsynced) and only then rewrites `server.yml` without those keys, so a secret is never in both files and never lost |
 | **Early read** | The early peek (PART 8 startup, steps 7 and 8e) runs only after the mode check of step 7 (`enforcePrivate`) and never opens `secrets.yml`: it reads only `data.dir`, `logging.dir`, `cache.dir` and `backup.dir` at step 7 plus `update.branch` (the channel whose version format step 7b checks; absent or invalid means `stable`), and `server.port`, `server.address`, `server.daemonize` and `server.pid_file`, plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`. The only separate system-mode pre-drop reads are `logging.audit_log.group` and `logging.audit_log.file`, from the merged `server.yml`/`server.d/` view, for audit-log permissions (PART 8 step 8d2), and the one path `ssl.letsencrypt.dns.credentials.DNSUPDATE_TSIG_FILE`, from the same view, for the DNS key file import (PART 8 step 8d4); user mode loads them with the rest of configuration, ignores a nonempty group with one warning, and keeps user-mode permissions |
 | **Permissions** | Always `0600` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at start, and a file whose mode cannot be changed follows the read-only rule of the `server.yml` Permissions row |
@@ -16357,12 +16358,12 @@ Server-Timing: db;dur=12.4, render;dur=3.1, total;dur=18.7
 
 | `IDEA.md` declares | Headers auto-tightened |
 |--------------------|------------------------|
-| `audience: children` OR `compliance: coppa` | COOP=`same-origin`, CORP=`same-site`, `honor_sec_gpc=true`, `clear_site_data.reload_tabs=true`, Permissions-Policy locks all sensors/camera/mic/geo to `()`, Referrer-Policy=`no-referrer` |
-| `compliance: hipaa` OR `data_class: phi` | CORP=`same-origin`, `server_timing_in_debug_only=true` (already default), Cache-Control=`no-store, no-cache` on PHI endpoints (PART 14), `honor_sec_gpc=true` |
+| `audience: children` OR `compliance: coppa` | COOP=`same-origin`, CORP=`same-site`, `web.headers.honor_gpc=true`, `clear_site_data.reload_tabs=true`, Permissions-Policy locks all sensors/camera/mic/geo to `()`, Referrer-Policy=`no-referrer` |
+| `compliance: hipaa` OR `data_class: phi` | CORP=`same-origin`, `server_timing_in_debug_only=true` (already default), Cache-Control=`no-store, no-cache` on PHI endpoints (PART 14), `web.headers.honor_gpc=true` |
 | `compliance: pci-dss` OR `data_class: cardholder` | COEP=`require-corp`, COOP=`same-origin`, frame-ancestors=`'none'` on payment pages, Referrer-Policy=`no-referrer`, X-Frame-Options=`DENY` on payment pages |
-| `compliance: gdpr` OR `compliance: ccpa` OR `compliance: ukgdpr` OR `compliance: lgpd` | `honor_sec_gpc=true`, `clear_site_data.consent_withdrawal=true` (already default), Referrer-Policy=`strict-origin-when-cross-origin` (already default) |
+| `compliance: gdpr` OR `compliance: ccpa` OR `compliance: ukgdpr` OR `compliance: lgpd` | `web.headers.honor_gpc=true`, `clear_site_data.consent_withdrawal=true` (already default), Referrer-Policy=`strict-origin-when-cross-origin` (already default) |
 | `compliance: glba` OR `audience: financial` | as PCI-DSS + Referrer-Policy=`no-referrer`, COOP=`same-origin-allow-popups` (preserves OAuth/SSO pop-ups) |
-| `compliance: ferpa` OR `data_class: education_records` | CORP=`same-origin`, `honor_sec_gpc=true`, Permissions-Policy locks tracking proposals (already default) |
+| `compliance: ferpa` OR `data_class: education_records` | CORP=`same-origin`, `web.headers.honor_gpc=true`, Permissions-Policy locks tracking proposals (already default) |
 | `uses_sharedarraybuffer: true` OR `uses_wasm_threads: true` | COOP=`same-origin`, COEP=`require-corp` (unlocks `crossOriginIsolated=true`) |
 | `embeds_third_party: true` (default for general-audience apps) | leave at defaults — `unsafe-none` / `cross-origin` |
 
@@ -16925,7 +16926,7 @@ Security: {security_contact}
 
 ### Web Configuration (config file)
 
-**robots.txt and security.txt are configured via config file (see `web.robots` and `web.security` sections above).**
+**robots.txt and security.txt are configured via config file (see `web.robots` and `web.security_txt` sections above).**
 
 **Well-Known Overview (read-only metadata and previews; `/.well-known` itself has no settings):**
 
@@ -17361,7 +17362,7 @@ Remote delivery is optional and disabled by default. Local log files remain the 
 
 **Loki sink.** Send batches with `POST` to the configured full push URL, which MUST end in `/loki/api/v1/push`. The standard JSON request uses `Content-Type: application/json` and the Loki `{"streams":[{"stream":{...},"values":[["<unix-epoch-nanoseconds>","<log-line>"]] }]}` shape; timestamps are decimal nanosecond strings. An implementation may use Loki's Snappy-compressed Protocol Buffer request format instead. Use low-cardinality labels only (for example `service`, `environment`, and `level`); never use request IDs, user IDs, IP addresses, or paths as labels. Send tenant identity in `X-Scope-OrgID` when configured. Loki authorization is deployment-specific: support bearer and HTTP Basic credentials, store credentials only in `secrets.yml`, and never place them in the URL. HTTPS is recommended. HTTP is allowed only when the URL's host is a loopback or private-network address (a trusted network): that is the one exception this template makes to the server-side fetch rule of PART 5 (HTTPS only), it applies only to the operator-set `metric.loki.url`, never to a URL a request or a user supplies, and a public host must use HTTPS. This outbound `POST` sink is separate from `GET /server/metrics/loki`, which remains a read-only delivery-status resource and never accepts or returns log streams.
 
-**Remote syslog sink.** The existing `security.log` `syslog` option is a built-in RFC 5424 **format**; by itself it does not send anything to a remote collector. This sink adds remote transport. Emit RFC 5424 messages regardless of the local file format, including its PRI value (`facility * 8 + severity`), timestamp, hostname, app name, process ID, message ID, structured data and correctly escaped message. Map application levels to syslog severity consistently (`error` to `err`, `warn` to `warning`, `info` to `informational`, and `debug`/`trace` to `debug`); security events may use a more severe event-specific mapping. Support UDP per RFC 5426 (default port 514; one message per datagram, best-effort delivery), plain TCP with octet-counting framing per RFC 6587 (default port 514), and TLS over TCP per RFC 5425 (default port 6514). If `address` omits a port, use the transport default (UDP/TCP `514`, TLS `6514`); an explicit port overrides it. An address that starts with `/` is a Unix socket path: it is valid only with `udp` or `tcp` (a `tls` transport with a socket path is rejected at validation), takes no port, and is sent as datagram (`udp`) or stream (`tcp`) messages. TLS certificate and hostname verification are enabled by default; require TLS 1.2 or newer and support an optional custom CA and mutual TLS client certificate. Resolve `tls_ca_file`, `tls_client_cert_file` and `tls_client_key_file` inside `{config_dir}/ssl/`; the client private key is mode `0600`. Back up referenced files and restore them to the same paths. Plain UDP/TCP carry no confidentiality or peer authentication; TLS is the recommended transport. Call the setting `tls`, never `SSL`.
+**Remote syslog sink.** The existing `security.log` `syslog` option is a built-in RFC 5424 **format**; by itself it does not send anything to a remote collector. This sink adds remote transport. Emit RFC 5424 messages regardless of the local file format, including its PRI value (`facility * 8 + severity`), timestamp, hostname, app name, process ID, message ID, structured data and correctly escaped message. Map application levels to syslog severity consistently (`error` to `err`, `warn` to `warning`, `info` to `informational`, and `debug`/`trace` to `debug`); security events may use a more severe event-specific mapping. Support UDP per RFC 5426 (default port 514; one message per datagram, best-effort delivery), plain TCP with octet-counting framing per RFC 6587 (default port 514), and TLS over TCP per RFC 5425 (default port 6514). If `address` omits a port, use the transport default (UDP/TCP `514`, TLS `6514`); an explicit port overrides it. An address that starts with `/` is a Unix socket path: it is valid only with `udp` or `tcp` (a `tls` transport with a socket path is rejected at validation), takes no port, and is sent as datagram (`udp`) or stream (`tcp`) messages. TLS certificate and hostname verification are enabled by default; require TLS 1.2 or newer and support an optional custom CA and mutual TLS client certificate. Resolve `logging.syslog.tls.ca`, `logging.syslog.tls.cert` and `logging.syslog.tls.key` inside `{config_dir}/ssl/`; the client private key is mode `0600`. Back up referenced files and restore them to the same paths. Plain UDP/TCP carry no confidentiality or peer authentication; TLS is the recommended transport. Call the setting `tls`, never `SSL`.
 
 ```yaml
 logging:
@@ -20620,7 +20621,7 @@ CREATE TABLE IF NOT EXISTS health_request_buckets (
 |----------|-----------|-----------|------------|-----------------------------|---------|
 | `disabled` | `false` | `false` | empty | omitted | The network is not active on this instance: `tor.enabled` false or no `tor` binary (Tor), or `i2p.enabled` false or no provider found (I2P) |
 | `starting` | `true` | `false` | empty | `ok` | The provider was launched and is bootstrapping or building tunnels |
-| `healthy` | `true` | `true` | the address while `expose` is `true`, otherwise empty | `ok` | Serving at `hostname` |
+| `healthy` | `true` | `true` | the address while `publish_address` is `true`, otherwise empty | `ok` | Serving at `hostname` |
 | `unavailable` | `true` | `false` | empty | `degraded` | Active and the provider exists, but it is not serving: failed to start, bootstrap timeout, a directory permission problem, or the provider exited |
 
 - **`enabled` means "active on this instance", not "currently running".** Tor: `tor.enabled` is true AND a `tor` binary was found. I2P: `i2p.enabled` is true AND a provider was found.
@@ -22819,13 +22820,13 @@ Before proceeding, confirm you understand:
 
 | Rule | Detail |
 |------|--------|
-| YAML shape | `ssl.letsencrypt.dns.provider` is the lego provider name (the lowercase identifier on the lego DNS provider list, e.g. `cloudflare`). `dns_credentials` is ONE flat map of that provider's lego environment variable names to string values, e.g. `CF_DNS_API_TOKEN: "..."`; no nesting. A plaintext value in the YAML is an INPUT form only: at the next start it is rewritten to `secrets.yml` as `enc:v1:` values and removed from the YAML file, so `secrets.yml` is the canonical location. The one exception is `DNSUPDATE_TSIG_FILE`, a file path and no credential: it stays in plain text in `server.yml` or the drop-in that sets it, is never written to `secrets.yml`, and the provider never sees it ("Key file formats"); the other rules of this table (encryption, masking, rotation) concern the other entries; the two files merge key by key into the one map |
+| YAML shape | `ssl.letsencrypt.dns.provider` is the lego provider name (the lowercase identifier on the lego DNS provider list, e.g. `cloudflare`). `ssl.letsencrypt.dns.credentials` is ONE flat map of that provider's lego environment variable names to string values, e.g. `CF_DNS_API_TOKEN: "..."`; no nesting. A plaintext value in the YAML is an INPUT form only: at the next start it is rewritten to `secrets.yml` as `enc:v1:` values and removed from the YAML file, so `secrets.yml` is the canonical location. The one exception is `DNSUPDATE_TSIG_FILE`, a file path and no credential: it stays in plain text in `server.yml` or the drop-in that sets it, is never written to `secrets.yml`, and the provider never sees it ("Key file formats"); the other rules of this table (encryption, masking, rotation) concern the other entries; the two files merge key by key into the one map |
 | Encryption at rest | The same `enc:v1:` representation protects `backup.encryption.password` (PART 21): a plaintext value is encrypted at the next start exactly as below, and an `enc:v1:` value that cannot be decrypted (the encryption key was lost) makes scheduled backups fail closed with `backup.password_unreadable` instead of writing an unencrypted archive. A plaintext value an operator writes is accepted at load and rewritten in place, in `secrets.yml` (where the server has already moved it, "Secrets File"), atomically and `0600` (PART 8 private paths), as `enc:v1:{base64 of nonce + AES-256-GCM ciphertext}` under `security.encryption_key`. A value that starts with `enc:v1:` is decrypted in memory only. A value is never logged, never returned by the API, and shown as `********` in every view and bundle |
-| Provider registry | The server holds a built-in registry: a `DnsProvider` trait (`present(fqdn, value)`, `cleanup(fqdn, value)`, `propagation_timeout()`) and `provider_by_name(name, &HashMap<String, String>) -> Result<Box<dyn DnsProvider>, AppError>`. A provider's credential variables use lego's names (the table below, `rfc2136` with the `DNSUPDATE_*` names), so one `dns_credentials` map works on a Go node and a Rust node alike. A missing or invalid variable is reported by NAME only, never a value. An unknown `dns_provider` is an error that lists the registered names. Adding a provider is one module plus one row in the table below |
+| Provider registry | The server holds a built-in registry: a `DnsProvider` trait (`present(fqdn, value)`, `cleanup(fqdn, value)`, `propagation_timeout()`) and `provider_by_name(name, &HashMap<String, String>) -> Result<Box<dyn DnsProvider>, AppError>`. A provider's credential variables use lego's names (the table below, `rfc2136` with the `DNSUPDATE_*` names), so one `ssl.letsencrypt.dns.credentials` map works on a Go node and a Rust node alike. A missing or invalid variable is reported by NAME only, never a value. An unknown `ssl.letsencrypt.dns.provider` is an error that lists the registered names. Adding a provider is one module plus one row in the table below |
 | Passing credentials | Only to the provider constructor: the values are read from the decrypted map into the provider object and are never written to a file or put in the process environment |
 | Validation | At startup and before every certificate request the provider is constructed (no DNS record is touched). A failure makes the request fail with the variable name and logs at ERROR; no other challenge type is tried silently. Real proof of the credentials is a successful issuance |
-| `validated_at` | Server-written, never in YAML: the row `app_secrets.dns_validated_at` in the primary database (UTC ISO 8601), set when a certificate was issued or renewed through the provider and cleared when `dns_provider` or any `dns_credentials` value changes |
-| Key rotation | `dns_credentials` values depend on `security.encryption_key`; the rotation re-encrypts them (PART 11 → "Rotation contract") |
+| `validated_at` | Server-written, never in YAML: the row `app_secrets.dns_validated_at` in the primary database (UTC ISO 8601), set when a certificate was issued or renewed through the provider and cleared when `ssl.letsencrypt.dns.provider` or any `ssl.letsencrypt.dns.credentials` value changes |
+| Key rotation | `ssl.letsencrypt.dns.credentials` values depend on `security.encryption_key`; the rotation re-encrypts them (PART 11 → "Rotation contract") |
 
 **Common Providers (the registry minimum: all six are implemented; the variable names are lego's):**
 
@@ -22838,7 +22839,7 @@ Before proceeding, confirm you understand:
 | `namecheap` | `NAMECHEAP_API_USER`, `NAMECHEAP_API_KEY` (Namecheap also needs the caller's `ClientIp`: the provider finds it itself, lego's by its own lookup and a Rust provider from the server's discovered public IPv4 (`public_ip_refresh`), so there is no field for it; the operator adds the server's egress IP to the Namecheap API allow-list, and a rejected IP is reported by the error code, never with the key) |
 | `rfc2136` (alias `dnsupdate`) | `DNSUPDATE_NAMESERVER` and, for TSIG, `DNSUPDATE_TSIG_KEY`, `DNSUPDATE_TSIG_SECRET`, `DNSUPDATE_TSIG_ALGORITHM` ("RFC 2136 (dynamic DNS update)") |
 
-**Note:** Variable names follow [lego DNS providers](https://go-acme.github.io/lego/dns/). Rust supports exactly the registered providers, never "all"; a `dns_provider` outside the registry is rejected at load.
+**Note:** Variable names follow [lego DNS providers](https://go-acme.github.io/lego/dns/). Rust supports exactly the registered providers, never "all"; a `ssl.letsencrypt.dns.provider` outside the registry is rejected at load.
 
 #### RFC 2136 (dynamic DNS update)
 
@@ -22865,9 +22866,9 @@ Before proceeding, confirm you understand:
 | **Default algorithm** | When a key and secret are given and `DNSUPDATE_TSIG_ALGORITHM` is empty, the server sets `hmac-sha256.` itself: lego's own default is `hmac-sha1.`, which a SHA-256 key refuses. A `DNSUPDATE_TSIG_FILE` supplies its own algorithm; a file that names `hmac-md5.sig-alg.reg.int.` is rejected as unsupported, and the key is made again with `tsig-keygen -a hmac-sha256` |
 | **Key file formats** | The server reads `DNSUPDATE_TSIG_FILE` itself ("Key file import") and the provider never sees the file (the Go build's lego reader knows only the `tsig-keygen` format). The format follows the content. A line that starts `key ` marks a BIND key file (`key "name" { algorithm …; secret "…"; };`). A file with `dns_rfc2136_` keys is a certbot credentials file: `key = value` lines, `#` comments and blank lines; `dns_rfc2136_server` (a host name or an address), `dns_rfc2136_name` and `dns_rfc2136_secret` are required, `dns_rfc2136_port` is optional (default `53`), `dns_rfc2136_algorithm` is read without regard to case (`HMAC-SHA512` becomes `hmac-sha512.`), and `dns_rfc2136_sign_query` and any other key are ignored. The server and port fill `DNSUPDATE_NAMESERVER` only when that entry is empty, so an explicit value wins. A certbot file with no `dns_rfc2136_algorithm` means `HMAC-MD5` to certbot, and so does an explicit `HMAC-MD5`: both are refused, because no build supports MD5 (the operator adds `dns_rfc2136_algorithm = HMAC-SHA256` or the SHA-2 name the DNS server uses). Any other content is refused as an unknown format |
 | **Key file path** | The file must be a regular file (a symlink, a directory or a device is refused). It is read as given and is read-only to the server: never written, moved, copied or changed. One warning is logged when group or others can read it. A missing, unreadable or invalid file logs ONE error that names `DNSUPDATE_TSIG_FILE`, the path and a reason word, never a line of the file or the secret, and the start goes on with the settings as they were |
-| **Key file import** | The file is read at every start, once, by startup step 8d4 while the process is still root, so a root-owned `0600` file such as certbot's `/etc/certbot/dns.conf` is readable (a server started as a normal user reads it as that user). Only the path is read before the drop, from the merged `server.yml`/`server.d/` view (a path is not a secret, so this one `dns_credentials` entry lives in `server.yml` or a drop-in and never in `secrets.yml`; in Cluster Mode it is set in the node's own `server.yml`). The parsed values stay in memory until the full configuration load (step 13), which then creates or updates `DNSUPDATE_TSIG_KEY`, `DNSUPDATE_TSIG_SECRET` and `DNSUPDATE_TSIG_ALGORITHM` in `ssl.letsencrypt.dns.credentials`, and `DNSUPDATE_NAMESERVER` only when that entry is empty, through the same settings write as the admin panel (the secret is encrypted at rest as ever; an unchanged value is not rewritten). One `config.updated` event names the changed keys, never a value, with the actor `system`. While `DNSUPDATE_TSIG_FILE` is set the file is the source of those entries: an edit of them elsewhere is overwritten at the next start, and a changed file takes effect at the next start because a reload runs as the service user. After the import, issuance and renewal need no access to the file |
+| **Key file import** | The file is read at every start, once, by startup step 8d4 while the process is still root, so a root-owned `0600` file such as certbot's `/etc/certbot/dns.conf` is readable (a server started as a normal user reads it as that user). Only the path is read before the drop, from the merged `server.yml`/`server.d/` view (a path is not a secret, so this one `ssl.letsencrypt.dns.credentials` entry lives in `server.yml` or a drop-in and never in `secrets.yml`; in Cluster Mode it is set in the node's own `server.yml`). The parsed values stay in memory until the full configuration load (step 13), which then creates or updates `DNSUPDATE_TSIG_KEY`, `DNSUPDATE_TSIG_SECRET` and `DNSUPDATE_TSIG_ALGORITHM` in `ssl.letsencrypt.dns.credentials`, and `DNSUPDATE_NAMESERVER` only when that entry is empty, through the same settings write as the admin panel (the secret is encrypted at rest as ever; an unchanged value is not rewritten). One `config.updated` event names the changed keys, never a value, with the actor `system`. While `DNSUPDATE_TSIG_FILE` is set the file is the source of those entries: an edit of them elsewhere is overwritten at the next start, and a changed file takes effect at the next start because a reload runs as the service user. After the import, issuance and renewal need no access to the file |
 | **Unsigned updates** | With no TSIG key and secret the update is sent unsigned, which only a server that trusts the sender's address accepts; one warning says so (`rfc2136: unsigned update`) |
-| **Secrets** | `DNSUPDATE_TSIG_SECRET` and `DNSUPDATE_TSIG_GSS_PASSWORD` are encrypted at rest like every `dns_credentials` value; a missing or invalid variable is reported by NAME only |
+| **Secrets** | `DNSUPDATE_TSIG_SECRET` and `DNSUPDATE_TSIG_GSS_PASSWORD` are encrypted at rest like every `ssl.letsencrypt.dns.credentials` value; a missing or invalid variable is reported by NAME only |
 | **Errors** | A refused update (`REFUSED`, `NOTAUTH`, `NOTZONE`), a bad signature (`BADSIG`, `BADKEY`, `BADTIME`) and a timeout are reported as these words, never with the secret or the packet |
 | **Tests** | An in-process DNS server accepts a signed UPDATE and the test checks the INSERT then the REMOVE of the one TXT record, a wrong key (`BADSIG`), an unsigned update, a port-less nameserver (port 53), that a key and secret with no algorithm sign with `hmac-sha256.`, that a BIND key file and a certbot file with `HMAC-SHA512` give the same signed UPDATE, that a root-owned `0600` certbot file is imported at start and the file is left byte-identical, that a changed file updates the settings at the next start, that a certbot file with no algorithm line and a symlinked key file are refused, and that both the `DNSUPDATE_*` and the `RFC2136_*` spellings work |
 
@@ -22896,7 +22897,7 @@ zone "example.com" {
 };
 ```
 
-**Rust:** the provider is built in on `hickory-net` (the UPDATE client; Hickory 0.26 moved it out of `hickory-client`, which gets no further releases) and `hickory-proto` with the `dnssec-aws-lc-rs` feature (`aws-lc-rs`, which builds static), and they sign the TSIG with `hmac-sha256.`, `hmac-sha384.` and `hmac-sha512.`. Hickory's TSIG does not implement `hmac-sha224.`, `hmac-sha1.` or `hmac-md5.sig-alg.reg.int.`, and `gss-tsig.` (Kerberos) needs a system Kerberos library: none of the four is available in the Rust build, and `dns_credentials` that name one are rejected with the error `rfc2136: {algorithm} is not available in this build` (for example `rfc2136: gss-tsig is not available in this build`). The project does not write an HMAC fallback for the legacy algorithms; a peer that only speaks `hmac-sha224.` or `hmac-sha1.` needs the Go build or a SHA-256 key, and a peer that only speaks `hmac-md5.sig-alg.reg.int.` needs a new key because no build supports it. This is the only difference from the Go build.
+**Rust:** the provider is built in on `hickory-net` (the UPDATE client; Hickory 0.26 moved it out of `hickory-client`, which gets no further releases) and `hickory-proto` with the `dnssec-aws-lc-rs` feature (`aws-lc-rs`, which builds static), and they sign the TSIG with `hmac-sha256.`, `hmac-sha384.` and `hmac-sha512.`. Hickory's TSIG does not implement `hmac-sha224.`, `hmac-sha1.` or `hmac-md5.sig-alg.reg.int.`, and `gss-tsig.` (Kerberos) needs a system Kerberos library: none of the four is available in the Rust build, and `ssl.letsencrypt.dns.credentials` that name one are rejected with the error `rfc2136: {algorithm} is not available in this build` (for example `rfc2136: gss-tsig is not available in this build`). The project does not write an HMAC fallback for the legacy algorithms; a peer that only speaks `hmac-sha224.` or `hmac-sha1.` needs the Go build or a SHA-256 key, and a peer that only speaks `hmac-md5.sig-alg.reg.int.` needs a new key because no build supports it. This is the only difference from the Go build.
 
 ### FQDN Resolution
 
@@ -30459,19 +30460,19 @@ branding:
 
 | Field | Used In |
 |-------|---------|
-| `title` | `<title>` tag, header, emails, footer, Swagger UI |
-| `tagline` | The homepage lead (`.page-lead` under the `<h1>`, "Homepage Rendering"), meta description fallback |
-| `description` | Meta description, OpenGraph description, manifest, `llms.txt`; never the visible About page body (IDEA.md plus `branding.content.about`) |
-| `keywords` | Meta keywords tag |
-| `author` | Meta author tag |
-| `og_image` | OpenGraph/Twitter card image |
-| `twitter_handle` | Twitter card attribution |
-| `title_separator` | `<title>` (between title and tagline) |
-| `meta_tags` | Extra `<meta name>` tags |
-| `canonical` | `<link rel="canonical">` and `og:url` |
-| `noindex` | Meta robots and `X-Robots-Tag` on every route |
-| `opengraph.*` | `og:*` tags (`type`, `site_name`, on/off) |
-| `twitter.*` | `twitter:*` tags (`card`, `creator`, on/off) |
+| `branding.title` | `<title>` tag, header, emails, footer, Swagger UI |
+| `branding.tagline` | The homepage lead (`.page-lead` under the `<h1>`, "Homepage Rendering"), meta description fallback |
+| `branding.description` | Meta description, OpenGraph description, manifest, `llms.txt`; never the visible About page body (IDEA.md plus `branding.content.about`) |
+| `seo.keywords` | Meta keywords tag |
+| `seo.author` | Meta author tag |
+| `seo.opengraph.image` | OpenGraph/Twitter card image |
+| `seo.twitter.site` | Twitter card attribution |
+| `seo.title_separator` | `<title>` (between title and tagline) |
+| `seo.meta_tags` | Extra `<meta name>` tags |
+| `seo.canonical_url` | `<link rel="canonical">` and `og:url` |
+| `seo.noindex` | Meta robots and `X-Robots-Tag` on every route |
+| `seo.opengraph.*` | `og:*` tags (`type`, `site_name`, on/off) |
+| `seo.twitter.*` | `twitter:*` tags (`card`, `creator`, on/off) |
 
 **`branding` and `seo` hold exactly the keys in this table, in the example of "Branding Settings" and the `seo.verification`, `seo.sitemap.*` and `seo.feed.*` keys of the SEO section.** Project facts (feature lists, compatibility lists, links, long marketing copy) are project data defined by `IDEA.md` and built into the binary; they are never written to `server.yml`.
 
@@ -34053,18 +34054,18 @@ Retention is configured ONLY at `backup.retention.*` (PART 21); a scheduler task
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `max_backups` | 1 | Daily full backups to keep |
-| `keep_weekly` | 0 | Sunday backups retained separately; with 0, Sunday full/manual backups use daily `max_backups` retention |
-| `keep_monthly` | 0 | 1st of month (0 = disabled) |
-| `keep_yearly` | 0 | January 1st (0 = disabled) |
-| `max_total_size` | `10%` | Total backup size target; counts every file and preserves rolling restore sets; 0 = disabled |
+| `backup.retention.daily` | 1 | Daily full backups to keep |
+| `backup.retention.weekly` | 0 | Sunday backups retained separately; with 0, Sunday full/manual backups use daily `backup.retention.daily` retention |
+| `backup.retention.monthly` | 0 | 1st of month (0 = disabled) |
+| `backup.retention.yearly` | 0 | January 1st (0 = disabled) |
+| `backup.retention.max_size` | `10%` | Total backup size target; counts every file and preserves rolling restore sets; 0 = disabled |
 | Verify | Yes | All checks must pass |
 
 **What backup_daily creates (2 files per run):**
 - `{project_name}_backup_YYYY-MM-DD.tar.gz[.enc]` - Full backup (the state at the run's `T0`, named with its date)
 - `{project_name}-daily.tar.gz[.enc]` - Daily incremental
 
-With `max_backups: 1` the previous full also stays on disk until the next run, because today's incremental is based on it ("Incremental Backup Contract" → Base protection), so three files are on disk after a run.
+With `backup.retention.daily: 1` the previous full also stays on disk until the next run, because today's incremental is based on it ("Incremental Backup Contract" → Base protection), so three files are on disk after a run.
 
 **What backup_hourly creates (if enabled: +1 file):**
 - `{project_name}-hourly.tar.gz[.enc]` - Hourly incremental
@@ -35819,13 +35820,13 @@ Shown on:
 
 | Setting | Default | Valid | Description |
 |---------|---------|-------|-------------|
-| `max_backups` | 1 | ≥1 | Daily full backups to keep |
-| `keep_weekly` | 0 | ≥0 | Weekly backups (Sunday) - 0 = disabled |
-| `keep_monthly` | 0 | ≥0 | Monthly backups (1st) - 0 = disabled |
-| `keep_yearly` | 0 | ≥0 | Yearly backups (Jan 1st) - 0 = disabled |
-| `max_total_size` | `10%` | `N%`, `NG`, `0` | Total backup size target; counts all files and preserves rolling restore sets; 0 = disabled |
+| `backup.retention.daily` | 1 | ≥1 | Daily full backups to keep |
+| `backup.retention.weekly` | 0 | ≥0 | Weekly backups (Sunday) - 0 = disabled |
+| `backup.retention.monthly` | 0 | ≥0 | Monthly backups (1st) - 0 = disabled |
+| `backup.retention.yearly` | 0 | ≥0 | Yearly backups (Jan 1st) - 0 = disabled |
+| `backup.retention.max_size` | `10%` | `N%`, `NG`, `0` | Total backup size target; counts all files and preserves rolling restore sets; 0 = disabled |
 
-**Falsey Values (disable an optional retention field):** `0` and the falsy words of PART 5 "Boolean Handling" (`false`, `no`, `never`, `none`, `disable`, `off`, and the rest of that list). They apply to `keep_weekly`, `keep_monthly`, `keep_yearly` and `max_total_size` only. `max_backups` cannot be disabled: its valid range is ≥1, and `0` or a falsey word is invalid (warn and use the default `1`, see the validation table).
+**Falsey Values (disable an optional retention field):** `0` and the falsy words of PART 5 "Boolean Handling" (`false`, `no`, `never`, `none`, `disable`, `off`, and the rest of that list). They apply to `backup.retention.weekly`, `backup.retention.monthly`, `backup.retention.yearly` and `backup.retention.max_size` only. `backup.retention.daily` cannot be disabled: its valid range is ≥1, and `0` or a falsey word is invalid (warn and use the default `1`, see the validation table).
 
 **Configuration:**
 
@@ -35854,7 +35855,7 @@ The retention algorithm matches EVERY file the app creates in the backup dir:
 - `{project_name}-daily.tar.gz[.enc]` — daily incremental
 - `{project_name}-hourly.tar.gz[.enc]` — hourly incremental
 
-Timestamped manual backups (`{project_name}_backup_YYYY-MM-DD_HHMMSS`) count toward `max_backups` alongside daily fulls, sorted by date, oldest deleted first. Unclassified files matching `{project_name}_backup_*` are treated as daily full backups for retention purposes. The two rolling incremental files and any full named as their `base_backup` are protected from size pruning as specified below.
+Timestamped manual backups (`{project_name}_backup_YYYY-MM-DD_HHMMSS`) count toward `backup.retention.daily` alongside daily fulls, sorted by date, oldest deleted first. Unclassified files matching `{project_name}_backup_*` are treated as daily full backups for retention purposes. The two rolling incremental files and any full named as their `base_backup` are protected from size pruning as specified below.
 
 **Restore limits (`restore`), the operator's own disaster recovery (`--maintenance restore`):**
 
@@ -35887,7 +35888,7 @@ restore:
 
 **With hourly enabled: 4 files total** (+ hourly incremental from `backup_hourly` task)
 
-**With retention options:** `max_backups + keep_weekly + keep_monthly + keep_yearly + incrementals`
+**With retention options:** `backup.retention.daily + backup.retention.weekly + backup.retention.monthly + backup.retention.yearly + incrementals`
 
 **Backup Directory Fallback (`{backup_dir}` may be remote: NFS, SMB and the like):**
 
@@ -35916,7 +35917,7 @@ Not being able to read and write an app directory is a major bug. `{backup_dir}`
 5. Verify full backup (all checks must pass)
 6. If ALL verifications pass:
    - Apply retention policy (delete old backups per retention settings)
-   - Apply the max_total_size target: count all backup bytes, including rolling
+   - Apply the backup.retention.max_size target: count all backup bytes, including rolling
      incrementals and their bases; prune oldest unprotected full/manual archives
      while over target. Preserve each incremental and its base; if only protected
      restore sets remain over target, keep them and warn
@@ -35956,10 +35957,10 @@ Every backup is verified **immediately after creation** - backups must be 100% w
 │  BACKUP RETENTION                                                    │
 ├─────────────────────────────────────────────────────────────────────┤
 │                                                                      │
-│  Daily full backups (max_backups):    [1    ] ← required, ≥1        │
-│  Weekly backups (keep_weekly):        [0    ] ← 0 = disabled        │
-│  Monthly backups (keep_monthly):      [0    ] ← 0 = disabled        │
-│  Yearly backups (keep_yearly):        [0    ] ← 0 = disabled        │
+│  Daily full backups (daily):         [1    ] ← required, ≥1         │
+│  Weekly backups (weekly):            [0    ] ← 0 = disabled         │
+│  Monthly backups (monthly):          [0    ] ← 0 = disabled         │
+│  Yearly backups (yearly):            [0    ] ← 0 = disabled         │
 │                                                                      │
 │  [✓] Auto-delete old backups after successful backup                │
 │                                                                      │
@@ -35987,7 +35988,7 @@ Every backup is verified **immediately after creation** - backups must be 100% w
 
 | File | Description | Retention |
 |------|-------------|-----------|
-| `{project_name}_backup_YYYY-MM-DD.tar.gz[.enc]` | Full backup (the state at the run's `T0`) | Controlled by `max_backups` |
+| `{project_name}_backup_YYYY-MM-DD.tar.gz[.enc]` | Full backup (the state at the run's `T0`) | Controlled by `backup.retention.daily` |
 | `{project_name}-daily.tar.gz[.enc]` | Daily incremental (cumulative changes since the previous full - see Incremental Backup Contract) | Always 1 (replaced each run) |
 
 **The separate `backup_hourly` task (disabled by default) creates one additional file when enabled:**
@@ -36003,7 +36004,7 @@ Every backup is verified **immediately after creation** - backups must be 100% w
 | Value | Behavior |
 |-------|----------|
 | Valid number ≥ 0 | Accept |
-| `max_backups: 0` | Warn, use default (1) |
+| `backup.retention.daily: 0` | Warn, use default (1) |
 | Negative number | Warn, use default |
 | Non-numeric | Warn, use default |
 
@@ -36011,17 +36012,17 @@ Every backup is verified **immediately after creation** - backups must be 100% w
 
 | Setting | Warn If | Reason |
 |---------|---------|--------|
-| `max_backups` | > 7 | More than a week of daily backups |
-| `keep_weekly` | > 8 | More than 2 months of weekly backups |
-| `keep_monthly` | > 12 | More than a year of monthly backups |
-| `keep_yearly` | > 2 | More than 2 years of yearly backups |
+| `backup.retention.daily` | > 7 | More than a week of daily backups |
+| `backup.retention.weekly` | > 8 | More than 2 months of weekly backups |
+| `backup.retention.monthly` | > 12 | More than a year of monthly backups |
+| `backup.retention.yearly` | > 2 | More than 2 years of yearly backups |
 
 **Warning Examples (logged, server starts):**
 ```
-WARN: max_backups: 0 invalid, using default 1
-WARN: keep_monthly: -5 invalid, using default 0
-WARN: max_backups: 30 exceeds recommended 7 (30 days of daily backups)
-WARN: keep_monthly: 24 exceeds recommended 12 (2 years of monthly backups)
+WARN: backup.retention.daily: 0 invalid, using default 1
+WARN: backup.retention.monthly: -5 invalid, using default 0
+WARN: backup.retention.daily: 30 exceeds recommended 7 (30 days of daily backups)
+WARN: backup.retention.monthly: 24 exceeds recommended 12 (2 years of monthly backups)
 ```
 
 **WebUI Confirmation for High Values:**
@@ -36029,7 +36030,8 @@ WARN: keep_monthly: 24 exceeds recommended 12 (2 years of monthly backups)
 ┌─────────────────────────────────────────────────────────┐
 │  ⚠️ Confirm Backup Retention                            │
 ├─────────────────────────────────────────────────────────┤
-│  max_backups: 30 will retain 30 days of daily backups.  │
+│  backup.retention.daily: 30 keeps 30 days of            │
+│  daily backups.                                         │
 │  Recommended: 7 or less.                                │
 │                                                         │
 │  Estimated storage: ~15 gigabytes (based on backups)    │
@@ -36040,10 +36042,10 @@ WARN: keep_monthly: 24 exceeds recommended 12 (2 years of monthly backups)
 
 **Retention Priority Order:**
 ```
-1. Yearly (Jan 1st) - highest priority, never deleted if in keep_yearly count
+1. Yearly (Jan 1st) - highest priority, never deleted if in backup.retention.yearly count
 2. Monthly (1st of month) - next priority
 3. Weekly (Sunday) - next priority
-4. Daily (max_backups) - lowest priority, oldest deleted first
+4. Daily (backup.retention.daily) - lowest priority, oldest deleted first
 ```
 
 **Reading the examples:** each example shows the state right after a run on a day that follows an earlier run. Each existing daily or hourly incremental protects its own base full; those bases can differ, and both count toward the total size target. On the very first run there is no previous full, so the run makes only the full backup: no incremental and no extra file.
@@ -36061,10 +36063,10 @@ Total: 3 files
 **Example: Keep 1 weekly + 1 monthly + 1 yearly**
 ```yaml
 retention:
-  max_backups: 1
-  keep_weekly: 1
-  keep_monthly: 1
-  keep_yearly: 1
+  daily: 1
+  weekly: 1
+  monthly: 1
+  yearly: 1
 ```
 ```
 Backups on disk (January 15, 2025, first month of use, so no December 2024 archive exists):
@@ -36079,16 +36081,16 @@ Total: 4 files
 **Example: Full retention over a year**
 ```yaml
 retention:
-  max_backups: 1
-  keep_weekly: 1
-  keep_monthly: 1
-  keep_yearly: 1
+  daily: 1
+  weekly: 1
+  monthly: 1
+  yearly: 1
 ```
 ```
 Backups on disk (January 15, 2026):
   myapp_backup_2026-01-15.tar.gz.enc    ← Today's run (daily full at T0)
   myapp_backup_2026-01-12.tar.gz.enc    ← Last Sunday (weekly)
-  myapp_backup_2026-01-01.tar.gz.enc    ← 1st of Jan 2026 (yearly; the 2025-01-01 yearly is pruned, keep_yearly is 1)
+  myapp_backup_2026-01-01.tar.gz.enc    ← 1st of Jan 2026 (yearly; the 2025-01-01 yearly is pruned, backup.retention.yearly is 1)
   myapp_backup_2025-12-01.tar.gz.enc    ← 1st of Dec 2025 (monthly, kept until the next 1st)
   myapp-daily.tar.gz.enc                 ← Incremental
 
@@ -36099,17 +36101,17 @@ Total: 5 files (1 daily + 1 weekly + 1 yearly + 1 monthly + incremental)
 
 Operates on the backup directory resolved and cached at startup step 7 — never re-resolves the path.
 Matches all files the app creates: `{project_name}_backup_*` (daily full and manual/timestamped) and
-`{project_name}-*.tar.gz*` (incremental). Timestamped manual backups count toward `max_backups`.
+`{project_name}-*.tar.gz*` (incremental). Timestamped manual backups count toward `backup.retention.daily`.
 
 ```
 1. Scan the cached backup dir for all matching files (see pattern list above)
-2. Classify full/manual backups into one enabled tier in priority order: January 1st as yearly only when `keep_yearly > 0`; first of month as monthly only when `keep_monthly > 0`; Sunday as weekly only when `keep_weekly > 0`.
-5. Classify remaining files, including dates whose special retention is disabled, as daily (keep up to `max_backups`, oldest deleted first). A zero special-retention count never discards a backup by itself.
+2. Classify full/manual backups into one enabled tier in priority order: January 1st as yearly only when `backup.retention.yearly > 0`; first of month as monthly only when `backup.retention.monthly > 0`; Sunday as weekly only when `backup.retention.weekly > 0`.
+5. Classify remaining files, including dates whose special retention is disabled, as daily (keep up to `backup.retention.daily`, oldest deleted first). A zero special-retention count never discards a backup by itself.
 6. Delete unmarked full/manual backups unless either rolling incremental
    names that full as its `base_backup`; daily/hourly incrementals never occupy
    count slots and are never deleted by retention
 7. Count all backup bytes, including daily/hourly incrementals and their bases.
-   While over max_total_size, delete the oldest unprotected full/manual archive;
+   While over backup.retention.max_size, delete the oldest unprotected full/manual archive;
    this can override count retention but never deletes a rolling incremental or
    a full named by either incremental's `base_backup`. If the protected restore
    sets alone exceed the target, retain them and log WARN
@@ -36124,7 +36126,7 @@ on a Sunday counts as daily + weekly + monthly + yearly - uses highest priority)
 
 Daily and hourly incrementals are not count-retention slots; each has one
 fixed-name rolling file that its task replaces. Both files count toward
-`max_total_size`. Retention and size pruning protect each existing incremental
+`backup.retention.max_size`. Retention and size pruning protect each existing incremental
 and the full named by its manifest's `base_backup`, so the two rolling restore
 sets may protect different fulls. If those protected files alone exceed the
 size target, retain them and emit `backup.cap_exceeded_protected_restore_set`.
@@ -38832,7 +38834,7 @@ docker/
 | Meta labels | None in the Dockerfile — CI applies OCI labels/annotations at build time (see below) |
 | Required packages | git, curl, bash, tini, tor, i2pd, tzdata, ca-certificates |
 | Image contract | EVERY image the project ships (release, `:devel`, the all-in-one Debian image, any variant) installs `bash`, `curl`, `tor`, `i2pd`, `tini`, `tzdata` and `ca-certificates` in its FINAL stage. `tor` and `i2pd` are installed: a missing package is an image bug, never a runtime fallback. A project may ADD packages and never remove these |
-| Image check | After every image build (`make docker`) and in CI, run `docker run --rm --entrypoint sh {image} -c 'for c in bash curl tor i2pd tini; do command -v "$c" || exit 1; done'` and fail on any missing command; the container's `/api/{api_version}/server/healthz` (the JSON health object; `/server/healthz` is the HTML page) must then report `features.tor.status` `healthy` (the status does not depend on `tor.publish_address`: only the `hostname` is withheld while `expose` is `false`, so the check never requires a hostname) within a fixed value (180 seconds): it is `starting` while Tor bootstraps and becomes `healthy` only once the hidden service address exists, so the check waits for the bootstrap timeout, not the shorter `startup_timeout`. The image contract assumes outbound network access, because Tor cannot bootstrap without it: on a runner with none, the check accepts `starting` or `unavailable` (never `error`), prints `SKIP: no outbound network` on stderr and does not fail, and `REQUIRE_OVERLAY=1` makes `healthy` mandatory |
+| Image check | After every image build (`make docker`) and in CI, run `docker run --rm --entrypoint sh {image} -c 'for c in bash curl tor i2pd tini; do command -v "$c" || exit 1; done'` and fail on any missing command; the container's `/api/{api_version}/server/healthz` (the JSON health object; `/server/healthz` is the HTML page) must then report `features.tor.status` `healthy` (the status does not depend on `tor.publish_address`: only the `hostname` is withheld while `tor.publish_address` is `false`, so the check never requires a hostname) within a fixed value (180 seconds): it is `starting` while Tor bootstraps and becomes `healthy` only once the hidden service address exists, so the check waits for the bootstrap timeout, not the shorter `startup_timeout`. The image contract assumes outbound network access, because Tor cannot bootstrap without it: on a runner with none, the check accepts `starting` or `unavailable` (never `error`), prints `SKIP: no outbound network` on stderr and does not fail, and `REQUIRE_OVERLAY=1` makes `healthy` mandatory |
 | Tor handling | Installed but **binary controls** (see PART 31) |
 | Binary location | `/usr/local/bin/{project_name}` |
 | Entrypoint script | `/usr/local/bin/entrypoint.sh` |
@@ -48724,7 +48726,7 @@ tor:
 
 **The app's outbound Tor client may only be used for app-determined destinations — never for a destination supplied by an inbound hidden-service visitor.**
 
-The app is free to route any of its own outbound behavior through Tor when `use_network` is enabled — anything it already does over clearnet is fair game over Tor too. The boundary is not *what* the app does over Tor, it's *who* controls the destination:
+The app is free to route any of its own outbound behavior through Tor when `tor.outbound` is enabled — anything it already does over clearnet is fair game over Tor too. The boundary is not *what* the app does over Tor, it's *who* controls the destination:
 
 | Destination origin | Allowed over the app's Tor client? |
 |---|---|
@@ -48783,8 +48785,8 @@ This is separate from hosting a hidden service - it uses Tor's SOCKS5 proxy for 
 
 | Server Setting | Result |
 |----------------|--------|
-| `use_network: false` | Direct |
-| `use_network: true` | Tor |
+| `tor.outbound: false` | Direct |
+| `tor.outbound: true` | Tor |
 
 ### Outbound Implementation
 
@@ -48794,7 +48796,7 @@ This is separate from hosting a hidden service - it uses Tor's SOCKS5 proxy for 
 // should_use_tor determines if Tor network should be used for a request
 // based on server config
 pub fn should_use_tor(server_config: &Config) -> bool {
-    server_config.tor.use_network
+    server_config.tor.outbound
 }
 
 // Example: Making a request using server Tor configuration
@@ -48813,7 +48815,7 @@ impl Service {
 
 ### torrc Configuration for Outbound
 
-When `use_network` is enabled, the torrc includes `SocksPort 127.0.0.1:auto` for outbound connections. Otherwise `SocksPort 0` disables outbound.
+When `tor.outbound` is enabled, the torrc includes `SocksPort 127.0.0.1:auto` for outbound connections. Otherwise `SocksPort 0` disables outbound.
 
 **See full `get_tor_config()` implementation in the Implementation section below.**
 
@@ -49035,12 +49037,12 @@ pub struct TorConfig {
     pub binary: String,
 
     // Publish the .onion address in /api/autodiscover, default false
-    pub expose: bool,
+    pub publish_address: bool,
     // Contact address shown on Tor responses; empty = none, never the clearnet address
     pub contact_email: String,
 
     // Outbound network settings
-    pub use_network: bool,
+    pub outbound: bool,
 
 }
 
@@ -49050,9 +49052,9 @@ pub fn default_tor_config() -> TorConfig {
         enabled: true,
         // empty = auto-detect
         binary: String::new(),
-        expose: false,
+        publish_address: false,
         contact_email: String::new(),
-        use_network: false
+        outbound: false
     }
 }
 
@@ -49174,7 +49176,7 @@ pub async fn start_dedicated_tor(cfg: &TorConfig) -> anyhow::Result<TorService> 
     };
 
     // Discover the runtime SOCKS listener if outbound is enabled
-    if cfg.use_network {
+    if cfg.outbound {
         match query_socks_addr(&tor_data_dir, &control_addr).await {
             Ok(addr) => {
                 svc.socks_addr = Some(addr);
@@ -49390,7 +49392,7 @@ impl TorService {
 | 3 | `AUTHENTICATE {cookie_hex}` over the control connection | 10 s | Cookie read from `control_auth_cookie` (32 bytes); reply must start with `250` |
 | 4 | Poll `GETINFO status/bootstrap-phase` every 1 s until `PROGRESS=100` | fixed 180 s | Transient control errors are retried; only the timeout is fatal |
 | 5 | Wait for `{data_dir}/tor/site/hostname` to hold a valid `*.onion` line | 30 s | Tor writes it at startup; never read it once without a wait |
-| 6 | `GETINFO net/listeners/socks` (only when `use_network`) | - | Failure = outbound disabled, hidden service still works |
+| 6 | `GETINFO net/listeners/socks` (only when `tor.outbound`) | - | Failure = outbound disabled, hidden service still works |
 
 **Error handling:**
 
@@ -49486,7 +49488,7 @@ pub fn get_tor_config(cfg: &TorConfig, tor_backend_port: u16) -> String {
 
     // SocksPort: enabled for outbound connections, disabled for hidden service only
     // "auto" = Tor picks available high port at runtime (never saved)
-    let socks_config = if cfg.use_network {
+    let socks_config = if cfg.outbound {
         // Enable SOCKS for outbound - "auto" picks high port at runtime
         "SocksPort 127.0.0.1:auto"
     } else {
@@ -55224,7 +55226,7 @@ make docker
 - [ ] Optional hourly incremental (backup_hourly task, disabled by default)
 - [ ] Backup encryption (AES-256-GCM) - optional unless compliance mode is on (any `compliance.<standard>` is true)
 - [ ] If compliance mode is on, encryption REQUIRED (backups blocked without password)
-- [ ] Configurable retention: max_backups (default: 1), keep_weekly/monthly/yearly (default: 0)
+- [ ] Configurable retention: backup.retention.daily (default: 1), backup.retention.weekly/monthly/yearly (default: 0)
 - [ ] `--maintenance backup` works
 - [ ] `--maintenance restore [file]` works (no file restores the newest full backup; prompts for password if encrypted)
 - [ ] Backup includes: database, config, uploads
