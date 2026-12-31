@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST SERVER Specification - 0.0.202612311450
+# {PROJECT_NAME} RUST SERVER Specification - 0.0.202612311520
 
 **Name**: {project_name}
 
@@ -11718,10 +11718,10 @@ unicode-width = "{version}"
 clap = { version = "{version}", features = ["derive", "env"] }
 config = "{version}"
 
-# GUI (feature-gated)
-# Linux:  gtk4 = { version = "{version}", optional = true }
-# macOS:  objc2 = { version = "{version}", optional = true }
-# Windows: windows = { version = "{version}", optional = true }
+# GUI (compiled into the binary; "Built-in GUI")
+# All targets: egui
+# Linux: egui_software_backend (default-features = false), x11rb, wayland-client, kbvm
+# Windows and macOS: eframe
 
 # Logging / tracing
 tracing = "{version}"
@@ -63275,13 +63275,13 @@ if env.is_auto_detect_display_mode_gui() {
 }
 ```
 
-**Detection reports the environment; the binary applies what it was built with.** `detect_display_env()` returns `DisplayMode::Gui` whenever a local display exists, whatever the binary can do. A client built without GUI support (the default: no `gui` cargo feature) maps that result before it acts: to `DisplayMode::Tui` when an interactive terminal exists and `TERM` is not `dumb`, and otherwise to `DisplayMode::Headless` (a command given still runs as CLI). `display.mode: gui` in such a binary reports `gui_unavailable` and exits, like a missing display, and never degrades to TUI. Only a build with the `gui` feature opens a window. The server and the agent have no GUI mode and never map.
+**Detection reports the environment; the binary applies what it was built with.** `detect_display_env()` returns `DisplayMode::Gui` whenever a local display exists, whatever the binary can do. A binary whose target has no GUI backend (`caps.GUISupported == false`, "Built-in GUI") maps that result before it acts: to `DisplayMode::Tui` when an interactive terminal exists and `TERM` is not `dumb`, and otherwise to `DisplayMode::Headless` (a command given still runs as CLI). `display.mode: gui` in such a binary reports `gui_unavailable` and exits, like a missing display, and never degrades to TUI. Only a binary whose IDEA.md declares a GUI and whose target has a GUI backend opens a window ("Built-in GUI"). The server and the agent have no GUI mode and never map.
 
 ### CLI Display Mode Hierarchy
 
 | DisplayMode | Priority | When Auto-Detected | CLI Binary Behavior |
 |-------------|----------|-------------------|---------------------|
-| **DisplayModeGUI** | 1 | Native display, no remote | Launch native GUI (GTK/Cocoa/Win32) |
+| **DisplayModeGUI** | 1 | Native display, no remote | Launch the built-in GUI |
 | **DisplayModeTUI** | 2 | Interactive terminal | Launch ratatui TUI |
 | **DisplayModeCLI** | 3 | Command provided or piped | Text output; ANSI and emojis only when stdout is a TTY and policy allows them |
 | **DisplayModeHeadless** | 4 | No display, no TTY and NO command given | Error with the usage text, exit `2` (the interactive app cannot run); when a command is given, a headless run is DisplayModeCLI and prints plain output |
@@ -63368,7 +63368,7 @@ Why CLI needs a setup wizard:
 
 | Requirement | GUI | TUI |
 |-------------|-----|-----|
-| **Professional UI/UX** | Native look (GTK/Cocoa/Win32) | Clean ratatui interface |
+| **Professional UI/UX** | One `egui` look on every platform | Clean ratatui interface |
 | **Full server functionality** | 100% feature coverage | 100% feature coverage |
 | **Keyboard navigation** | Tab, Enter, Escape | Full keyboard support |
 | **Real-time validation** | Input validation | Input validation |
@@ -63481,7 +63481,7 @@ pub fn select_setup_mode() -> SetupMode {
 | **Reliability** | TUI works on any terminal, X11 can fail |
 | **Bandwidth** | TUI uses minimal bandwidth vs GUI rendering |
 
-**GUI Setup Wizard (Native - GTK/Cocoa/Win32):**
+**GUI Setup Wizard:**
 
 **One shared setup flow:** the GUI, TUI and inline-prompt wizards expose the same connection and persistence options (server URL, optional API token, Save to configuration, Set as default server). The GUI wizard adds exactly one extra, Start automatically on login (an OS autostart entry), which has no TUI or inline equivalent.
 
@@ -63579,7 +63579,7 @@ First run without a server and token:
 
 **macOS Finder Note:** Raw binaries don't persist when double-clicked from Finder. Users should either:
 1. Run from Terminal: `./projectname-cli`
-2. Use the `.app` bundle (if GUI build is available)
+2. Use the `.app` bundle (when the project has a GUI)
 3. Install via Homebrew and run from Terminal
 
 **Setup Wizard Implementation:**
@@ -63638,233 +63638,17 @@ pub fn ensure_configured() -> Result<(), SetupError> {
 
 ### GUI Mode Requirements
 
-**When GUI mode is available, use NATIVE platform toolkit. No Electron, no web views.**
+**When GUI mode is available, the toolkit is the one below. No Electron, no web views.**
 
-| Platform | Toolkit | Notes |
-|----------|---------|-------|
-| **Linux** | GTK4 or Qt6 | GTK4 preferred for GNOME, Qt6 for KDE |
-| **macOS** | Cocoa (AppKit) | Native macOS UI via objc crate |
-| **Windows** | Win32/WinUI | Native Windows UI |
-| **BSD** | GTK4 or Qt6 | Same as Linux |
+**Built-in GUI (REQUIRED).** When IDEA.md declares a GUI it is compiled into `{project_name}-cli`: one binary per target, no separate GUI file, and the display auto-detect rule picks GUI, TUI or CLI at run time. No `gui` cargo feature exists. Linux builds stay fully static (musl): `egui` widgets are rendered on the CPU (`egui_software_backend` with its default features off), presented with `x11rb` on X11 and `wayland-client` (without `client_system`) on Wayland, with `kbvm` for keymaps; the Linux dependency tree holds no `winit`, `x11-dl`, `wgpu` or linked `wayland-sys`, and a `cargo tree` check fails when it does. Windows and macOS use `eframe` (winit over the OS graphics libraries). BSD has no GUI backend yet. A static X11 window with `egui` widgets and a working click was verified on 2026-12-31.
 
-```rust
-// src/client/gui/mod.rs
-// Compiled only with: cargo build --features gui
+| Platform | Toolkit |
+|----------|---------|
+| **Linux** | `egui`, rendered on the CPU, presented over `x11rb` or `wayland-client` |
+| **macOS, Windows** | `eframe` |
+| **BSD** | none: GUI mode unavailable |
 
-#[cfg(feature = "gui")]
-pub mod gui {
-    use crate::client::display::DetectDisplayEnv;
-
-    pub fn is_gui_available() -> bool {
-        let env = DetectDisplayEnv::detect();
-        env.has_display && !env.is_ssh && !env.is_mosh
-    }
-
-    pub fn launch_gui(config: &crate::config::Config) -> Result<(), GuiError> {
-        #[cfg(target_os = "linux")]
-        return launch_gtk_gui(config);
-
-        #[cfg(target_os = "macos")]
-        return launch_cocoa_gui(config);
-
-        #[cfg(target_os = "windows")]
-        return launch_win32_gui(config);
-
-        #[cfg(not(any(
-            target_os = "linux",
-            target_os = "macos",
-            target_os = "windows"
-        )))]
-        {
-            // BSD: falls through to GTK
-            launch_gtk_gui(config)
-        }
-    }
-}
-```
-
-### Platform-Specific GUI Launchers
-
-```rust
-// src/client/gui/gui_linux.rs
-// Compiled only on Linux with gui feature
-
-#[cfg(all(target_os = "linux", feature = "gui"))]
-pub mod linux_gui {
-    use gtk4::prelude::*;
-    use gtk4::{Application, ApplicationWindow, Box as GtkBox, HeaderBar, Orientation};
-
-    pub fn launch_gtk_gui(config: &crate::config::Config) -> Result<(), super::GuiError> {
-        let app = Application::builder()
-            .application_id("{plist_name}.cli")
-            .build();
-
-        app.connect_activate(move |app| {
-            let win = ApplicationWindow::builder()
-                .application(app)
-                .title("{PROJECT_NAME} CLI")
-                .default_width(800)
-                .default_height(600)
-                .build();
-
-            build_main_window(&win, config);
-
-            win.present();
-        });
-
-        app.run();
-        Ok(())
-    }
-
-    fn build_main_window(win: &ApplicationWindow, _config: &crate::config::Config) {
-        let content = GtkBox::new(Orientation::Vertical, 10);
-        content.set_margin_top(10);
-        content.set_margin_bottom(10);
-        content.set_margin_start(10);
-        content.set_margin_end(10);
-
-        let header = HeaderBar::new();
-        header.set_show_title_buttons(true);
-        win.set_titlebar(Some(&header));
-
-        win.set_child(Some(&content));
-    }
-}
-```
-
-```rust
-// src/client/gui/gui_macos.rs
-// Compiled only on macOS with gui feature
-
-#[cfg(all(target_os = "macos", feature = "gui"))]
-pub mod macos_gui {
-    use objc2::runtime::NSObject;
-    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSWindow};
-    use objc2_foundation::NSString;
-
-    pub fn launch_cocoa_gui(_config: &crate::config::Config) -> Result<(), super::GuiError> {
-        unsafe {
-            let app = NSApplication::sharedApplication();
-            app.setActivationPolicy(
-                NSApplicationActivationPolicy::NSApplicationActivationPolicyRegular,
-            );
-
-            let title = NSString::from_str("{PROJECT_NAME} CLI");
-
-            // Window setup delegated to AppDelegate implementation
-            // See objc2 AppDelegate pattern for full implementation
-            let _ = title;
-
-            app.run();
-        }
-        Ok(())
-    }
-}
-
-// Objective-C AppDelegate (in build.rs or separate .m file via cc crate):
-// @interface AppDelegate : NSObject <NSApplicationDelegate>
-// @property (strong) NSWindow *window;
-// @end
-//
-// @implementation AppDelegate
-// - (void)applicationDidFinishLaunching:(NSNotification *)notification {
-//     NSRect frame = NSMakeRect(0, 0, 800, 600);
-//     self.window = [[NSWindow alloc] initWithContentRect:frame
-//         styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
-//                    NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable)
-//         backing:NSBackingStoreBuffered defer:NO];
-//     [self.window setTitle:@"{PROJECT_NAME} CLI"];
-//     [self.window center];
-//     [self.window makeKeyAndOrderFront:nil];
-// }
-// @end
-```
-
-```rust
-// src/client/gui/gui_windows.rs
-// Compiled only on Windows with gui feature
-
-#[cfg(all(target_os = "windows", feature = "gui"))]
-pub mod windows_gui {
-    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG,
-        PostQuitMessage, RegisterClassExW, ShowWindow, TranslateMessage, UpdateWindow,
-        WNDCLASSEXW, WM_DESTROY, WS_OVERLAPPEDWINDOW, WS_VISIBLE, SW_SHOW
-    };
-    use windows::core::PCWSTR;
-
-    pub fn launch_win32_gui(_config: &crate::config::Config) -> Result<(), super::GuiError> {
-        unsafe {
-            let class_name: Vec<u16> = "{project_name}_cli_window\0".encode_utf16().collect();
-            let window_name: Vec<u16> = "{PROJECT_NAME} CLI\0".encode_utf16().collect();
-
-            let hinstance = GetModuleHandleW(None)?;
-
-            let wc = WNDCLASSEXW {
-                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-                lpfnWndProc: Some(wnd_proc),
-                hInstance: hinstance.into(),
-                lpszClassName: PCWSTR(class_name.as_ptr()),
-                ..Default::default()
-            };
-            RegisterClassExW(&wc);
-
-            let hwnd = CreateWindowExW(
-                Default::default(),
-                PCWSTR(class_name.as_ptr()),
-                PCWSTR(window_name.as_ptr()),
-                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-                100, 100, 800, 600,
-                None,
-                None,
-                hinstance,
-                None,
-            )?;
-
-            ShowWindow(hwnd, SW_SHOW);
-            UpdateWindow(hwnd);
-
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-        }
-
-        Ok(())
-    }
-
-    unsafe extern "system" fn wnd_proc(
-        hwnd: HWND,
-        msg: u32,
-        wparam: WPARAM,
-        lparam: LPARAM,
-    ) -> LRESULT {
-        match msg {
-            WM_DESTROY => {
-                PostQuitMessage(0);
-                LRESULT(0)
-            }
-            _ => DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-    }
-}
-```
-
-```rust
-// src/client/gui/gui_bsd.rs
-// BSD uses the same GTK implementation as Linux
-
-#[cfg(all(
-    any(target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"),
-    feature = "gui"
-))]
-pub mod bsd_gui {
-    pub use super::linux_gui::launch_gtk_gui;
-}
-```
+One `egui` widget tree is written once; only the window backend differs by target.
 
 ### SSH/Mosh Detection
 
