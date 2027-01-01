@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST SERVER Specification - 0.0.202701010237
+# {PROJECT_NAME} RUST SERVER Specification - 0.0.202701010244
 
 **Name**: {project_name}
 
@@ -17017,7 +17017,7 @@ Table names and their stores are listed in **Full Database Schema Summary** (PAR
 
 ### Schema Updates (Idempotent Approach)
 
-**The schema step needs no migration files and no schema version tracking: all schema changes are idempotent and run on every startup.**
+**The schema step needs no migration files and no schema version tracking: all schema changes are idempotent and run on every startup.** The `spec_version` record of "No Migrations" is not schema version tracking: it is the specification version of the install, and it is still written to `server.yml` and `server_state`.
 
 ```rust
 /// Runs on startup: three phases, always in this order, each idempotent.
