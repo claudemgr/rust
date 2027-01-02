@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST HYBRID Specification - 0.0.202701021620
+# {PROJECT_NAME} RUST HYBRID Specification - 0.0.202701021824
 
 **Name**: {project_name}
 
@@ -2229,20 +2229,15 @@ edition = "2024"
 
 ### Database Drivers
 
-| Database | Library | Driver Name | Config Aliases | Notes |
-|----------|---------|-------------|----------------|-------|
-| **SQLite** | `sqlx` with `sqlite` feature | `sqlite` | `sqlite`, `sqlite2`, `sqlite3` | Statically bundled SQLite C; no system SQLite required (the PART 0 exception) |
-| **libSQL** | Hrana over HTTP (`reqwest`) | `libsql` | `libsql`, `turso` | Remote only (Turso/sqld) |
+| Database | Library | Driver Name | Notes |
+|----------|---------|-------------|-------|
+| **SQLite** | `sqlx` with `sqlite` feature | `sqlite` | Statically bundled SQLite C; no system SQLite required (the PART 0 exception) |
 
-**Driver Name vs Config Aliases:** The "Driver Name" column shows what the connection config expects. The "Config Aliases" column shows what users can put in config files - these get normalized to the actual driver name internally. Users should use the friendly aliases (`sqlite`, `libsql`) in configs.
+**The database is local SQLite only.** The application has no database driver setting, no remote database and no connection string; the database files live in `{db_dir}` (PART 5 → "Directory Variables").
 
 ### Cache
 
-| Purpose | Library | Notes |
-|---------|---------|-------|
-| **Valkey/Redis** | `redis` crate with `tokio-comp` feature | Supports both Valkey and Redis |
-
-The cache backends are exactly the `db.cache.type` values (`none`, `memory`, `valkey`, `redis`); Memcache is not a supported backend, so no Memcache client is a dependency.
+**The cache is in-process only** (`db.cache.type`: `memory`, the default, or `none`). There is no external cache server and no cache client dependency.
 
 ### Core Libraries
 
@@ -2287,38 +2282,12 @@ The cache backends are exactly the `db.cache.type` values (`none`, `memory`, `va
 - Cross-compilation works without toolchain setup
 - Same SQLite functionality, with async support
 
-**Driver Name Aliases:**
-
-| Config Value | Internal Driver | Notes |
-|--------------|-----------------|-------|
-| `sqlite` | `sqlite` | Primary name (recommended) |
-| `sqlite2` | `sqlite` | Alias - maps to sqlite |
-| `sqlite3` | `sqlite` | Alias - maps to sqlite |
-
-**Why aliases?** Users coming from other ecosystems may expect the driver name `sqlite3`. Users from older projects may use `sqlite2`. All three config values are accepted and resolve to the same `sqlx` sqlite driver internally.
-
-**Implementation:**
-```rust
-// Normalize driver name (config parsing)
-// Maps user-friendly config values to actual driver names
-fn normalize_driver(driver: &str) -> &str {
-    match driver.to_lowercase().as_str() {
-        // All map to sqlx sqlite
-        "sqlite" | "sqlite2" | "sqlite3" => "sqlite",
-        // Turso/libSQL remote database
-        "libsql" | "turso" => "libsql",
-        _ => driver
-    }
-}
-```
-
 **Usage:**
 ```rust
 use sqlx::SqlitePool;
 
 async fn open_db(path: &str) -> anyhow::Result<SqlitePool> {
     // sqlx sqlite feature handles the connection
-    // Config aliases (sqlite2, sqlite3) are normalized before this call
     let pool = SqlitePool::connect(&format!("sqlite:{}", path)).await?;
     Ok(pool)
 }
@@ -2332,134 +2301,12 @@ sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite", "migrate"] }
 
 **SQLx features and the SQLite binding.** SQLx 0.9 has no `runtime-tokio-rustls` feature: the runtime is `runtime-tokio`. SQLx 0.9 accepts any `libsqlite3-sys` from 0.30.1 up to (not including) 0.41, so a stale `Cargo.lock` can keep a vulnerable one: the lockfile MUST resolve `libsqlite3-sys` 0.39.0 or newer (the fix for RUSTSEC-2026-0459, SQLite 3.54), and `cargo deny check advisories` fails the build otherwise. Pin it with `cargo update -p libsqlite3-sys`; never ignore the advisory and never stay on SQLx 0.8, which resolves 0.30.1.
 
-### libSQL Driver
-
-**libSQL/Turso is a REMOTE-ONLY driver that speaks the Hrana protocol over HTTP (`POST {base}/v2/pipeline`) with the `reqwest` client of the tree. Never use the `libsql` crate: its remote feature pulls `rustls` 0.22 and `ring`, and `cargo tree -i ring` must print nothing.**
-
-| Mode | Description |
-|------|-------------|
-| **Turso Cloud** | Managed service at turso.tech |
-| **Self-hosted sqld** | Run your own libSQL server |
-
-**libSQL requires a server URL - it does NOT support embedded/local mode without native dependencies.** The driver is remote only, so the local mirror (PART 8 → "Local SQLite Mirror") is not a libSQL feature: it is a second, separate handle opened with the SQLite driver on the mirror file `{data_dir}/db/cache.db`, and the remote database is the source of truth: in normal operation and for every conflict (remote wins). The one exception is an outage, when the writes the mirror has acknowledged are authoritative locally until the replay delivers them (PART 8 → "Local SQLite Mirror"). Restore seeding uses two handles the same way: the restored `server.db` is read with the SQLite driver and its rows are written to the empty remote database through the libSQL driver (PART 20).
-
-**URL Formats (both supported):**
-
-| Format | Example |
-|--------|---------|
-| `libsql://` scheme | `libsql://your-db.turso.io` + separate `token` field |
-| `https://` with token | `https://your-db.turso.io` + separate `token` field |
-| `http://` with token | `http://127.0.0.1:8080` + separate `token` field (a self-hosted sqld on a loopback or private-network host only) |
-
-**Self-hosted sqld.** sqld answers queries over plain HTTP by default, so a self-hosted target uses one of two forms. (1) `https://`: sqld behind a TLS-terminating reverse proxy (or with its own TLS); the certificate is verified against the system trust store, which is where a private CA goes (there is no `db.tls.ca` in this template: libSQL trusts the system store only). (2) `http://`: a deliberately restricted local mode, accepted only when the host is loopback (`127.0.0.0/8`, `::1`) or a private address, where a host name counts only when EVERY address it resolves to is in those ranges (RFC 1918 and IPv6 unique-local `fc00::/7`); any other `http://` host is rejected at configuration validation with a clear error, so a credential never crosses a public network unencrypted. `libsql://` always means TLS.
-
-**libSQL token in a URL.** A libSQL URL that arrives with a token in its query (`authToken`, `auth_token` or `jwt`, for example from `DATABASE_URL` or a `db.url` the operator wrote) is normalized when the configuration is loaded: the value moves to `db.token` in `secrets.yml` (when that key is empty; a different existing token wins and the URL's copy is dropped with one warning that names the key, never the value), and the parameter is removed from the saved URL. The token never appears in a log, an error or the admin panel. **Private CA:** the libSQL client has no per-connection trust setting, so this template defines no database CA key (`db.cache.tls.ca` is the cache's key and is unaffected): a self-hosted sqld behind a private CA is reached through the `http://` private-network form or a proxy with a publicly trusted certificate, because the client trusts the embedded Mozilla roots only, and a `db.tls.ca` found for a libSQL database is an unknown key, ignored with the one warning of "Unset, empty and invalid values".
-
-**Configuration:**
-```yaml
-db:
-  # or "turso" (alias)
-  driver: libsql
-
-  # The URL never carries the token ("libSQL token in a URL")
-  url: libsql://your-db-name.turso.io
-  # In secrets.yml (moved there automatically, "Secrets File")
-  token: ${TURSO_AUTH_TOKEN}
-```
-
-**Validation:**
-```rust
-fn validate_libsql(cfg: &DatabaseConfig) -> anyhow::Result<()> {
-    if cfg.url.is_empty() {
-        return Err(anyhow::anyhow!("libsql driver requires url: use libsql://host or https://host with the token field"));
-    }
-    Ok(())
-}
-```
-
-**Usage:**
-```rust
-use serde_json::{json, Value};
-
-// A libSQL/Turso database over the Hrana HTTP protocol (`POST {base}/v2/pipeline`), spoken with the
-// reqwest client of the tree: the `libsql` crate is never used, so rustls 0.22 and `ring` never enter the build.
-// The token travels in the Authorization header, never in the URL ("libSQL token in a URL")
-pub struct LibsqlClient {
-    http: reqwest::Client,
-    pipeline_url: String,
-    token: String,
-}
-
-impl LibsqlClient {
-    pub fn new(http: reqwest::Client, url: &str, token: &str) -> Self {
-        // libsql:// always means TLS
-        let base = match url.strip_prefix("libsql://") {
-            Some(rest) => format!("https://{rest}"),
-            None => url.to_string(),
-        };
-        Self {
-            http,
-            pipeline_url: format!("{}/v2/pipeline", base.trim_end_matches('/')),
-            token: token.to_string(),
-        }
-    }
-
-    // execute runs one statement with positional text arguments and returns its rows; a value is
-    // `{"type": "integer" | "float" | "text" | "blob" | "null", "value": ...}` as Hrana defines it
-    pub async fn execute(&self, sql: &str, args: &[&str]) -> anyhow::Result<Vec<Vec<Value>>> {
-        let args: Vec<Value> = args
-            .iter()
-            .map(|a| json!({ "type": "text", "value": a }))
-            .collect();
-        let body = json!({ "requests": [
-            { "type": "execute", "stmt": { "sql": sql, "args": args } },
-            { "type": "close" }
-        ]});
-        let resp: Value = self
-            .http
-            .post(&self.pipeline_url)
-            .bearer_auth(&self.token)
-            .json(&body)
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
-        let first = &resp["results"][0];
-        if first["type"] != "ok" {
-            anyhow::bail!("{}", first["error"]["message"].as_str().unwrap_or("libSQL error"));
-        }
-        let rows = first["response"]["result"]["rows"].as_array().cloned().unwrap_or_default();
-        Ok(rows
-            .into_iter()
-            .map(|r| r.as_array().cloned().unwrap_or_default())
-            .collect())
-    }
-}
-```
-
-**Cargo.toml:**
-```toml
-[dependencies]
-# No libsql crate: the Hrana client above needs only reqwest and serde_json, both already dependencies
-```
-
-**When to use libSQL vs SQLite:**
-
-| Use Case | Driver |
-|----------|--------|
-| Default (no config needed) | `sqlite` (files auto-created in `{data_dir}/db/`: `server.db` and `users.db`) |
-| Single server, local data | `sqlite` (sqlx sqlite feature) |
-| A single instance whose database is hosted (Turso cloud) | `libsql` |
-| Self-hosted libSQL server | `libsql` |
-| Embedded, no network | `sqlite` |
-
 ### Forbidden Libraries
 
 | Library | Reason | Alternative |
 |---------|--------|-------------|
 | `libsqlite3-sys` (system) | Requires system SQLite | `sqlx` sqlite bundled feature |
-| `postgres` / `tokio-postgres` | PostgreSQL driver, not needed | use `libsql` for remote |
+| `postgres` / `tokio-postgres` | PostgreSQL driver; the only database is local SQLite | `sqlx` sqlite feature |
 | `openssl` (system) | System OpenSSL dep | `rustls` |
 | any unmaintained JWT crate | Security issues | `jsonwebtoken` |
 | `actix-web` (if not chosen) | N/A - pick one framework | `axum` |
@@ -2488,7 +2335,6 @@ anyhow = "1"
 axum = { version = "0.8", features = ["macros"] }
 clap = { version = "4", features = ["derive"] }
 config = "0.15"
-redis = { version = "1", features = ["tokio-comp"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
@@ -2632,6 +2478,8 @@ Before proceeding, confirm you understand:
 
 ## BSD (FreeBSD, OpenBSD, NetBSD)
 
+**Services are managed on FreeBSD only (`rc.d`).** On OpenBSD and NetBSD, which have no required build, a `--service` command reports that service management is unsupported there and changes nothing; no service script is generated.
+
 ### Privileged (root/sudo/doas)
 
 | Type | Path |
@@ -2713,15 +2561,15 @@ Before proceeding, confirm you understand:
 | Type | Path |
 |------|------|
 | Binary | `/usr/local/bin/{project_name}` |
-| Config | `/config/{project_name}/` |
-| Config File | `/config/{project_name}/server.yml` |
-| Security DBs | `/data/{project_name}/security/` (geoip, blocklists, cve, trivy) |
-| Data | `/data/{project_name}/` |
-| Cache | `/data/{project_name}/cache/` |
-| Logs | `/data/log/{project_name}/` |
-| Log File | `/data/log/{project_name}/server.log` |
+| Config | `/config/{internal_name}/` |
+| Config File | `/config/{internal_name}/server.yml` |
+| Security DBs | `/data/{internal_name}/security/` (geoip, blocklists, cve, trivy) |
+| Data | `/data/{internal_name}/` |
+| Cache | `/data/{internal_name}/cache/` |
+| Logs | `/data/log/{internal_name}/` |
+| Log File | `/data/log/{internal_name}/server.log` |
 | SQLite DB | `/data/db/sqlite/` (server.db and users.db) |
-| Backup | `/data/backups/{project_name}/` |
+| Backup | `/data/backups/{internal_name}/` |
 | Internal Port | `80` |
 
 **Docker volume mounts map host paths to container paths:**
@@ -3929,7 +3777,7 @@ The web server asks the broker only to resolve a token, start or close its user-
 
 **Private broker/web-child IPC (not `{internal_name}_server.sock`):** before dropping privileges, the broker creates a private inherited local channel (a socket pair or anonymous pipe on Unix; a restricted inherited handle on Windows) whose other end exists only in the web child. This channel is not a filesystem socket, is never passed to a user process, and is the sole web-child path for system-token resolution, relay requests and token-mirror synchronization. Its closed JSON-RPC method set contains `broker.auth.resolve`, `broker.relay.request`, `broker.relay.close`, `broker.token.mirror.next` and `broker.token.mirror.ack`. The child sends `broker.auth.resolve` with only a lowercase SHA-256 token hash; it never sends the raw token or an OS username. An invalid, revoked, or disabled hash returns only `{"authenticated":false}`. A valid hash returns `{"authenticated":true,"username":"<broker-owned username>","uid":"<broker-owned UID-or-SID>","scope":"web"|"agent","name":<agent name or null>,"token_generation":<integer>,"relay_id":"<opaque UUID or null>"}`. Each entry point accepts only its own scope: web login and API requests accept only `web`, `/api/{api_version}/agents/channel` accepts only `agent`, and anything else is refused. An `agent` result starts no relay and has a null `relay_id`. The broker derives identity from its authoritative root-owned store, starts a relay restricted to it, and binds `relay_id` to that user and token generation; the child cannot substitute another username or open another user's socket. `broker.relay.request` accepts only `socket.list`, `instance.create`, version 1 `instance.attach`, `instance.input`, `instance.resize`, `instance.detach`, `instance.close`, `token.set`, `token.revoke`, `token.list`, `token.rotate`, `socket.deregister`, or an IDEA-defined project method. Each token method is forwarded through the same user-bound relay, so it can affect only that peer user's records; token hashes may cross this private channel, raw tokens may not, with one exception: `token.rotate` is answered by the relay itself, which generates the new `sys_` token as that user, rewrites `{cli_config_dir}/user.token` atomically, stores the hash with `token.set`, and returns the raw token once in that result so the web page can show it. It is never logged, stored or replayed, and the public socket has no such method. `instance.create` starts only the product's default instance with fixed arguments. The broker verifies every handle's user and current token generation, returns relay results on the same handle, and rejects unknown handles, stale generations, and methods outside this closed set before contacting a user socket. `broker.relay.close` closes only that handle's streams and relay session. A token mutation invalidates old-generation relay handles and closes their streams. The broker returns no other user's identity, token hash or token record. JSON-RPC framing and error codes match the local protocol. Auth, close, mirror and other control messages are at most 4 KiB; `broker.relay.request` messages, their results, and notifications carrying terminal bytes or the bounded socket/token inventories are at most 66 KiB. Every method has closed fields and malformed input receives generic `-32602`. The public `{internal_name}_server.sock` method list stays closed and is not extended for this purpose.
 
-The broker owns token hashes, so the web child never reads the token store. After each successful token mutation (`token.set` or `token.revoke`, including CLI-originated mutations), the broker durably increments a global sequence and records a mirror event containing only `sequence`, broker-derived `username` and `uid`, `scope`, optional agent `name`, `generation`, enabled state and timestamps—never a token hash or raw token. `broker.token.mirror.next` takes `{ "after_sequence": integer }` and returns `{ "event": null }` or `{ "event": { "sequence", "username", "uid", "scope", "name", "generation", "enabled", "created_at", "last_seen_at" } }`; the child cannot supply an identity. The web child continuously polls while its database is connected, including when no browser request or database reconnect occurs, applying events in global sequence order. It applies each event idempotently and stores the highest contiguous applied sequence in the same database transaction. It then calls `broker.token.mirror.ack` with that sequence. Acknowledgment is cumulative and idempotent: the broker removes retained events through the acknowledged sequence, including after a child restart. The broker durably records the highest sequence it has offered and rejects an acknowledgment beyond it, so the child cannot skip an event that was never offered. At startup and after reconnect, the child acknowledges its stored applied sequence before requesting the next event, so a crash after database commit but before acknowledgment cannot strand an already-applied event. The broker retains unacknowledged events across restart. If the database is unavailable, the child keeps its cursor unchanged and retries with bounded backoff; no broker mutation waits on the database. Each mirror request, response and event stays under 4 KiB.
+The broker owns token hashes, so the web child never reads the token store. After each successful token mutation (`token.set` or `token.revoke`, including CLI-originated mutations), the broker durably increments a global sequence and records a mirror event containing only `sequence`, broker-derived `username` and `uid`, `scope`, optional agent `name`, `generation`, enabled state and timestamps—never a token hash or raw token. `broker.token.mirror.next` takes `{ "after_sequence": integer }` and returns `{ "event": null }` or `{ "event": { "sequence", "username", "uid", "scope", "name", "generation", "enabled", "created_at", "rotated_at", "last_seen_at" } }` (`rotated_at` is when a `token.set` last replaced an existing token, `null` before the first replacement, and is never derived from use); the child cannot supply an identity. The web child continuously polls while its database is connected, including when no browser request or database reconnect occurs, applying events in global sequence order. It applies each event idempotently and stores the highest contiguous applied sequence in the same database transaction. It then calls `broker.token.mirror.ack` with that sequence. Acknowledgment is cumulative and idempotent: the broker removes retained events through the acknowledged sequence, including after a child restart. The broker durably records the highest sequence it has offered and rejects an acknowledgment beyond it, so the child cannot skip an event that was never offered. At startup and after reconnect, the child acknowledges its stored applied sequence before requesting the next event, so a crash after database commit but before acknowledgment cannot strand an already-applied event. The broker retains unacknowledged events across restart. If the database is unavailable, the child keeps its cursor unchanged and retries with bounded backoff; no broker mutation waits on the database. Each mirror request, response and event stays under 4 KiB.
 
 On Windows the service takes the user's token from their logged-on session (`CreateProcessAsUser`); a user with no session cannot be served by the system service, and the service never asks for or stores a password. For this the broker runs as LocalSystem, and the web server child runs under a restricted token.
 
@@ -4342,7 +4190,7 @@ fn setup_middleware(router: Router<AppState>) -> Router<AppState> {
 |------|---------|
 | **server.yml** | YAML configuration file on disk |
 | **Configuration** | Settings (stored only in the config files: `server.yml`, `server.d/*` and `secrets.yml`) |
-| **Database** | SQLite (local) or libsql/Turso (remote) |
+| **Database** | Local SQLite |
 | **Server Address** | The effective listen scope for incoming web connections (for example, `private`, `127.0.0.1`, or a CIDR range); it is not the kernel socket bind address |
 | **FQDN** | Fully Qualified Domain Name (e.g., `api.example.com`) |
 
@@ -4350,7 +4198,7 @@ fn setup_middleware(router: Router<AppState>) -> Router<AppState> {
 
 ### Configuration Source of Truth
 
-The merged configuration (`server.yml`, the ordered `server.d/*` drop-ins and `secrets.yml`; see "Configuration Files") is the sole source of truth for configuration. The SQLite (or remote libsql/Turso) database stores resource state, owner tokens, audit log entries, etc. — never user accounts or operator-editable configuration.
+The merged configuration (`server.yml`, the ordered `server.d/*` drop-ins and `secrets.yml`; see "Configuration Files") is the sole source of truth for configuration. The SQLite database stores resource state, owner tokens, audit log entries, etc. — never user accounts or operator-editable configuration.
 
 ```
 server.yml + server.d/* + secrets.yml merged (source of truth)
@@ -4369,7 +4217,7 @@ Operator edits server.yml directly (text editor or config-management tool)
 ### Maintenance Mode
 
 **Only TWO types of errors are truly critical:**
-1. Database failure: connection errors and write failures of the local SQLite database, or of a remote database with no usable mirror (a remote database whose local mirror has completed a sync runs `degraded` on the mirror instead, PART 8 → "Local SQLite Mirror")
+1. Database failure: connection errors and write failures of the local SQLite database
 2. File system failure: required files that cannot be read or written (disk full, permissions, etc.)
 
 **All other errors are recoverable. The server ALWAYS attempts self-healing.**
@@ -4446,7 +4294,7 @@ Self-Healing Successful?                        │
 
 ### Operator Guidance in Maintenance Mode
 
-**The server logs and health endpoint (`/api/{api_version}/server/healthz`) remain available and provide operator guidance. The admin maintenance page exists only when PART 28 is implemented (without it the public health fields are the guidance); it requires the normal admin session while the selected user database is available (`users.db` in SQLite mode, or the remote user tables in libSQL/Turso mode). If that user database prevents session verification, the page is a narrowly scoped unauthenticated, read-only exception showing only the public health `maintenance` object fields (`reason`, `message`, `since`, self-healing state and attempts) plus general fix guidance; it exposes no configuration values, host paths, secrets, logs, detailed diagnostics or mutations. Recovery uses local CLI maintenance commands or self-healing.**
+**The server logs and health endpoint (`/api/{api_version}/server/healthz`) remain available and provide operator guidance. The admin maintenance page exists only when PART 28 is implemented (without it the public health fields are the guidance); it requires the normal admin session while `users.db` is available. If that user database prevents session verification, the page is a narrowly scoped unauthenticated, read-only exception showing only the public health `maintenance` object fields (`reason`, `message`, `since`, self-healing state and attempts) plus general fix guidance; it exposes no configuration values, host paths, secrets, logs, detailed diagnostics or mutations. Recovery uses local CLI maintenance commands or self-healing.**
 
 #### Maintenance Status
 
@@ -4476,8 +4324,6 @@ Self-Healing Successful?                        │
 | Check | Command/Action | What to Look For |
 |-------|----------------|------------------|
 | DB status | `{project_name} db status` | Connected |
-| Network (libsql) | `ping your-db.turso.io` | Response |
-| Credentials | Check secrets.yml / TURSO_AUTH_TOKEN | Correct token |
 | SQLite file | Check `{data_dir}/db/server.db` | File exists and readable |
 
 **Disk Full:**
@@ -4563,7 +4409,7 @@ X-Maintenance-Reason: database_connection
 
 **`mode` always reports the configured MODE (`production`/`development`/`debug`) — maintenance is a state carried by `status`, never a mode. HTTP code: `503 Service Unavailable`.**
 
-**Self-healing limit.** Self-healing retries every 30 seconds without limit, a fixed value. A project that states a positive cap on failed attempts in IDEA.md `## Business logic` gets this behaviour: once it is reached retrying stops and the server stays in maintenance mode (writes keep answering `503`; reads keep working only while the database or a usable cache can answer them, and with neither, for example a remote database that is down and no usable cache, only the health endpoints and the narrowly scoped read-only maintenance dashboard (which needs neither the database nor a cache) answer and every other route is `503`). `maintenance.self_healing` in `/server/healthz` then reports `enabled: false`, `exhausted: true` and `next_attempt: null`; the audit log records `server.self_healing_exhausted` (reason, attempts); and one email (when email is configured) says operator action is needed. Its recipient is `contact.admin.email`, a configuration key read from `server.yml` or a drop-in, so it needs neither `users.db` nor any other database; the sender and the public contact addresses are never recipients. When that key is empty and the database is the failed component, no admin address can be read: nothing is sent, the ERROR log and the `server.self_healing_exhausted` audit event say so, and the maintenance dashboard shows the notice. The server leaves maintenance mode only when an operator removes the cause and restarts the service (`--server --service restart`); a restart also resets the attempt count.
+**Self-healing limit.** Self-healing retries every 30 seconds without limit, a fixed value. A project that states a positive cap on failed attempts in IDEA.md `## Business logic` gets this behaviour: once it is reached retrying stops and the server stays in maintenance mode (writes keep answering `503`; reads keep working only while the database or the in-process cache can answer them, and with neither only the health endpoints and the narrowly scoped read-only maintenance dashboard (which needs neither the database nor a cache) answer and every other route is `503`). `maintenance.self_healing` in `/server/healthz` then reports `enabled: false`, `exhausted: true` and `next_attempt: null`; the audit log records `server.self_healing_exhausted` (reason, attempts); and one email (when email is configured) says operator action is needed. Its recipient is `contact.admin.email`, a configuration key read from `server.yml` or a drop-in, so it needs neither `users.db` nor any other database; the sender and the public contact addresses are never recipients. When that key is empty and the database is the failed component, no admin address can be read: nothing is sent, the ERROR log and the `server.self_healing_exhausted` audit event say so, and the maintenance dashboard shows the notice. The server leaves maintenance mode only when an operator removes the cause and restarts the service (`--server --service restart`); a restart also resets the attempt count.
 
 ### Recovery (Automatic)
 
@@ -4626,48 +4472,49 @@ notify:
 
 ```yaml
 db:
-  # or "libsql" for remote Turso/libsql
-  driver: sqlite
-  # auto-created for sqlite
-  url: "{data_dir}/db/server.db"
-    # For remote libsql:
-    # driver: libsql
-    # url: libsql://your-db-name.turso.io
-    # token: ${TURSO_AUTH_TOKEN} (never in the URL: the driver refuses it there); it is a secret, so it lives in secrets.yml as db.token
+  # The SQLite read pool (the write pool is always exactly 1 connection)
+  pool:
+    max_open: 25
+    max_idle: 5
+    max_lifetime: 5m
+    max_idle_time: 1m
+  cache:
+    # memory (default, in-process) or none
+    type: memory
 ```
 
 ### Full Database Schema Summary
 
-**Table names and placement:** SQLite stores server tables in `server.db` and user tables, including `system_users`, in `users.db`. A remote libsql/Turso database holds both schemas in one database: server tables use the `srv_` prefix and user tables use `usr_` (`rate_limits` becomes `srv_rate_limits`; `system_users` becomes `usr_system_users`). Remote mode does not create or read a node-local `users.db`; the remote `usr_system_users` table is the database mirror used for web and admin metadata reads. In System Service Mode, the broker store remains authoritative for token validity and the database copy is only a mirror. SQL here and in owning sections uses unprefixed names; one database-layer mapper applies the correct prefix to every table and index name for remote libsql and leaves names unchanged for SQLite. No query, `CREATE`, or schema-update statement spells a mapped name directly. Indexes use the same prefix as their owning table.
+**Table names:** server tables live in `server.db`; `system_users` and the per-system-user records live in `users.db`. SQL names every table as written here, with no prefix.
 
-**Core server tables (`server.db` in SQLite, `srv_` prefix remotely):**
-
-| Table | Purpose |
-|-------|---------|
-| `rate_limits` / `srv_rate_limits` | Rate limiting counters |
-| `audit_log` / `srv_audit_log` | Config changes, request log, and security events |
-| `app_secrets` / `srv_app_secrets` | Generated secrets and rotation rows |
-| `server_state` / `srv_server_state` | Persistent non-secret server state, such as `spec_version` |
-| `learned_origins` / `srv_learned_origins` | Trusted-proxy origins used by CORS and CSP |
-| `scheduler_tasks` / `srv_scheduler_tasks` | Scheduled task definitions |
-| `scheduler_history` / `srv_scheduler_history` | Task execution history |
-| `update_check_state` / `srv_update_check_state` | Last successful release-channel check |
-| `backups` / `srv_backups` | Backup metadata |
-| `owners` / `srv_owners` | Anonymous resource owners |
-| `api_tokens` / `srv_api_tokens` | Owner primary and linked API tokens |
-| `health_request_totals` / `srv_health_request_totals` | Persisted lifetime HTTP request count |
-| `health_request_buckets` / `srv_health_request_buckets` | Persisted per-hour request counts used by health |
-| `security_pgp_key_metadata` / `srv_security_pgp_key_metadata` | Project PGP key lifecycle metadata |
-| `ip_blocks` / `srv_ip_blocks` | Automatic temporary IP blocks |
-
-**Core user tables (`users.db` in SQLite, `usr_` prefix remotely):**
+**Core server tables (`server.db`):**
 
 | Table | Purpose |
 |-------|---------|
-| `system_users` / `usr_system_users` | System-user token hashes and metadata |
+| `rate_limits` | Rate limiting counters |
+| `audit_log` | Config changes, request log, and security events |
+| `app_secrets` | Generated secrets and rotation rows |
+| `server_state` | Persistent non-secret server state, such as `spec_version` |
+| `learned_origins` | Trusted-proxy origins used by CORS and CSP |
+| `scheduler_tasks` | Scheduled task definitions |
+| `scheduler_history` | Task execution history |
+| `update_check_state` | Last successful release-channel check |
+| `backups` | Backup metadata |
+| `owners` | Anonymous resource owners |
+| `api_tokens` | Owner primary and linked API tokens |
+| `health_request_totals` | Persisted lifetime HTTP request count |
+| `health_request_buckets` | Persisted per-hour request counts used by health |
+| `security_pgp_key_metadata` | Project PGP key lifecycle metadata |
+| `ip_blocks` | Automatic temporary IP blocks |
+
+**Core user tables (`users.db`):**
+
+| Table | Purpose |
+|-------|---------|
+| `system_users` | System-user token hashes and metadata |
 | IDEA-defined tables with a `username` foreign key to `system_users` | The project's per-system-user records |
 
-Optional feature tables are listed in the owning feature section and must use the database and remote prefix for their owner (`server.db`/`srv_` for server state, `users.db`/`usr_` for user-owned state); PART 10 → "Feature-Gated Tables" defines when each is created.
+Optional feature tables are listed in the owning feature section and must use the database of their owner (`server.db` for server state, `users.db` for user-owned state); PART 10 → "Feature-Gated Tables" defines when each is created.
 
 ## Boolean Handling
 
@@ -4858,7 +4705,7 @@ impl CreateResourceRequest {
 
 ## Environment Variables
 
-**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener (the `{PROTO}_PORT` overrides of the raw-protocol listeners included), names the host, selects the run mode, shapes terminal output, or is an exact project-specific runtime credential declared in IDEA.md with its owner key, surface and precedence. Such a credential overrides that key only in the declared surface, is never written to a file, and is always masked. These are values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files or the admin panel instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears read-only in the admin panel (when the project implements it) and in `--server --maintenance config show` with the variable named as its source (a variable that has no configuration key, such as `DATABASE_DIR`, is listed there in its own `environment` group with its name, effective value and source `environment`), except `PID_FILE` and `DEBUG`: the PID file path is an operational path with no configuration key (`server.pid_file` only turns the PID file on or off) and the debug flag is a per-run opt-in that deliberately has no `server.yml` key (PART 2 "How the Two Personas Coexist"), so neither is stored and neither `--server --maintenance config show` nor the admin panel lists them. No other variable is read beyond these tables and exact IDEA.md-declared project-specific runtime credentials (there is no generic `{PROJECT_NAME}_*` override, and the client binaries follow the same rule with their own closed lists), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--server --maintenance config show` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `KUBERNETES_SERVICE_HOST`, `INVOCATION_ID`, `RC_SVCNAME`, `SVDIR` and `S6_LOGGING` (container and service-manager detection), `SSH_CLIENT`, `SSH_TTY`, `SSH_CONNECTION`, `MOSH`, `MOSH_IP`, `MOSH_KEY`, `TMUX`, `STY`, `__CFBundleIdentifier` (macOS) and `SESSIONNAME` (Windows) (remote, multiplexer and GUI-session detection), `SHELL` (completion shell detection), the platform base directories `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `ProgramData` and `TMPDIR` (default paths) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
+**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener (the `{PROTO}_PORT` overrides of the raw-protocol listeners included), names the host, selects the run mode, shapes terminal output, or is an exact project-specific runtime credential declared in IDEA.md with its owner key, surface and precedence. Such a credential overrides that key only in the declared surface, is never written to a file, and is always masked. These are values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files or the admin panel instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears read-only in the admin panel (when the project implements it) and in `--server --maintenance config show` with the variable named as its source (a variable that has no configuration key, such as `DATABASE_DIR`, is listed there in its own `environment` group with its name, effective value and source `environment`), except `PID_FILE` and `DEBUG`: the PID file path is an operational path with no configuration key (`server.pid_file` only turns the PID file on or off) and the debug flag is a per-run opt-in that deliberately has no `server.yml` key (PART 2 "How the Two Personas Coexist"), so neither is stored and neither `--server --maintenance config show` nor the admin panel lists them. No other variable is read beyond these tables and exact IDEA.md-declared project-specific runtime credentials (there is no generic `{PROJECT_NAME}_*` override, and the client binaries follow the same rule with their own closed lists), with one explicit exception: a variable that the operator names in a `${NAME}` or `${NAME:-default}` reference inside a configuration value (replaced from the environment after the files are merged and never written back; an unset name without a default becomes an empty string) is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--server --maintenance config show` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `KUBERNETES_SERVICE_HOST`, `INVOCATION_ID`, `RC_SVCNAME`, `SVDIR` and `S6_LOGGING` (container and service-manager detection), `SSH_CLIENT`, `SSH_TTY`, `SSH_CONNECTION`, `MOSH`, `MOSH_IP`, `MOSH_KEY`, `TMUX`, `STY`, `__CFBundleIdentifier` (macOS) and `SESSIONNAME` (Windows) (remote, multiplexer and GUI-session detection), `SHELL` (completion shell detection), the platform base directories `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `ProgramData` and `TMPDIR` (default paths) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
 
 ### Every-Start Variables
 
@@ -4900,7 +4747,7 @@ The table lists template-defined names. Exact project-specific runtime credentia
 
 **Directory variables are applied on EVERY startup, never "once".** Precedence: flag, then environment variable, then the matching `{section}.dir` key (`data.dir`, `logging.dir`, `cache.dir`, `backup.dir`), then the platform default (PART 4). `CONFIG_DIR` and `--config` locate `server.yml` itself, so the configuration directory has no key; `DATABASE_DIR` has no key either.
 
-**`DATABASE_DIR` locates the SQLite files.** `{db_dir}` is `DATABASE_DIR` when it is set, otherwise `{data_dir}/db` natively and in a container alike (container detection is not part of the default); the default SQLite files are `{db_dir}/server.db` and `{db_dir}/users.db`. Every path in this specification written as `{data_dir}/db/server.db` is that default with `DATABASE_DIR` unset; the container image sets `DATABASE_DIR=/data/db/sqlite`, so the same file is `/data/db/sqlite/server.db` there. A configured `db.url` always wins over the default path.
+**`DATABASE_DIR` locates the SQLite files.** `{db_dir}` is `DATABASE_DIR` when it is set, otherwise `{data_dir}/db` natively and in a container alike (container detection is not part of the default); the default SQLite files are `{db_dir}/server.db` and `{db_dir}/users.db`. Every path in this specification written as `{data_dir}/db/server.db` is that default with `DATABASE_DIR` unset; the container image sets `DATABASE_DIR=/data/db/sqlite`, so the same file is `/data/db/sqlite/server.db` there.
 
 ### Command-Scoped Variables
 
@@ -4918,15 +4765,11 @@ The table lists template-defined names. Exact project-specific runtime credentia
 |----------|-------|
 | `APPLICATION_NAME` | `branding.title` |
 | `APPLICATION_TAGLINE` | `branding.tagline` |
-| `DB_TYPE`, `DB_HOST`, `DB_TOKEN` | The separate database settings (the driver, the URL built from `DB_HOST`, and the libSQL token, saved to `secrets.yml`) when `DATABASE_URL` is not set ("Connection Strings" → "Separate settings (`DB_*`)").; `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` are ignored with one warning (no supported driver uses them) |
-| `DATABASE_URL` | The full database connection string, saved to `secrets.yml` when it carries a credential, otherwise to `server.yml` ("Connection Strings") |
-| `CACHE_URL` | The full cache connection string (`valkey://`, `valkeys://`, `redis://`, `rediss://`, or a Unix socket as `unix://`), saved the same way |
-| `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | The separate cache settings (`type`, `host`, `port`, `db`, `user`, and the password, saved to `secrets.yml`) when `CACHE_URL` is not set ("Connection Strings" → "Separate settings (`CACHE_*`)") |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_TLS` | `notify.email.smtp.host`, `notify.email.smtp.port`, `notify.email.smtp.user`, `notify.email.smtp.tls.mode` (an unset `SMTP_HOST` leaves SMTP autodetection on) |
 | `SMTP_PASSWORD` | `notify.email.smtp.password`, in `secrets.yml` |
 | `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | `notify.email.from.name`, `notify.email.from.address` |
 
-**Init-only variables are used ONCE, on the first run and only when set, to seed `server.yml` (and `secrets.yml` for a credential), then ignored.** A first run without them writes only the generated values. The database and cache connection variables are init-only also because the saved connections belong to the installation's setup: a database changed in the files, by the CLI or in the admin panel must not be reverted by an environment variable at the next start.
+**Init-only variables are used ONCE, on the first run and only when set, to seed `server.yml` (and `secrets.yml` for a credential), then ignored.** A first run without them writes only the generated values.
 
 ---
 
@@ -4962,7 +4805,7 @@ The table lists template-defined names. Exact project-specific runtime credentia
 | **Where a change is written** | A change the server makes for someone (the admin panel when the project implements it, the CLI, the setup flow) is written to the file that CURRENTLY SUPPLIES the key's effective value, so an operator finds a setting where they put it: the drop-in that sets it, `server.yml` when `server.yml` sets it, and `server.yml` when only the built-in default applies. A credential is always written to `secrets.yml` (the DNS key file path `DNSUPDATE_TSIG_FILE` is not one: it is written like any other setting). The write changes only that key: the rest of the file, its key order and its comments stay exactly as they were, and the file is replaced atomically (temporary file, fsync, rename) with its `0600` mode. A value that comes from an environment variable or a flag is shown read-only, naming that source. When the file that supplies the value cannot be written (a read-only mount), the change is refused with an error naming that file; the server never writes the value somewhere else instead |
 | **Generated values** | The first run writes `server.yml` with the values it generates or seeds (the saved random port, the init-only environment variables) and `secrets.yml` with the generated credentials. The server never creates a file in `server.d/` |
 | **Reload** | The file watcher watches `server.yml`, `server.d/`, `secrets.yml` and `{data_dir}/assets/`. A change, add or remove re-merges everything under the rules above |
-| **Permissions** | `server.yml`, `secrets.yml` and every drop-in are ALWAYS `0600`, and `server.d/` is `0700` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at every start, before the first read ("Private path enforcement"). When the mode cannot be changed at all (a read-only mount such as a ConfigMap, or a file the process does not own), a file that group and others cannot access (already `0600`) is used as it is with ONE warning per start naming the path; a file that group or others can read or write and that cannot be fixed (for example a read-only `0644` mount) is not private and stops startup with the error and exit `78` of "Private path enforcement", for `server.yml`, `secrets.yml` and every drop-in alike. A deployment mounts such a file with mode `0600`. At hot reload the same check applies, but the running server never exits for it: the file is rejected as a whole like an unparseable edit (`config.reload_rejected`) and the last good configuration stays |
+| **Permissions** | `server.yml`, `secrets.yml` and every drop-in are ALWAYS `0600`, and `server.d/` is `0700` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at every start, before the first read ("Private path enforcement"). When the mode cannot be changed at all (a read-only mount such as a ConfigMap, or a file the process does not own), a file that group and others cannot access (already `0600`) is used as it is with ONE warning per start naming the path; a file that group or others can read or write and that cannot be fixed (for example a read-only `0644` mount) is not private and stops startup with the error and exit `78` of "Private path enforcement", for `server.yml`, `secrets.yml` and every drop-in alike. A symlinked drop-in is never chmod'ed ("Nested links"): its target's mode is what is checked, exactly like a file whose mode cannot be changed. A deployment mounts such a file with mode `0600`. At hot reload the same check applies, but the running server never exits for it: the file is rejected as a whole like an unparseable edit (`config.reload_rejected`) and the last good configuration stays |
 | **Early read** | The pre-bind peek opens `server.yml` only after the mode check of startup step 7 (`enforcePrivate`, "Private path enforcement") and reads only `data.dir`, `logging.dir`, `cache.dir` and `backup.dir` (the file layer of the directory precedence, needed at startup step 7 before the staged-update check of step 7b), `update.branch` (read only for the version-format check of step 7b: an absent or invalid value means `stable`), `server.port`, `server.address`, `server.daemonize` and `server.pid_file` plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`; `ssl.enabled` is read only during the full config load. `logging.audit_log.group` (solely for audit-log permissions, PART 8 startup step 8d2) and `logging.audit_log.file` (also checked for safe append during update recovery in startup step 7b; accepted only as the plain filename specified by step 8d2) and the path `ssl.letsencrypt.dns.credentials.DNSUPDATE_TSIG_FILE` (solely for the DNS key file import, step 8d4) are the only separate pre-drop reads, in system mode only; none affects binding or authorizes reading any other setting. User mode loads them with the rest of configuration, ignores a nonempty group with one warning and does not change user-mode permissions. The peek uses the merged `server.yml`/`server.d/` view under the rules above, and changing a bind setting still requires restart (PART 12) |
 | **Backup** | `server.yml`, `server.d/` and `secrets.yml` are included in backups whenever they exist (PART 20 → "Backup Contents") |
 | **Visibility** | The startup log lists each loaded drop-in in order (info level) and names the file that won for every overridden key (debug level). `--server --maintenance config show` prints the merged configuration with the layer that supplied each key, and the admin panel (when the project implements it) shows that source beside each setting; secret values are always masked |
@@ -4980,9 +4823,9 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 |------|---------|
 | `dir` | A directory: `data.dir`, `cache.dir`, `logging.dir`, `backup.dir` (the `--data`, `--cache`, `--log` and `--backup` flags set them; flag, then environment, then key, then the platform default) |
 | `file` | A file name inside its directory: `logging.access_log.file`, `logging.error_log.file` (default `{kind}.log`) |
-| `type` | A kind or layout choice: `logging.access_log.format` (`apache`, `apache_common`, `nginx`, `json`, `custom`), `db.cache.type`, `db.driver` |
+| `type` | A kind or layout choice: `logging.access_log.format` (`apache`, `apache_common`, `nginx`, `json`, `custom`), `db.cache.type` |
 | `enabled` | A switch, any truthy or falsy form of "Boolean Handling" (`true`, `yes`, `on`, `1`; `false`, `no`, `off`, `0`): `web.enabled` |
-| `token`, `password` | A secret, kept in `secrets.yml`: `metric.loki.push_token`, `db.token` |
+| `token`, `password` | A secret, kept in `secrets.yml`: `metric.loki.push_token` |
 
 A name joined with underscores is ONE setting whose words belong together (`notify.email.smtp.host`, `privacy.consent.policy_version`, `scheduler.backup_daily.enabled`); a set of related settings is a group with its own level instead (`metric.loki.push_token` and `metric.loki.status_token`), up to four levels. Existing keys keep their names. One observability output has one home: `metric.prometheus.token`, `metric.grafana.token` and `metric.loki.url`, `metric.loki.push_token` (the bearer token the server sends when it pushes to Loki) and `metric.loki.status_token` (the token that protects the Loki delivery-status endpoint); `logging.syslog.*` is the syslog sink.
 
@@ -5062,7 +4905,7 @@ A compliance limit is a bound, never a value: an operator or a stricter fixed va
 - A key is `{section}.{subject}.{property}`, at most four levels. The only exceptions are `logging.protocol.{service_id}.{log_id}.*`, `notify.email.smtp.tls.mode`, and the names inside a map value (the provider credential names under `ssl.letsencrypt.dns.credentials`), which are map entries, not keys. One word per idea: `enabled`, `expiry` (how long something issued stays valid), `retention` (how long or how many are kept), `timeout`, `schedule`, `file`, `dir`, `url`, `host`, `port`, `user`, `password`, `token`, `default_x`, `max_x`, `min_x`, `allow_x`, `require_x`. Lists are plural. No unit in a name.
 - Secrets (`*.password`, `*.token`, `*_token`, `*.api_key`, `*secret_key`, `security.encryption_key`, `ssl.letsencrypt.dns.credentials`) belong in `secrets.yml`, which uses the same key paths. The one entry of `ssl.letsencrypt.dns.credentials` that is not a secret is the key file path `DNSUPDATE_TSIG_FILE`: a path is no credential, so it stays in `server.yml` or a drop-in ("Secrets File").
 - Client keys (`cli.yml`) are defined in "cli.yml Key Reference" (PART 8), never in these tables.
-- Reload: every key is live-reloadable except the restart-required settings of "Smart Config Reload" (`server.port`, `server.address`, `web.enabled`, `server.mode`, `server.daemonize`, `server.pid_file`, the TLS listener keys `ssl.enabled`, `ssl.cert`, `ssl.key` and `ssl.min_version`, a directory key, the database connection, `logging.audit_log.group` and `logging.audit_log.file`), which apply at the next start. `ssl.letsencrypt.*` reloads live.
+- Reload: every key is live-reloadable except the restart-required settings of "Smart Config Reload" (`server.port`, `server.address`, `web.enabled`, `server.mode`, `server.daemonize`, `server.pid_file`, the TLS listener keys `ssl.enabled`, `ssl.cert`, `ssl.key` and `ssl.min_version`, a directory key, every `db.*` key, `logging.audit_log.group` and `logging.audit_log.file`), which apply at the next start. `ssl.letsencrypt.*` reloads live.
 
 #### `server.*`: Server identity
 
@@ -5092,34 +4935,20 @@ The configuration directory has no key: `--config`, then `CONFIG_DIR`, then the 
 
 #### `db.*`: Database
 
-| Key | Default | Bare number | Description |
-|-----|---------|-------------|-------------|
-| `db.driver` | `sqlite` | | `sqlite` or `libsql`; empty keeps SQLite (a project that adds another driver defines its schema, dialect and pool rules in IDEA.md `## Business logic`) |
-| `db.url` | `""` | | Full connection string; when set it wins over the separate fields; empty uses SQLite at `{db_dir}/server.db`; `${DATABASE_URL}` ties it to the environment |
-| `db.token` | `""` | | libSQL auth token (secret) |
-| `db.pool.max_open` | `25` | | Most connections open at once |
-| `db.pool.max_idle` | `5` | | Most connections kept open while idle |
-| `db.pool.max_lifetime` | `5m` | minutes | A connection older than this is replaced |
-| `db.pool.max_idle_time` | `1m` | minutes | A connection idle longer than this is closed |
-
-#### `db.cache.*`: Cache server (Valkey/Redis)
+The database is local SQLite; its files are located by `DATABASE_DIR` ("Directory Variables"), never by a key.
 
 | Key | Default | Bare number | Description |
 |-----|---------|-------------|-------------|
-| `db.cache.type` | `memory` | | `memory`, `valkey`, `redis` or `none` |
-| `db.cache.url` | `""` | | Full connection string; when set it wins over the separate fields |
-| `db.cache.host` | `localhost` | | Cache server host |
-| `db.cache.port` | `6379` | | Cache server port |
-| `db.cache.user` | `""` | | Cache ACL user |
-| `db.cache.password` | `""` | | Cache password (secret) |
-| `db.cache.db` | `0` | | Numbered database on the cache server |
-| `db.cache.tls.mode` | `""` | | `off`, `require`, `verify-ca` or `verify-full`; empty follows the URL scheme (`rediss://`, `valkeys://` mean TLS) |
-| `db.cache.tls.ca` | `""` | | CA file to trust for the cache server |
-| `db.cache.tls.cert` | `""` | | Client certificate file for the cache |
-| `db.cache.tls.key` | `""` | | Key file of that client certificate |
-| `db.cache.pool_size` | `10` | | Most connections to the cache server |
-| `db.cache.timeout` | `5s` | seconds | A cache operation is given up after this long |
-| `db.cache.key_prefix` | `"{project_name}:"` | | Text put before every key, so applications can share one cache server |
+| `db.pool.max_open` | `25` | | Most read connections open at once (writes always use exactly 1) |
+| `db.pool.max_idle` | `5` | | Most read connections kept open while idle |
+| `db.pool.max_lifetime` | `5m` | minutes | A read connection older than this is replaced |
+| `db.pool.max_idle_time` | `1m` | minutes | A read connection idle longer than this is closed |
+
+#### `db.cache.*`: In-process cache
+
+| Key | Default | Bare number | Description |
+|-----|---------|-------------|-------------|
+| `db.cache.type` | `memory` | | `memory` (in-process) or `none` |
 
 #### `logging.*`: Log files and syslog
 
@@ -5185,7 +5014,7 @@ Audit logging is required and has no switch. **Where rotated files go:** every r
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `ssl.enabled` | `auto` | Serve HTTPS: `auto` turns it on when a valid certificate matching `{fqdn}` is found ("Certificate Lookup Order") or Let's Encrypt is on; `true` forces it, `false` keeps plain HTTP (set `false` behind a reverse proxy that speaks HTTP to this server) |
+| `ssl.enabled` | `auto` | Serve HTTPS: `auto` turns it on when a valid certificate matching `{fqdn}` is found ("Certificate Lookup Order") or Let's Encrypt is on; `true` forces it, `false` keeps plain HTTP (set `false` behind a reverse proxy that speaks HTTP to this server); port `443` alone, HTTPS-only mode and a dual port's HTTPS half serve TLS whatever this says |
 | `ssl.cert` | `""` | Your certificate file (PEM, full chain), used instead of the automatic search; user managed, never renewed by the server |
 | `ssl.key` | `""` | Key file of that certificate; empty means the key is in the `ssl.cert` file |
 | `ssl.min_version` | `"TLS1.2"` | Oldest TLS version accepted: `TLS1.2` or `TLS1.3` |
@@ -5499,17 +5328,6 @@ ssl:
     email: admin@example.com
 ```
 
-**Shared database and external cache:**
-
-```yaml
-db:
-  driver: libsql
-  url: libsql://db.internal
-  token: ""
-  cache:
-    type: valkey
-    url: valkey://cache.internal:6379/0
-```
 
 ### Fixed Values
 
@@ -5517,8 +5335,6 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Area | Fixed values |
 |------|--------------|
-| Database mirror | file `{data_dir}/db/cache.db`, pulled every 30 s, read from the remote when older than 1 h while the remote is reachable |
-| Cache client | 2 idle connections kept |
 | Session cookies | names `{internal_name}_admin_session` and `{internal_name}_user_session`; `Secure` follows the request scheme, `HttpOnly` on, `SameSite=Strict`; the idle timeout restarts on each request |
 | Rate-limit windows | 60 s for `read`, `write`, `health` and the per-client maximum; 900 s for token operations and authentication failures; 3600 s for uploads |
 | Keep-alive | idle connections close after 120 s |
@@ -5541,7 +5357,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 ### Unknown Keys
 
-**Unknown keys are removed.** A key that neither this specification nor IDEA.md defines is deleted from the file that holds it (`server.yml` or a `server.d/` drop-in; the client and agent do the same with their own file) when the file is loaded, with a byte-for-byte `.bak` copy beside it (`0600`, replaced by the next change, never loaded), an atomic rewrite and kept comments. Nothing is warned about. A file that does not parse is never rewritten, and in a directory that cannot be written the key is simply ignored. The keys of "Recorded state" are known keys.
+**Unknown keys are removed.** A key that neither this specification nor IDEA.md defines is deleted from the file that holds it (`server.yml` or a `server.d/` drop-in; the client and agent do the same with their own file) when the file is loaded, with a byte-for-byte `.bak` copy beside it (`0600`, replaced by the next change, never loaded), an atomic rewrite and kept comments. The `.bak` is only the operator's copy of the file as written: nothing reads, converts or carries a value from it, so it is not legacy handling ("No Migrations"); the operator sets the value again under its current key. Nothing is warned about. A file that does not parse is never rewritten, and in a directory that cannot be written the key is simply ignored. The keys of "Recorded state" are known keys.
 
 ### No Migrations
 
@@ -5555,7 +5371,7 @@ These values are constants in code, never settings. A key of this name in a conf
 - **Handling what an operator writes today is not a migration.** Moving a credential written in `server.yml` or a drop-in (a URL token included) into `secrets.yml`, and encrypting a credential written in plain text, are current features that run at every version ("Secrets File").
 - The title line of this specification ends with its version, `{major}.{minor}.{%Y%m%d%H%M}`.
 - The **reset cutoff** is `202612311211`. It moves only when a change to this specification alters a setting or the database schema. This specification's cutoff is never later than the timestamp of its title line, so an install made from this version is never below it; a project's `reset_cutoff` may be later, a future time included.
-- At first run the server records the title line's `%Y%m%d%H%M` as `server.spec_version` in `server.yml` and in the `server_state` table of `server.db` (`srv_server_state` in a remote database). The value is the build constant `{PROJECT_NAME}_SPEC_VERSION`, and a test fails when it disagrees with the title line of `AI.md`. The value actually written is the later of it and a `reset_cutoff` of `SPEC.md` that has been reached; like every use of that line, it counts only while `app_reset` is truthy. A `reset_floor` always counts: the value written is never older than it. A first run is a start that finds neither a record nor anything the application stored before (a database, or a file in its data directory); a missing config file alone does not make it one; it writes the record whether or not `app_reset` is on. An install that already exists gets a record written only by a reset or by the migration runner, so with the reset off a missing or older record stays as it is and a later enabled reset still finds it.
+- At first run the server records the title line's `%Y%m%d%H%M` as `server.spec_version` in `server.yml` and in the `server_state` table of `server.db`. The value is the build constant `{PROJECT_NAME}_SPEC_VERSION`, and a test fails when it disagrees with the title line of `AI.md`. The value actually written is the later of it and a `reset_cutoff` of `SPEC.md` that has been reached; like every use of that line, it counts only while `app_reset` is truthy. A `reset_floor` always counts: the value written is never older than it. A first run is a start that finds neither a record nor anything the application stored before (a database, or a file in its data directory); a missing config file alone does not make it one; it writes the record whether or not `app_reset` is on. An install that already exists gets a record written only by a reset or by the migration runner, so with the reset off a missing or older record stays as it is and a later enabled reset still finds it.
 - **The reset is off unless `SPEC.md` turns it on (NON-NEGOTIABLE).** These rules delete data, so they apply to a project only when its `SPEC.md` holds this override, and never otherwise:
 
   ```markdown
@@ -5577,21 +5393,20 @@ These values are constants in code, never settings. A key of this name in a conf
 - **A reset starts the counters over.** A reset is a clean slate, so every internal version counter goes back to its first value (`1`, or `0` where the counter starts at `0`): a migration or schema version `3` becomes the first again, and a name such as a cache `*_V4` is renamed `*_V1`. This covers every counter of that kind; the old numbers, names and the code that only reads them are deleted, never kept beside the new ones. It does NOT cover the product release version, `spec_version` and other timestamps, or versions owned by someone else (a dependency, a protocol, a file format of a standard). A defined default is never changed or removed by this: if the default of a setting is `color=red`, it stays `red`.
 - **Reset is step 0 of startup, then startup runs as normal.** It deletes only for a project whose `SPEC.md` sets `app_reset` or a `reset_floor` (above); without either it only reads the record, gives the one WARN for an install older than the cutoff and goes on. Only a server start runs it, never `--help`, `--version`, `--status`, `--service`, `--maintenance` or `--update`. It runs in exactly this order, and each step uses only what the earlier ones produced:
   1. **Run context and paths.** Resolve root or user, container or host, and every app directory. Every start that runs this step holds a shared advisory lock on `{config_dir}/instance.lock` (the file and its directory are created when missing) from here until it exits, whether or not its build can reset. A start with a stale store takes that lock exclusive before it changes anything; when it cannot, another instance is running: stop as "already running". It also stops when the PID file (the path of `--pid`, else `PID_FILE`, else the platform default; no configuration is read) names another running instance of this server; `server.pid_file` is not read here. A container and Windows have no PID file, so there only the lock applies. Nothing else is touched.
-  2. **Read the configuration, read-only.** `server.yml`, `server.d/`, `secrets.yml` and, when nothing is saved, the init-only `DATABASE_URL`, `DB_*`, `CACHE_URL` and `CACHE_*`, with `${NAME}` references expanded. Current key names only. Nothing is written, generated or defaulted to disk; the private-path rules apply to this read as to any other, and a permission they correct is the one change allowed. Step 0 is not a setup command, so the rule that setup never resets a configuration does not apply to it.
-  3. **Connect to the database.** Open the database named by `db.url` or `db.driver`, with the TLS files the configuration names; without a remote database, open `server.db` read-only. When a configured remote database, the primary or any member, cannot be reached, delete nothing: startup continues into `maintenance` and the next start tries again.
-  4. **Read the two records.** The database's, `server_state`, and the node's own, `server.spec_version` in its `server.yml`. An install that has run has a record or a database (the local mirror counts); a configuration written by hand for a first start has neither and is never wiped. A store is **stale** when its record is missing or older than the cutoff; a database that holds none of the application's tables is not a store and is never stale. When neither is stale, close the connections and go to normal startup.
-  5. **Reset the database**, when it is stale: remove the application's cache keys (an unreachable cache is one WARN), then drop every table of the application, on the primary, dependent tables first and `server_state` last, so an interrupted drop runs again. On a remote database the database itself, and tables that are not the application's, stay. A SQLite database is reset by this same drop, wherever its file is; step 6 then also deletes the files that lie inside application-owned directories.
-  6. **Wipe the directories**, when the node's store is stale, and only after step 5 has succeeded where it applies (on any failure in step 5 nothing is deleted). The connection settings are kept, so the next run uses the same database. In exactly this order:
-     1. Rewrite `secrets.yml`, then `server.yml`, each atomically, holding only the connection keys (`db.*` and `db.cache.*`) that step 2 read from any of the files, as they are written there (`${NAME}` references stay references), and in `server.yml` `server.spec_version: 0`, the marker that a wipe is under way: 0 is older than every cutoff, so an interrupted wipe is stale and runs again.
-     2. Delete everything else in the config, data, database, cache, log and backup directories, `server.d/`, backups and mirror or sync state included. **Kept, when they exist:** those two files, `{config_dir}/instance.lock`, the SQLite database files with their journals when step 5 did not reset them (the database record is current), `{config_dir}/ssl/`, and the audit log (`audit.log`, its `.anchor` and `{log_dir}/audit/`). With `--server system` the contents of the broker directory (registry and token store) are deleted too. A symbolic link found inside a tree is removed and never followed. An app path that is itself a link ("Symlinked App Paths") keeps its link: in a linked directory only the files and directories this specification gives that directory are deleted, anything else stays and is named in one WARN; a linked database file that step 5 reset has its target and journal files deleted; a linked `server.yml` or `secrets.yml` is rewritten in the target's directory. Only directories the application owns are wiped ("Path Checks"): a configured data, cache, log, database or backup path outside the app-owned tree (a configured value, unlike a symlink at an app path) is left untouched by this step (an external database's application tables were already dropped in step 5) and named in one WARN. Normal startup's "Path Checks" then apply to it as on any start.
-     3. Replace the marker in `server.yml` with the `server.spec_version` a first run records, atomically. This is the last write: until it the marker stands, so an interrupted wipe runs again with the settings intact. Normal startup writes the same value into `server_state` once the schema step has created it.
-  7. **Continue as normal.** Close every connection, discard the loaded configuration, log one WARN naming the recorded and required versions, and go on with the next startup step. Nothing after step 0 knows that a reset happened: it is an ordinary first run whose database connection is already configured, and the operator sets the rest up again.
-- **A database connected later is checked the same way.** With `app_reset` or a `reset_floor` set, whenever the server connects to a database that holds the application's tables and whose record is missing or older than the cutoff (setup, a changed `db.url`), step 5 runs on it before the schema step.
+  2. **Read the configuration, read-only.** `server.yml`, `server.d/` and `secrets.yml`, with `${NAME}` references expanded. Current key names only. Nothing is written, generated or defaulted to disk; the private-path rules apply to this read as to any other, and a permission they correct is the one change allowed. Step 0 is not a setup command, so the rule that setup never resets a configuration does not apply to it.
+  3. **Open the database.** Open `server.db` read-only.
+  4. **Read the two records.** The database's, `server_state`, and the file's, `server.spec_version` in `server.yml`. An install that has run has a record or a database; a configuration written by hand for a first start has neither and is never wiped. A store is **stale** when its record is missing or older than the cutoff; a database that holds none of the application's tables is not a store and is never stale. When neither is stale, close the database and go to normal startup.
+  5. **Reset the database**, when it is stale: drop every table of the application, dependent tables first and `server_state` last, so an interrupted drop runs again. The database is reset by this same drop, wherever its file is; step 6 then also deletes the files that lie inside application-owned directories.
+  6. **Wipe the directories**, when the file record is stale, and only after step 5 has succeeded where it applies (on any failure in step 5 nothing is deleted). In exactly this order:
+     1. Rewrite `server.yml` atomically, holding only `server.spec_version: 0`, the marker that a wipe is under way: 0 is older than every cutoff, so an interrupted wipe is stale and runs again.
+     2. Delete everything else in the config, data, database, cache, log and backup directories, `server.d/`, backups and `secrets.yml` included. **Kept, when they exist:** `server.yml`, every entry the ownership table gives the CLI (`cli.yml`, `user.token`, `cli.log`, workspaces and recovery files; the CLI resets its own under its own record), `{config_dir}/instance.lock`, the SQLite database files with their journals when step 5 did not reset them (the database record is current), `{config_dir}/ssl/`, and the audit log (`audit.log`, its `.anchor` and `{log_dir}/audit/`). With `--server system` the contents of the broker directory (registry and token store) are deleted too. A symbolic link found inside a tree is removed and never followed. An app path that is itself a link ("Symlinked App Paths") keeps its link: in a linked directory only the files and directories this specification gives that directory are deleted (every name stated under `{config_dir}`, `{data_dir}`, `{db_dir}`, `{cache_dir}`, `{log_dir}` or `{backup_dir}` with its temporary, staged and backup siblings, plus the names IDEA.md declares; the code keeps ONE such list per directory, which the reset reads, and a test fails when the app creates a path that is not on it), anything else stays and is named in one WARN; a linked database file that step 5 reset has its target and journal files deleted; a linked `server.yml` is rewritten in the target's directory. Only directories the application owns are wiped ("Path Checks"): a configured data, cache, log, database or backup path outside the app-owned tree (a configured value, unlike a symlink at an app path) is left untouched by this step (application tables in a database kept there were already dropped in step 5) and named in one WARN. Normal startup's "Path Checks" then apply to it as on any start.
+     3. Replace the marker in `server.yml` with the `server.spec_version` a first run records, atomically. This is the last write: until it the marker stands, so an interrupted wipe runs again. Normal startup writes the same value into `server_state` once the schema step has created it.
+  7. **Continue as normal.** Close every connection, discard the loaded configuration, log one WARN naming the recorded and required versions, and go on with the next startup step. Nothing after step 0 knows that a reset happened: it is an ordinary first run, and the operator sets it up again.
 - An install at or after the cutoff is never reset.
-- **The agent resets too.** The agent runs the same step 0 on its own data, with the constants of its own build, whenever it starts to do work (never for `--help`, `--version` or shell completions) and before anything else reads or writes that data. It locks the same way on `agent.lock` in its config directory. The record is `app.spec_version` in the component's configuration file (`agent.yml`), under the first-run and record rules above. A stale component deletes everything this specification gives it: configuration files and profiles, tokens, data, cache, logs and its entries in the OS credential store, the file holding the record last; only that lock, `ssl/` and an audit log are kept, and nothing of another component sharing a directory is touched. No connection setting is kept: the agent is enrolled again.
+- **The agent resets too.** The agent runs the same step 0 on its own data, with the constants of its own build, whenever it starts to do work (never for `--help`, `--version` or shell completions) and before anything else reads or writes that data. It locks the same way on `agent.lock` in its config directory. The record is `app.spec_version` in the component's configuration file (`agent.yml`), under the first-run and record rules above. A stale component deletes everything this specification gives it: configuration files and profiles, tokens, data, cache, logs and any entries it keeps in the OS credential store (found by the `{internal_name}` name they are stored under), the file holding the record last; only that lock, `ssl/` and an audit log are kept, and nothing of another component sharing a directory is touched. No connection setting is kept: the agent is enrolled again.
 - **The reset is destructive and asks for no confirmation.** When `SPEC.md` turns it on, it overrides the confirmation rules for destructive actions. The project's README and documentation say so plainly: what is deleted, what is kept, and that there is no backup to restore afterwards.
 - **A newer reset cutoff also regenerates the project's Markdown.** The AI reads and does everything in PARTS 0–4 again: every Markdown file this specification has the project generate (loaders, `.claude/rules/`, README, license notices) is regenerated from the current `AI.md`, and generated rules and files it no longer defines are removed; a hand-written document is brought up to date, not deleted. `AI.md` is never changed by this. `IDEA.md` is not regenerated but is updated wherever it relies on a rule, key, name or feature of an older `AI.md`, without changing the product it describes. `SPEC.md` is checked against the current `AI.md`: an entry that is now covered or contradicted is removed or corrected. `TODO.AI.md` keeps only items that still apply. The regenerated `CLAUDE.md` records the cutoff, so this happens once per cutoff.
-- Changing the database type and moving an existing code base onto this specification are features, not migrations, and keep their own procedures. The database-type switch (SQLite to remote, remote to SQLite, the export when a node leaves) copies rows between databases that both have the current schema; it never converts an older schema, and a reset below the cutoff happens before it.
+- Moving an existing code base onto this specification is a feature, not a migration, and keeps its own procedure; it never converts an older schema, and a reset below the cutoff happens before it.
 
 **Scheduler tasks.** A built-in task an operator may turn off has the keys `scheduler.{id}.enabled` and, where listed, `scheduler.{id}.schedule`; every other built-in task has no key. A project task `scheduler.{id}` declared in IDEA.md has `enabled` and `schedule`. A task's deadline is the smaller of 1 hour and half the gap between runs ("Task deadline"); the lock lease is twice that with a 10-minute minimum. Backup retention lives only in `backup.retention`. A task's description is built-in metadata, never a key.
 
@@ -5603,92 +5418,19 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Rule | Behavior |
 |------|----------|
-| **Keys** | Only these, for every one the project has: `server.operator_token`; `security.encryption_key` and `security.encryption_key_version`; `notify.email.smtp.password`; `db.cache.password`; `builds.egress_proxy_token`; `db.token`; `db.url` and `db.cache.url` (each only while the URL carries a credential); `ssl.letsencrypt.dns.credentials` (every entry except `DNSUPDATE_TSIG_FILE`, a file path that is no credential and stays in `server.yml` or a drop-in; found in `secrets.yml` it is a non-credential key, ignored with the one warning at the end of this row); `backup.encryption.password`; `metric.{prometheus,grafana}.token` and `metric.loki.status_token`; `metric.loki.push_token`, `metric.loki.user` and `metric.loki.password`; every webhook URL `contact.{role}.webhooks.{transport}` and its `contact.{role}.webhooks.{transport}_secret`; `webhooks.{provider}.secret` for each provider of a one-per-provider inbound receiver that IDEA.md names ("Inbound webhooks"); and every PROJECT-SPECIFIC server-level credential (a billing provider key, a notification channel token, an OAuth client secret, a third-party API key) under its own dotted key, which the project lists as a secret key in IDEA.md `## Business logic`, so it gets every rule of this table. `secrets.yml` holds SERVER settings only: credentials that belong to a user (their tokens, their own webhooks and channel settings) are never in it; they live in the database, encrypted at rest (PART 11). `token.*` is token policy, not a secret. Every other key may live in `server.yml` or any drop-in ("Configuration Files"); a non-credential key found in `secrets.yml` is ignored with ONE warning naming it (it never overrides a drop-in or `server.yml`) and is left in the file for the operator to move |
+| **Keys** | Only these, for every one the project has: `server.operator_token`; `security.encryption_key` and `security.encryption_key_version`; `notify.email.smtp.password`; `builds.egress_proxy_token`; `ssl.letsencrypt.dns.credentials` (every entry except `DNSUPDATE_TSIG_FILE`, a file path that is no credential and stays in `server.yml` or a drop-in; found in `secrets.yml` it is a non-credential key, ignored with the one warning at the end of this row); `backup.encryption.password`; `metric.{prometheus,grafana}.token` and `metric.loki.status_token`; `metric.loki.push_token`, `metric.loki.user` and `metric.loki.password`; every webhook URL `contact.{role}.webhooks.{transport}` and its `contact.{role}.webhooks.{transport}_secret`; `webhooks.{provider}.secret` for each provider of a one-per-provider inbound receiver that IDEA.md names ("Inbound webhooks"); and every PROJECT-SPECIFIC server-level credential (a billing provider key, a notification channel token, an OAuth client secret, a third-party API key) under its own dotted key, which the project lists as a secret key in IDEA.md `## Business logic`, so it gets every rule of this table. `secrets.yml` holds SERVER settings only: credentials that belong to a user (their tokens, their own webhooks and channel settings) are never in it; they live in the database, encrypted at rest (PART 11). `token.*` is token policy, not a secret. Every other key may live in `server.yml` or any drop-in ("Configuration Files"); a non-credential key found in `secrets.yml` is ignored with ONE warning naming it (it never overrides a drop-in or `server.yml`) and is left in the file for the operator to move |
 | **Generated** | When one of these keys is empty or missing at start, the server generates it BEFORE it serves anything, writes it to `secrets.yml` (atomic, `0600`) and records `config.secret_generated` (the key name only) in `audit.log`: `server.operator_token`; `security.encryption_key` (with `encryption_key_version: 1`); `metric.prometheus.token`, `metric.grafana.token` and `metric.loki.status_token`; a `contact.{role}.webhooks.{transport}_secret` whenever its webhook URL `contact.{role}.webhooks.{transport}` is set; and a `webhooks.{provider}.secret` (32 random bytes written as 64 lowercase hex characters, plain text in the `0600` file) for each provider IDEA.md names for a one-per-provider inbound receiver ("Inbound webhooks"). A nonempty `server.operator_token` that fails the exact required `adm_` plus 32 random base62 characters format is preserved, never replaced automatically, and the server still starts: operator authentication fails closed and health is `degraded` with `server_token_invalid` in `degraded_reasons`; the log names the key, never the value. To repair, the operator removes only that key from `secrets.yml` and restarts, which generates and discloses a replacement once. `server.operator_token` is an `adm_` token and each metrics service token an `mtr_` token, each plus 32 random base62 characters ("Token Catalogue") and the encryption key is 32 random bytes. Only `server.operator_token` is printed, once, to the console at first creation ("First-start disclosure") and never logged; every other value is read from `secrets.yml` |
 | **Cannot be written** | When a required generated value is missing and `secrets.yml` cannot be written, the server never uses a value it did not persist: it starts in `maintenance` status, logs the file and the key name, and generates the value once the file is writable |
-| **Never generated** | Credentials that someone else issues stay empty until the operator sets them: `notify.email.smtp.password`, `db.cache.password`, `builds.egress_proxy_token`, `db.token`, `db.url` and `db.cache.url` with a credential in them, `ssl.letsencrypt.dns.credentials`, `backup.encryption.password`, the webhook URLs and every project-specific credential that someone else issues (the secret of an inbound one-per-provider webhook, `webhooks.{provider}.secret`, is not one: the server issues it and generates it, see "Generated"); remote Loki credentials (`metric.loki.push_token`, `metric.loki.user` and `metric.loki.password`) |
+| **Never generated** | Credentials that someone else issues stay empty until the operator sets them: `notify.email.smtp.password`, `builds.egress_proxy_token`, `ssl.letsencrypt.dns.credentials`, `backup.encryption.password`, the webhook URLs and every project-specific credential that someone else issues (the secret of an inbound one-per-provider webhook, `webhooks.{provider}.secret`, is not one: the server issues it and generates it, see "Generated"); remote Loki credentials (`metric.loki.push_token`, `metric.loki.user` and `metric.loki.password`) |
 | **Rotation** | Blank a generated key in `secrets.yml` and restart: a new value is generated. `--server --maintenance secret rotate {name}` rotates `installation_secret` or the encryption key with their grace periods (PART 11); those are the only two with a manual rotation, while `cookie_signing_key` and `csrf_token_secret` rotate automatically and any other name is rejected with a usage error |
-| **Written by** | The server writes the FILE-based secrets (every key of this list; PART 11 keeps three others in `app_secrets`) to `secrets.yml` and ONLY there, never to `server.yml` and never to a drop-in (this limits what the server writes; an operator may still hand-write a value elsewhere, see "Operator-set values"): the first-run `server.operator_token`, `security.encryption_key` with its version, and its rotation (`--server --maintenance secret rotate encryption_key`). The `app_secrets` rows (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`) are written to the database only (never to a file): `server.db` when the primary is SQLite, or the remote primary database when there is one, where the encrypted local mirror then holds a read-only copy refreshed by the sync ("Local SQLite Mirror" → "Secrets while degraded"; the remote copy always wins, and a backup takes the primary's rows, never the mirror's); a rotation of `installation_secret` (`--server --maintenance secret rotate installation_secret`) updates its row there |
-| **Operator-set values** | An operator MAY write a secret key in `server.yml` or a drop-in (for example from configuration management). At the next start the server moves it to `secrets.yml` (the ONE move between files the server ever makes, "Configuration Files"), where it wins over any other file; the source file is rewritten in place without that key, after a `.bak` copy. A value may also be an environment reference such as `${DB_TOKEN}`, which is moved like any other value. A plaintext DNS credential is encrypted as `enc:v1:` in `secrets.yml` by that same write, so it is never left as plaintext in `server.yml` or a drop-in. The key file path `DNSUPDATE_TSIG_FILE` is the one `ssl.letsencrypt.dns.credentials` entry that is no credential: it is neither moved nor encrypted and stays where the operator put it. So `secrets.yml` is where a secret lives at rest, and a secret in `server.yml` or a drop-in is a hand-off that ends at the next start. **A source the server cannot rewrite** (a symlinked drop-in, "Nested links", or a read-only file) is the exception: the value is read and used from there, is not copied to `secrets.yml`, and ONE `WARN` at each start names the key and the file |
+| **Written by** | The server writes the FILE-based secrets (every key of this list; PART 11 keeps three others in `app_secrets`) to `secrets.yml` and ONLY there, never to `server.yml` and never to a drop-in (this limits what the server writes; an operator may still hand-write a value elsewhere, see "Operator-set values"): the first-run `server.operator_token`, `security.encryption_key` with its version, and its rotation (`--server --maintenance secret rotate encryption_key`). The `app_secrets` rows (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`) are written to `server.db` only (never to a file); a rotation of `installation_secret` (`--server --maintenance secret rotate installation_secret`) updates its row there |
+| **Operator-set values** | An operator MAY write a secret key in `server.yml` or a drop-in (for example from configuration management). At the next start the server moves it to `secrets.yml` (the ONE move between files the server ever makes, "Configuration Files"), where it wins over any other file; the source file is rewritten in place without that key, after a `.bak` copy. A value may also be an environment reference such as `${SMTP_PASSWORD}`, which is moved like any other value. A plaintext DNS credential is encrypted as `enc:v1:` in `secrets.yml` by that same write, so it is never left as plaintext in `server.yml` or a drop-in. The key file path `DNSUPDATE_TSIG_FILE` is the one `ssl.letsencrypt.dns.credentials` entry that is no credential: it is neither moved nor encrypted and stays where the operator put it. So `secrets.yml` is where a secret lives at rest, and a secret in `server.yml` or a drop-in is a hand-off that ends at the next start. **A source the server cannot rewrite** (a symlinked drop-in, "Nested links", or a read-only file) is the exception: the value is read and used from there, is not copied to `secrets.yml`, and ONE `WARN` at each start names the key and the file |
 | **Misplaced secret** | At start, if `server.operator_token` or `security.encryption_key` is found in `server.yml` and `secrets.yml` does not hold it, the server writes `secrets.yml` first (atomic, `0600`, fsynced) and only then rewrites `server.yml` without those keys, so a secret is never in both files and never lost |
 | **Early read** | The early config read (PART 8 startup, steps 7 and 8e) runs only after the mode check of step 7 (`enforcePrivate`) and never opens `secrets.yml`: it needs only `data.dir`, `logging.dir`, `cache.dir` and `backup.dir` at step 7 plus `update.branch` (the channel whose version format step 7b checks; absent or invalid means `stable`), and `server.port`, `server.address`, `server.daemonize` and `server.pid_file`, plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`. The only separate system-mode pre-drop reads are `logging.audit_log.group` and `logging.audit_log.file`, from the merged `server.yml`/`server.d/` view, for audit-log permissions (PART 8 step 8d2), and the one path `ssl.letsencrypt.dns.credentials.DNSUPDATE_TSIG_FILE`, from the same view, for the DNS key file import (PART 8 step 8d4); user mode loads them with the rest of configuration, ignores a nonempty group with one warning, and keeps user-mode permissions |
 | **Permissions** | Always `0600` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at start, and a file whose mode cannot be changed follows the read-only rule of the `server.yml` Permissions row |
 | **Reload** | The file watcher watches it with `server.yml`, `server.d/` and `{data_dir}/assets/`; a change re-merges everything under the rules of "Configuration Files" |
 | **Backup** | Included in every backup whenever it exists (PART 20 → "Backup Contents"), so a restore brings back the encryption key and other secrets. `server.operator_token` and `backup.encryption.password` are blanked in the backup copy (PART 20); a restore keeps the target host's own token, or generates one (generated before serving and printed exactly once in the successful restore command output when it has none; subsequent output follows normal first-start redaction rules). Restore of an encrypted archive requires the operator to set a new scheduled-backup password, which is stored encrypted in `secrets.yml` |
 | **Never exposed** | Secret values are never logged, never printed by `--server --maintenance config show` (shown as `********`), and never returned by any API response (PART 11) |
-### Connection Strings (database and cache)
-
-**The database and the cache each accept ONE full connection string, so a container is configured with a single environment variable.** The URL form is complete on its own: scheme, credentials, host, port, name and TLS options.
-
-| Connection | Key | Environment variable |
-|------------|-----|----------------------|
-| Database | `db.url`, or the separate fields below | `DATABASE_URL` (first run only; the driver comes from the scheme), or the separate `DB_*` variables ("Separate settings (`DB_*`)" below) |
-| Cache | `db.cache.url`, or the separate fields below | `CACHE_URL` (first run only; the type comes from the scheme), or the separate `CACHE_*` variables ("Separate settings (`CACHE_*`)" below) |
-
-**Separate settings (`DB_*`).** Instead of one URL, the database may be given as separate values: `db.driver` and `db.token` in the files (SQLite and libSQL have no host, port, name or user fields: a host or a file becomes `db.url`), or these INIT-ONLY variables, which seed them on the first run exactly like `DATABASE_URL` seeds the URL ("Precedence" below):
-
-| Variable | Field | Values |
-|----------|-------|--------|
-| `DB_TYPE` | `driver` | `sqlite` (`sqlite3`), `libsql` (`turso`), case-insensitive. The spellings in parentheses are current spellings of the value, not legacy aliases: each is accepted as input, and the server stores and shows the name outside the parentheses |
-| `DB_HOST` | `url` | A libSQL host (`your-db.turso.io`, saved as the URL `libsql://{host}`), or, for SQLite, the database file as `file:///{db_dir}/server.db` or an absolute path (`/{db_dir}/server.db`), saved as the URL |
-| `DB_TOKEN` | `token` | The libSQL auth token (`db.token`), saved to `secrets.yml`; used only by `libsql` |
-
-`DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` do not apply to SQLite or libSQL: when set, they are ignored with ONE warning naming them. `DATABASE_URL` wins over every `DB_*` variable; when both are set, the `DB_*` ones are ignored with ONE warning naming them. Without `DB_TYPE`, the type comes from `DB_HOST`: a `file:` URL or an absolute path means `sqlite`; any other host needs `DB_TYPE` (without it: ONE error naming `DB_TYPE`, handled like a rejected URL, "Not accepted" below). With neither a URL nor any `DB_*` value, the default is SQLite at `{db_dir}/server.db`.
-
-**Separate settings (`CACHE_*`).** The cache takes separate values the same way, in the files (`db.cache.type`, `db.cache.host`, `db.cache.port`, `db.cache.db`, `db.cache.user`, `db.cache.password`) or as these INIT-ONLY variables, which seed those fields on the first run:
-
-| Variable | Field | Values |
-|----------|-------|--------|
-| `CACHE_TYPE` | `type` | `valkey` or `redis` (case-insensitive; `memory` and `none` need no connection) |
-| `CACHE_HOST` | `host` | A host name or IP (`mycache`), or a Unix socket as `unix:///run/valkey/valkey.sock`, saved as `host` like a `DB_HOST` socket (never as `url`), so `CACHE_USER`, `CACHE_PASSWORD` and `CACHE_DB` apply beside it; `CACHE_PORT` is unused for a socket |
-| `CACHE_PORT` | `port` | The port; `6379` when unset |
-| `CACHE_DB` | `db` | The numeric database index; `0` when unset |
-| `CACHE_USER` | `user` | The ACL user name (Redis 6+ and Valkey); empty for the default user |
-| `CACHE_PASSWORD` | `password` | The password, saved to `secrets.yml` |
-
-`CACHE_URL` wins over every `CACHE_*` variable; when both are set, the `CACHE_*` ones are ignored with ONE warning naming them. Without `CACHE_TYPE`, a `CACHE_HOST` means `valkey` (the protocol is the same for Redis). With neither a URL nor any `CACHE_*` value, the cache stays the built-in default (`memory`).
-
-| Rule | Behavior |
-|------|----------|
-| **Precedence** | First run, with no saved connection: the environment variable seeds the saved connection (a URL that carries a credential goes to `secrets.yml`, any other to `server.yml`); after that the variable is IGNORED, and one warning (variable name only) is logged when it differs from the saved value. Every later change comes from the admin panel, the CLI or the files. At any time a saved `url` wins over the separate fields (the cache's `host`, `port`, `user`, `password` and `db`), which are then ignored; the database `token` always applies, because a libSQL URL never carries it ("libSQL token in a URL") |
-| **Driver** | The scheme (or a native connection string's own form) selects the driver ("Accepted forms"). When `DB_TYPE` disagrees with it, the connection string wins, with one warning |
-| **Not accepted** | ADO.NET or key-value strings (`Server=...;Password=...`, `host=... user=...`) and `jdbc:` URLs. The server reports one error that names the key and says "use the URL form", never the value. The "Invalid → default" rule does NOT apply to a connection URL: a rejected database URL is never replaced by another database (not even SQLite) and is reported exactly like an unreachable database: the process still starts, enters maintenance mode with the database-connection reason ("Maintenance Mode"), and serves the maintenance page and the health endpoint. Like every `db.*` setting, a corrected URL is restart-required ("Smart Config Reload"): it applies at the next start, which `--server --service restart` or the admin restart action triggers; the running process never swaps its active database. Self-healing ("Maintenance Mode") only reconnects to the connection the process started with, during an outage or otherwise; no recovery path applies a changed URL to a running server, so the restart rule has no exception. It is the one configuration value with no default substitute, and it never stops startup |
-| **Encoding** | The user does NOT have to encode a password. The userinfo ends at the LAST `@` before the host (a host name cannot contain `@`), and the user name is split from the password at the FIRST `:`, so a password may hold `@`, `:`, `/`, `?`, `#`, `[`, `]` and spaces as typed. A valid `%XX` is read as already encoded and decoded; a `%` that is not followed by two hex digits is a literal. A password that literally contains something like `%41` is ambiguous: put it in the separate `password` field (cache) or `token` field (database), raw value, or write the percent sign as `%25`. Query values are left as written. The server never rewrites a URL it was given, with the one libSQL exception of "Query options"; a URL it builds itself (for example from the setup wizard fields) is percent-encoded per RFC 3986. In a Docker Compose file a `$` in the value must be written `$$` (Compose's own rule) |
-| **Password only** | A cache URL may carry only a password: `valkey://:{password}@host:6379/0` (empty user name), or `valkey://{password}@host:6379/0` (no colon: the whole userinfo is the password) |
-| **Query options** | Driver options in the query (`tls` for the cache, ...) are read and passed to the driver (libSQL is the exception: its driver accepts NO query option, so a token in the query, `authToken`, `auth_token` or `jwt`, is moved to the `token` key, "libSQL token in a URL", and any other parameter is removed with one warning that names it); the TLS ones are mapped as in "TLS" below. An option in the URL wins over the matching separate field |
-| **Credentials** | A URL that carries a password or a token (in the userinfo, or as a `password`, `pwd`, `token` or `authToken` query value) is a secret: it lives in `secrets.yml` under the same key (`db.url`, `db.cache.url`) and the server moves it there from `server.yml` or a drop-in at the next start ("Secrets File"). A URL with no credential (`valkey://cache:6379`) stays in `server.yml` |
-| **Never shown** | Logs, `--server --maintenance config show` output, the admin panel and error messages show only the redacted form `scheme://user:********@host:port/name?authToken=********`. The full URL is never logged, never returned by an API and never part of a health response (PART 11) |
-| **Backup** | A backup holds the URL (and so its credential) through `secrets.yml` and `server.yml`, and the TLS files named by the three cache file keys, even without `--include-ssl` (PART 20 → "Backup Contents"). The seeded connection is saved at first run, so it is part of every later backup |
-| **References** | `${NAME}` and `${NAME:-default}` inside any string value are replaced from the environment after the files are merged and are never written back. `url: ${DATABASE_URL}` therefore keeps the URL tied to the environment on every start, which `DATABASE_URL` alone does not do (it is init-only, read on the first run only). An unset name without a default becomes an empty string. A reference is read at every load, so it keeps a value tied to the environment |
-
-**Accepted forms** (placeholders in braces; replace them with the real values, typed as they are):
-
-| Driver (`driver` aliases) | URL schemes | Example |
-|---------------------------|-------------|---------|
-| `sqlite` (`sqlite2`, `sqlite3`) | a file path, or `file:` | `{data_dir}/db/server.db` (no credentials, no TLS) |
-| `libsql` (`turso`) | `libsql://`, `https://`, `http://` (a loopback or private-network host only) | `libsql://{database}-{org}.turso.io` (the token is the separate `token` key; a URL that arrives with `authToken` is normalized, "libSQL token in a URL") |
-| cache `valkey` | `valkey://`, `valkeys://` (TLS) | `valkey://:{password}@host:6379/0` |
-| cache `redis` | `redis://`, `rediss://` (TLS) | `rediss://{user}:{password}@host:6379/0` |
-| cache over a Unix socket (type `valkey`; the protocol is the same for Redis) | `unix://` | `unix:///run/valkey/valkey.sock?db=0` (a local socket: no TLS, optional password as `unix://:{password}@/path`) |
-
-**SQLite location.** The `url` of a SQLite database is resolved to ONE plain absolute file path before it is opened, and the open helper ("SQLite Concurrency Contract") takes only that path, never a URL: a `file:` URL loses its scheme (`file:///var/lib/app/db/server.db` → `/var/lib/app/db/server.db`, percent-escapes decoded), a relative path is resolved under `{db_dir}`, and a URL that carries a query (`?mode=ro`, `?_pragma=...`) is refused at start with ONE error naming the key, because the pragmas, the busy timeout and the transaction mode belong to the helper. Passing the stored URL straight to the driver is a defect: the helper prefixes its own scheme and query, so a `file:` value becomes `file:file:///...` or `sqlite://file:///...`, which opens a different file (or none) and every write fails.
-
-**TLS ("the ssl equivalents").** There is NO default mode and no separate switch: TLS is on only when the connection string (or the fields) asks for it, and then it is enabled automatically and the certificate is NOT verified, so a self-signed certificate just works. Verification is opt-in. One meaning for every driver, written as `db.cache.tls.mode` or as the URL option in the table below:
-
-| Mode | Meaning |
-|------|---------|
-| `off` | No TLS |
-| `require` | TLS, certificate NOT verified. This is what any TLS request in a connection string means, unless verification is asked for below |
-| `verify-ca` | TLS, certificate chain verified, host name not |
-| `verify-full` | TLS, certificate chain and host name verified. Chosen explicitly: `db.cache.tls.mode: verify-full`, or by setting `db.cache.tls.ca` when no mode is stated (a private CA only makes sense when it is checked) |
-
-An explicit disable (`db.cache.tls.mode: off`) together with its CA file (`db.cache.tls.ca`) is a configuration error and stops startup; a CA has no effect when verification is disabled. `db.cache.tls.cert` and `db.cache.tls.key` add a client certificate. The three file keys take a path inside `{config_dir}/ssl/` (a relative name is resolved there) and are private paths (PART 8). A scheme or URL option that turns TLS on (`rediss://`, `valkeys://`, `libsql://`, `https://`, `tls=true`) selects `require`. `http://` to a libsql host is rejected unless the host is loopback (`127.0.0.0/8`, `::1`) or a private address (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or IPv6 unique-local `fc00::/7`); a host name counts only when EVERY address it resolves to is in those ranges.
-
-| Driver | URL option that sets the mode |
-|--------|-------------------------------|
-| libsql | always TLS |
-| Valkey, Redis | the scheme (`valkey://` and `redis://` off; `valkeys://` and `rediss://` on), or `tls=true` |
-
 ## Port Rules
 
 **Default port is a random unused port in the 64000-64999 range, except in an application container (Docker, Podman, Kubernetes), where the default is `80`; the random 64xxx port there is only the host-side mapping.**
@@ -6335,7 +6077,7 @@ A user service always runs with the per-user paths of "User (non-privileged)" fo
 
 | Format | Description | Example |
 |--------|-------------|---------|
-| Single | One port (HTTP; exception: port 443 = HTTPS-only; `ssl.enabled` overrides) | `8090` |
+| Single | One port (HTTP, or HTTPS when `ssl.enabled` resolves on; port `443` is always HTTPS-only) | `8090` |
 | Dual | HTTP port, HTTPS port (separated by `,` or `:`) | `8090,8443` |
 | HTTPS only | No HTTP port (`0`, `none` or any falsey word), then the HTTPS port | `0:8443`, `none:8443` |
 
@@ -6559,7 +6301,6 @@ This is the recommended starting point for satisfying common application and ser
 | Theme detection | Linux / BSD: the freedesktop settings portal (`org.freedesktop.appearance` `color-scheme`) read through `zbus` 6.9 or newer; Windows: the registry through `windows-sys`; macOS: `defaults read -g AppleInterfaceStyle` | `dark-light`, `mundy` (both pull `zbus` 5, RUSTSEC-2026-0724), system polling that links GUI C libs |
 | Secrets storage | `secret-service` 6 or newer (Linux/BSD freedesktop Secret Service via D-Bus, on `zbus` 6.9 or newer), `security-framework` (Apple), `windows`/`windows-sys` (Windows) | `libsecret`, `libgnome-keyring`, `kwallet`, `keytar` |
 | Local SQL | `sqlx` with the `sqlite` feature, as required by "SQLite Driver"; its statically bundled SQLite C is the PART 0 exception and is attributed in `LICENSE.md` | Other SQLite drivers and `libsqlite3-sys` linking system SQLite |
-| Remote SQL | `libsql` (Turso) client, `sqlx` with a pure-Rust driver | drivers pulling C client libraries |
 | Networking primitives | `tokio` / `async-std` / std `net` types | — |
 | Process / IPC | `interprocess` (cross-platform Unix-socket / named-pipe abstraction in pure Rust) | C-linked IPC bindings |
 | UUID / hashing helpers | `uuid`, `blake3`, `xxhash-rust`, `ahash` | — |
@@ -7569,12 +7310,14 @@ set -eo pipefail
 # =============================================================================
 
 APP_NAME="{project_name}"
+# Directory names follow the stable internal name, not the project name
+INTERNAL_NAME="{internal_name}"
 APP_BIN="/usr/local/bin/${APP_NAME}"
 
 # Export environment defaults (binary reads these)
 export TZ="${TZ:-America/New_York}"
-export CONFIG_DIR="${CONFIG_DIR:-/config/${APP_NAME}}"
-export DATA_DIR="${DATA_DIR:-/data/${APP_NAME}}"
+export CONFIG_DIR="${CONFIG_DIR:-/config/${INTERNAL_NAME}}"
+export DATA_DIR="${DATA_DIR:-/data/${INTERNAL_NAME}}"
 
 # Track background helper PIDs (only needed when helper services are started below)
 declare -a PIDS=()
@@ -7783,12 +7526,12 @@ See `dockerfile_conventions.md` → "OCI Annotations" for the complete list of r
 
 ```
 /config/
-└── {project_name}/                    # App config directory
+└── {internal_name}/                    # App config directory
     ├── server.yml                    # Main config file
     ├── ssl/                          # TLS certs and keys
 
 /data/
-├── {project_name}/                    # App data directory
+├── {internal_name}/                    # App data directory
 │   ├── security/                     # Security databases (downloaded)
 │   │   ├── geoip/                   # GeoIP MMDB files
 │   │   └── blocklists/              # IP/domain blocklists
@@ -7796,25 +7539,23 @@ See `dockerfile_conventions.md` → "OCI Annotations" for the complete list of r
 │   ├── uploads/                      # User uploads
 │   ├── cache/                        # App cache
 ├── db/                               # All database storage
-│   ├── sqlite/                       # SQLite databases
-│   │   └── server.db and users.db      # Main and local system-user databases
-│   └── valkey/                       # Valkey/Redis data (if used)
+│   └── sqlite/                       # SQLite databases
+│       └── server.db and users.db      # Main and local system-user databases
 ├── log/                              # Log files
-│   └── {project_name}/               # App logs
+│   └── {internal_name}/               # App logs
 │       ├── access.log
 │       ├── error.log
 └── backups/                          # Backup archives
-    └── {project_name}/
+    └── {internal_name}/
 ```
 
 | Path | Purpose |
 |------|---------|
-| `/config/{project_name}/` | App config (server.yml, ssl/) |
-| `/data/{project_name}/` | App data (uploads, cache) |
+| `/config/{internal_name}/` | App config (server.yml, ssl/) |
+| `/data/{internal_name}/` | App data (uploads, cache) |
 | `/data/db/sqlite/` | SQLite databases (server.db and users.db) |
-| `/data/db/valkey/` | Valkey/Redis persistence |
-| `/data/log/{project_name}/` | App logs |
-| `/data/backups/{project_name}/` | Backup archives |
+| `/data/log/{internal_name}/` | App logs |
+| `/data/backups/{internal_name}/` | Backup archives |
 | `/usr/local/bin/{project_name}` | Application binary |
 
 **Expected host directory structure (auto-created by binary on first run):**
@@ -7822,20 +7563,19 @@ See `dockerfile_conventions.md` → "OCI Annotations" for the complete list of r
 ```text
 ./volumes/
 ├── config/
-│   └── {project_name}/        # App config
+│   └── {internal_name}/        # App config
 └── data/
-    ├── {project_name}/        # App data
+    ├── {internal_name}/        # App data
     ├── db/
-    │   ├── sqlite/           # SQLite databases (server.db and users.db)
-    │   └── valkey/           # Valkey (if multi-service)
+    │   └── sqlite/           # SQLite databases (server.db and users.db)
     ├── log/
     └── backups/
 ```
 
 **Key principles:**
 - All SQLite databases in `/data/db/sqlite/` (not scattered)
-- In SQLite mode, database files are `server.db` and `users.db`; remote libSQL/Turso mode stores both schemas remotely. Table ownership is defined in PART 10
-- External services (valkey) have their own `/data/db/{service}/` dirs
+- The database files are `server.db` and `users.db`. Table ownership is defined in PART 10
+- An external service's data stays in its own `/data/{service}/` dir
 - Compose mounts entire `/config` and `/data` — not individual subdirectories
 
 ### Container Configuration
@@ -7843,12 +7583,12 @@ See `dockerfile_conventions.md` → "OCI Annotations" for the complete list of r
 | Setting | Value |
 |---------|-------|
 | Internal port | **80** (always) |
-| Config dir | `/config/{project_name}/` (binary's {config_dir}) |
-| Security dir | `/data/{project_name}/security/` |
-| Data dir | `/data/{project_name}/` (binary's {data_dir}) |
-| Database dir | `/data/db/{dbtype}/` (sqlite, valkey) |
-| Log dir | `/data/log/{project_name}/` |
-| Backup dir | `/data/backups/{project_name}/` |
+| Config dir | `/config/{internal_name}/` (binary's {config_dir}) |
+| Security dir | `/data/{internal_name}/security/` |
+| Data dir | `/data/{internal_name}/` (binary's {data_dir}) |
+| Database dir | `/data/db/sqlite/` |
+| Log dir | `/data/log/{internal_name}/` |
+| Backup dir | `/data/backups/{internal_name}/` |
 | Binary | `/usr/local/bin/{project_name}` |
 | HEALTHCHECK | `{project_name} --server system --status` |
 
@@ -7858,8 +7598,8 @@ See `dockerfile_conventions.md` → "OCI Annotations" for the complete list of r
 |----------------|-----------|---------|
 | `/config` | `./volumes/config` | Configuration root (organized by component) |
 | `/data` | `./volumes/data` | Data root (organized by component) |
-| `/config/{project_name}/` | `./volumes/config/{project_name}/` | Binary's config |
-| `/data/{project_name}/` | `./volumes/data/{project_name}/` | Binary's data |
+| `/config/{internal_name}/` | `./volumes/config/{internal_name}/` | Binary's config |
+| `/data/{internal_name}/` | `./volumes/data/{internal_name}/` | Binary's data |
 | `/data/db/` | `./volumes/data/db/` | Database data |
 | `/data/log/` | `./volumes/data/log/` | Log files |
 
@@ -7873,7 +7613,7 @@ See `dockerfile_conventions.md` → "OCI Annotations" for the complete list of r
 | `image:` tag | `:latest` in `docker-compose.yml` (production) · `:devel` in `docker-compose.dev.yml` and `docker-compose.test.yml` |
 | `version:` | **NEVER include** |
 | `name:` | `{project_name}` (production and dev); `${TEST_RUN_NAME:?set by the test script}` in test (per run, `{project_name}-XXXXXXXX`) |
-| `container_name:` | **Always set**, one fixed name per service, the same in production and dev: `{project_name}-app`, `{project_name}-db`, `{project_name}-cache` (only the services that file includes). Dev never runs on a production host, so a clash fails `docker compose up` instead of replacing production; its compose `name:` and network stay identical to production (no `-dev` suffix); the fixed container names are what make a clash fail. Test is the exception, because concurrent test runs must not collide: the test script exports `TEST_RUN_NAME={project_name}-XXXXXXXX` (exactly 8 lowercase hex characters, the disposable-resource convention), and `docker-compose.test.yml` uses it for the compose `name:`, the network name and each container name (`${TEST_RUN_NAME}-app`, `${TEST_RUN_NAME}-cache`); `docker compose down -v --remove-orphans` from the run directory removes exactly that run's containers, network and volumes |
+| `container_name:` | **Always set**, one fixed name per service, the same in production and dev: `{project_name}-app` for the application, `{project_name}-{service}` for any other service the file includes. Dev never runs on a production host, so a clash fails `docker compose up` instead of replacing production; its compose `name:` and network stay identical to production (no `-dev` suffix); the fixed container names are what make a clash fail. Test is the exception, because concurrent test runs must not collide: the test script exports `TEST_RUN_NAME={project_name}-XXXXXXXX` (exactly 8 lowercase hex characters, the disposable-resource convention), and `docker-compose.test.yml` uses it for the compose `name:`, the network name and each container name (`${TEST_RUN_NAME}-app`, `${TEST_RUN_NAME}-{service}`); `docker compose down -v --remove-orphans` from the run directory removes exactly that run's containers, network and volumes |
 | Main service name | `{project_name}` (matches project name in every variant) |
 | `pull_policy:` | `always` on every service |
 | `restart:` | `always` (production/dev) · `"no"` (test — services are ephemeral) |
@@ -7881,7 +7621,6 @@ See `dockerfile_conventions.md` → "OCI Annotations" for the complete list of r
 | Network | Named `{project_name}` in every file — never a `-net`, `-dev`, `-test` or other suffix; `external: false` |
 | Environment variables | **Hardcode sane defaults**; use a `${VAR:-default}` fallback ONLY for values an operator is expected to change (port, domain, paths, image tag). The project never creates or commits a `.env*` file and uses no `env_file:` key; always YAML map style (`KEY: value`), never list style (`- KEY=value`) |
 | **environment: DEBUG/MODE** | `docker-compose.yml` sets **neither** `DEBUG` nor `MODE` (production defaults apply) · `docker-compose.dev.yml` and `docker-compose.test.yml` both set `DEBUG: true` and `MODE: development` |
-| Valkey cache service | Included in `docker-compose.yml` and `docker-compose.test.yml`; **never** in `docker-compose.dev.yml` |
 | `172.17.0.1:` bind | Used in `docker-compose.yml` and `docker-compose.test.yml`; **never** in `docker-compose.dev.yml`, which uses a plain `"{port}:80"` publish |
 | Layout order | `name:` → `x-logging` anchor → `services:` → environment map → `volumes:` → `ports:` → `healthcheck:` → `depends_on:` → `networks:` → top-level `networks:` block |
 
@@ -7906,9 +7645,7 @@ services:
 
 ### Production Compose (`docker/docker-compose.yml`)
 
-The `valkey` service is in the example because the example project uses cache-backed features. A project that does not use them keeps the default `memory` cache or sets `db.cache.type: none`, and removes the `valkey` service and its cache variables: the cache service is never mandatory.
-
-**FOR HUMAN USE ONLY — AI assistants must NEVER use this file.** App + Valkey for persistent session/rate-limit cache. NO `DEBUG`/`MODE` env vars — the binary defaults to production behavior.
+**FOR HUMAN USE ONLY — AI assistants must NEVER use this file.** Single service: the cache is in-process. NO `DEBUG`/`MODE` env vars — the binary defaults to production behavior.
 
 ```yaml
 # nginx proxy address - http://172.17.0.1:{port}
@@ -7931,11 +7668,10 @@ services:
     pull_policy: always
     logging: *default-logging
     environment:
-      # Production: strict security, minimal logging (cache use is config-driven via CACHE_URL)
+      # Production: strict security, minimal logging
       # NO DEBUG/MODE - debug must be explicitly set via CLI if needed
       PORT: 80
       TZ: America/New_York
-      CACHE_URL: valkey://{project_name}-cache:6379
       # DOMAIN (optional - auto-detects from reverse proxy headers)
       # DOMAIN: myapp.com,www.myapp.com
       # SMTP (optional - autodetects if not set)
@@ -7943,8 +7679,6 @@ services:
       # SMTP_PORT: 587
       # SMTP_USERNAME: user
       # SMTP_PASSWORD: pass
-      # For remote libsql/Turso, set DATABASE_URL (first run only; the libsql:// scheme selects the driver)
-      # DATABASE_URL: libsql://your-db.turso.io?authToken={token}
     volumes:
       - ./volumes/config:/config:z
       - ./volumes/data:/data:z
@@ -7956,26 +7690,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 90s
-    depends_on:
-      {project_name}-cache:
-        condition: service_healthy
-    networks:
-      - {project_name}
-
-  {project_name}-cache:
-    image: valkey/valkey:alpine
-    pull_policy: always
-    container_name: {project_name}-cache
-    restart: always
-    logging: *default-logging
-    volumes:
-      - ./volumes/data/db/valkey:/data:z
-    healthcheck:
-      test: ["CMD-SHELL", "valkey-cli ping || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
     networks:
       - {project_name}
 
@@ -8055,7 +7769,7 @@ cd "$TEMP_DIR" && docker compose up -d
 
 ### Test Compose (`docker/docker-compose.test.yml`)
 
-**FOR AUTOMATED TESTING.** AI's preferred interface is the project's `tests/` directory scripts (PART 28), which do not use this file. This file is run only by the temp-dir sequence (copy to a temp dir, `./volumes` resolves there) when a test needs the full compose stack; that stack is optional (a project whose verification needs a cache or database sidecar uses it), and the required verification is `tests/docker.sh` and `tests/incus.sh`. Debug enabled for test visibility. Includes an ephemeral Valkey cache service (`tmpfs`, no persistent volume). **MUST be copied to temp directory before direct use — NEVER run from project directory.**
+**FOR AUTOMATED TESTING.** AI's preferred interface is the project's `tests/` directory scripts (PART 28), which do not use this file. This file is run only by the temp-dir sequence (copy to a temp dir, `./volumes` resolves there) when a test needs the full compose stack; that stack is optional (a project whose verification needs a sidecar service uses it), and the required verification is `tests/docker.sh` and `tests/incus.sh`. Debug enabled for test visibility. **MUST be copied to temp directory before direct use — NEVER run from project directory.**
 
 ```yaml
 name: ${TEST_RUN_NAME:?set by the test script}
@@ -8078,7 +7792,6 @@ services:
       DEBUG: true
       MODE: development
       TZ: America/New_York
-      CACHE_URL: valkey://{project_name}-cache:6379
     volumes:
       # CRITICAL: ./volumes/ must resolve to $TEMP_DIR/volumes/, NOT project directory
       # This file MUST be copied to a temp directory before running
@@ -8094,26 +7807,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 90s
-    depends_on:
-      {project_name}-cache:
-        condition: service_healthy
-    networks:
-      - {project_name}
-
-  {project_name}-cache:
-    image: valkey/valkey:alpine
-    pull_policy: always
-    container_name: ${TEST_RUN_NAME:?}-cache
-    restart: "no"
-    logging: *default-logging
-    tmpfs:
-      - /data
-    healthcheck:
-      test: ["CMD-SHELL", "valkey-cli ping || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
     networks:
       - {project_name}
 
@@ -8141,11 +7834,11 @@ rm -rf "$TEMP_DIR"
 
 Three compose files ship in the `docker/` directory:
 
-| File | Image Tag | Cache | `172.17.0.1:` bind | Who runs it |
-|------|-----------|-------|---------------------|--------------|
-| `docker/docker-compose.yml` | `:latest` | Valkey, `{project_name}-cache` (persistent volume) | Yes | Human — production deployment |
-| `docker/docker-compose.dev.yml` | `:devel` | None | No | Human only — AI never runs this |
-| `docker/docker-compose.test.yml` | `:devel` | Valkey, `{project_name}-cache` (ephemeral `tmpfs`) | Yes | AI/automated testing, preferably via `tests/` scripts |
+| File | Image Tag | `172.17.0.1:` bind | Who runs it |
+|------|-----------|---------------------|--------------|
+| `docker/docker-compose.yml` | `:latest` | Yes | Human — production deployment |
+| `docker/docker-compose.dev.yml` | `:devel` | No | Human only — AI never runs this |
+| `docker/docker-compose.test.yml` | `:devel` | Yes | AI/automated testing, preferably via `tests/` scripts |
 
 **Build Commands:**
 ```bash
@@ -8163,9 +7856,6 @@ docker build -t {PLATFORM_CONTAINER_REGISTRY}/{project_org}/{internal_name}:deve
 | Main app (production) | `{project_name}` | `{project_name}-app` |
 | Main app (dev) | `{project_name}` | `{project_name}-app` |
 | Main app (test) | `{project_name}` | `{project_name}-app` |
-| Database | `{project_name}-db` | `{project_name}-db` |
-| Cache (Valkey, production) | `{project_name}-cache` | `{project_name}-cache` |
-| Cache (Valkey, test) | `{project_name}-cache` | `{project_name}-cache` |
 | Proxy (Nginx) | `{project_name}-proxy` | `{project_name}-proxy` |
 
 ### Build-Time `docker/rootfs/` vs Runtime `./volumes/` (CRITICAL — Understand This)
@@ -8219,15 +7909,15 @@ $TEMP_DIR/
 
 | Container Path | Contents |
 |----------------|----------|
-| `/config/{project_name}/` | Binary's {config_dir} - server.yml, etc. |
-| `/config/{project_name}/ssl/` | TLS certs and keys |
-| `/config/{service}/` | External service configs (valkey, nginx, etc.) |
-| `/data/{project_name}/` | Binary's {data_dir} |
-| `/data/{project_name}/security/` | Security DBs (geoip, blocklists, cve, trivy) |
-| `/data/db/{dbtype}/` | Database data (sqlite, valkey) |
-| `/data/log/{project_name}/` | App logs (access.log, error.log) |
+| `/config/{internal_name}/` | Binary's {config_dir} - server.yml, etc. |
+| `/config/{internal_name}/ssl/` | TLS certs and keys |
+| `/config/{service}/` | External service configs (nginx, etc.) |
+| `/data/{internal_name}/` | Binary's {data_dir} |
+| `/data/{internal_name}/security/` | Security DBs (geoip, blocklists, cve, trivy) |
+| `/data/db/sqlite/` | SQLite database files |
+| `/data/log/{internal_name}/` | App logs (access.log, error.log) |
 | `/data/log/{service}/` | Service logs (nginx, caddy, etc.) |
-| `/data/backups/{project_name}/` | Backup files |
+| `/data/backups/{internal_name}/` | Backup files |
 | `/data/{service}/` | External service data (nginx, apache, etc.) |
 
 **Rules:**
@@ -8237,7 +7927,7 @@ $TEMP_DIR/
 
 ### Running Docker Compose (AI / Automated Testing)
 
-**AI must NEVER run `docker-compose.yml` or `docker-compose.dev.yml` — those are human-only.** AI's preferred interface for testing is the project's `tests/` directory scripts (PART 28: `tests/docker.sh` validates the binary in its own Alpine container and does not use this compose file). `docker-compose.test.yml` is run only through the temp-dir copy/run/cleanup sequence below, when a test needs the full compose stack; that stack is optional (a project whose verification needs a cache or database sidecar uses it), and the required verification is `tests/docker.sh` and `tests/incus.sh`.
+**AI must NEVER run `docker-compose.yml` or `docker-compose.dev.yml` — those are human-only.** AI's preferred interface for testing is the project's `tests/` directory scripts (PART 28: `tests/docker.sh` validates the binary in its own Alpine container and does not use this compose file). `docker-compose.test.yml` is run only through the temp-dir copy/run/cleanup sequence below, when a test needs the full compose stack; that stack is optional (a project whose verification needs a sidecar service uses it), and the required verification is `tests/docker.sh` and `tests/incus.sh`.
 
 **When a direct invocation is unavoidable, always use the temp directory workflow:**
 1. Create unique temp dir with `{project_org}` prefix
@@ -8937,7 +8627,7 @@ Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this binary can retur
 | Situation | Required behavior |
 |-----------|-------------------|
 | Invalid or missing setting | Ignore that layer's value with one warning; the next lower layer applies, finally the built-in default ("Invalid → default") |
-| The database cannot be opened, created or checked at startup | Log ONE error, mark the `database` check `error` and start in the `maintenance` status with the listener and the health endpoint up; self-healing retries the connection (PART 5) and the server leaves `maintenance` when it succeeds. A REMOTE database that is unreachable while its local mirror has completed a sync starts `degraded` on the mirror instead (PART 8 → "Local SQLite Mirror") |
+| The database cannot be opened, created or checked at startup | Log ONE error, mark the `database` check `error` and start in the `maintenance` status with the listener and the health endpoint up; self-healing retries the connection (PART 5) and the server leaves `maintenance` when it succeeds. |
 | A schema step that cannot proceed | Log ONE error naming the table and statement, mark the database check `error` and start in the `maintenance` status; the step is retried by self-healing in this process (PART 5) and again at every start |
 | A dataset, blocklist, GeoIP, CVE or certificate download that fails | Log one warning, keep the previous copy or run without it, report its check as `degraded` or `error` and retry by its scheduler task; never `unhealthy` unless it was registered `critical` |
 | An upstream (a search engine, a mail relay, a remote API) that fails | Per-upstream `degraded` or `error`; the feature that depends on it answers with a clear message, the rest keeps working |
@@ -9126,12 +8816,12 @@ PHASE 5: Server startup (actual server start)
     └─ Configure rotation (per-log rotate/keep policies)
 
 15. Initialize database:
-    ├─ Connect to the selected database: SQLite uses {data_dir}/db/server.db and {data_dir}/db/users.db; libSQL/Turso uses the remote server and user schemas (PART 10)
+    ├─ Connect to the database: {data_dir}/db/server.db and {data_dir}/db/users.db (PART 10)
     ├─ Create each database file if missing
     ├─ Run CREATE TABLE IF NOT EXISTS for all tables of each database
     ├─ Run the schema step
     ├─ Verify database integrity
-    └─ ANY failure above (connect, create, schema, integrity): log ONE error, mark the `database` check `error`, enter `maintenance` (a remote database with a synced local mirror: `degraded` on the mirror, PART 8) and CONTINUE with the next steps so the listener starts and the health endpoint answers; work that needs the database (loading task state) waits until self-healing reconnects (PART 5), and self-healing also re-runs a schema step that failed; never exit ("Startup Never Fails")
+    └─ ANY failure above (connect, create, schema, integrity): log ONE error, mark the `database` check `error`, enter `maintenance` and CONTINUE with the next steps so the listener starts and the health endpoint answers; work that needs the database (loading task state) waits until self-healing reconnects (PART 5), and self-healing also re-runs a schema step that failed; never exit ("Startup Never Fails")
 
 16. Start scheduler (see PART 17 for full task list):
     ├─ Initialize background task scheduler
@@ -9987,7 +9677,7 @@ impl ConfigManager {
 
 **Database Schema :**
 
-Every project supports two database modes, one at a time: local SQLite (the default, described here) and a remote libsql/Turso database (`db.driver: libsql`; the driver is always compiled in, so remote support is required of every project and is switched on only by configuration). SQLite mode uses two database files; remote mode stores both schemas in the remote database and creates no local `users.db`:
+Every project uses local SQLite, in two database files:
 - `server.db` — server state and application resources (rate limits, audit log, secrets, scheduler, update checks, backups, owners and API tokens; optional admin sessions and panel state)
 - `users.db` — system-user metadata and token hashes (`system_users`)
 
@@ -10009,7 +9699,7 @@ Neither file stores configuration, which lives only in the config files (`server
 | `server.db` | `ip_blocks` | Automatic temporary IP blocks |
 | `users.db` | `system_users` | System-user token hashes and metadata |
 
-**`server_state` schema** (the primary database; values the server records about itself, never configuration):
+**`server_state` schema** (in `server.db`; values the server records about itself, never configuration):
 
 ```sql
 CREATE TABLE IF NOT EXISTS server_state (
@@ -10019,7 +9709,7 @@ CREATE TABLE IF NOT EXISTS server_state (
 );
 ```
 
-**`app_secrets` schema (the primary database: `server.db` for a SQLite primary; with a remote primary the table is `srv_app_secrets` there and `server.db` holds only the encrypted mirror copy, "Local SQLite Mirror"):** a key-value table that holds the generated secrets of PART 11 and their rotation bookkeeping.
+**`app_secrets` schema (in `server.db`):** a key-value table that holds the generated secrets of PART 11 and their rotation bookkeeping.
 
 ```sql
 CREATE TABLE IF NOT EXISTS app_secrets (
@@ -10029,25 +9719,11 @@ CREATE TABLE IF NOT EXISTS app_secrets (
 );
 ```
 
-`name` is the secret name used in PART 11 (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`, and the `{name}_previous` and `{name}_previous_until` rotation rows); `value` is base64 text (or a UTC ISO 8601 timestamp for `*_until` and `*_at` rows); In the primary database `value` is stored as written here, not encrypted, except where a row's own rule wraps it (`encryption_key_previous`, `pgp_priv_enc`); only the local mirror wraps every value. A read base64-decodes it, unwrapping first where its rule says so. `updated_at` is an explicitly schema-declared UTC ISO 8601 text timestamp, written by the application as RFC 3339 UTC with a `Z` suffix and read by the one shared timestamp parser of "Scheduled rotation of `cookie_signing_key`", never by a SQL default or a driver-specific time type. **Startup initialization:** after the schema step, in ONE transaction, every generated secret whose row is missing is created from `crypto/rand` and inserted with `INSERT ... ON CONFLICT DO NOTHING`, so an existing row is never replaced and two processes starting together end with the same values. The values are never logged, never returned by an API, and are restored with the database from a backup.
+`name` is the secret name used in PART 11 (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`, and the `{name}_previous` and `{name}_previous_until` rotation rows); `value` is base64 text (or a UTC ISO 8601 timestamp for `*_until` and `*_at` rows); `value` is stored as written here, not encrypted, except where a row's own rule wraps it (`encryption_key_previous`, `pgp_priv_enc`). A read base64-decodes it, unwrapping first where its rule says so. `updated_at` is an explicitly schema-declared UTC ISO 8601 text timestamp, written by the application as RFC 3339 UTC with a `Z` suffix and read by the one shared timestamp parser of "Scheduled rotation of `cookie_signing_key`", never by a SQL default or a driver-specific time type. **Startup initialization:** after the schema step, in ONE transaction, every generated secret whose row is missing is created from `crypto/rand` and inserted with `INSERT ... ON CONFLICT DO NOTHING`, so an existing row is never replaced and two processes starting together end with the same values. The values are never logged, never returned by an API, and are restored with the database from a backup.
 
-**SQLite mode recreates a missing `server.db` or `users.db` at startup with its schema; remote mode initializes its server and user schemas in the remote database and does not create local database files. Generated secrets are initialized in the selected primary database.** Nothing beyond the schema is reconstructible from configuration: owner tokens, system-user token hashes, audit, security and resource state, and generated secrets live only in their selected databases and come back only by restoring a backup. Configuration never lives in either database, so the files stay the sole source of truth.
+**A missing `server.db` or `users.db` is recreated at startup with its schema, and generated secrets are initialized in `server.db`.** Nothing beyond the schema is reconstructible from configuration: owner tokens, system-user token hashes, audit, security and resource state, and generated secrets live only in these databases and come back only by restoring a backup. Configuration never lives in either database, so the files stay the sole source of truth.
 
-**Database Modes:**
-
-| Mode | Database | Cache | Use Case |
-|------|----------|-------|----------|
-| Local | SQLite (default) | memory (default) | Default deployment |
-| Remote | libsql/Turso | memory or valkey/redis | Edge-distributed storage |
-
-**Supported Databases:**
-
-| Database | Notes |
-|----------|-------|
-| **SQLite** | Embedded, zero config. Default. See below. |
-| **libsql/Turso** | Remote, edge-distributed, Turso cloud or self-hosted sqld. |
-
-**Standard schema uses SQLite (local) or libsql (remote).**
+**Database:** SQLite only, embedded, zero config.
 
 **SQLite Details:**
 
@@ -10056,7 +9732,6 @@ CREATE TABLE IF NOT EXISTS app_secrets (
 | **Zero configuration** | No server, no setup, just works |
 | **Embedded** | Database is a file, ships with app |
 | **Automatic backups** | Scheduled backups to `{backup_dir}` |
-| **Local mirror** | Always on with a remote primary: serves reads and writes from local SQLite while the remote is down, then syncs (PART 8 → "Local SQLite Mirror") |
 
 **Good for:**
 - Development and testing
@@ -10069,64 +9744,13 @@ CREATE TABLE IF NOT EXISTS app_secrets (
 **NOT good for:**
 - Multiple app instances (no shared state)
 - High write concurrency (SQLite locks on write)
-- Large datasets (> 10GB, consider libsql/Turso remote)
+- Large datasets (> 10GB)
 
-### Local SQLite Mirror
-
-**With a remote libsql/Turso DB:**
-
-```yaml
-db:
-  # Primary: remote libsql/Turso database
-  driver: libsql
-  # libsql://your-db.turso.io (the token goes in db.token)
-  url: ${DATABASE_URL}
-```
-
-**Always on.** Whenever the primary driver is a remote database, the server keeps a local SQLite mirror of it; there is no `enabled` or `offline_mode` key. With the local `sqlite` primary there is no mirror. The mirror lets the server keep serving, reads AND writes, while the remote is down; it is never a reason to leave a remote outage unfixed.
-
-- **Normal operation:** reads check the mirror first; writes go to the remote, then update the mirror
-- **Freshness and scope:** the mirror keeps one `cache_meta` row per mirrored table (`table_name`, `synced_at` in UTC written inside the batch transaction of a successful sync, and `watermark`, the highest `updated_at` already applied); `max_age` is measured from `synced_at`, so an older table is read from the remote while it is reachable. The mirrored set is every table of the standard schema except the rate-limit counters; their storage and outage behavior are defined under `Hot counters`; `app_secrets` is mirrored ENCRYPTED ("Secrets while degraded" below); a table without an `updated_at` column is re-read in full each sync. A mirror that has never completed a sync is never served. The default path is `{data_dir}/db/cache.db`, the file is `0600` and its directory `0700`
-- **One namespace:** the mirror is ONE SQLite file for the whole remote database, so the server tables and the users tables share one namespace there. Table names are unique across both schemas (the same rule that lets a shared remote database hold them side by side under `srv_` and `usr_` prefixes): a project's own table never reuses a name that the server or the users schema already defines, and a name that both would define gets its schema prefix in BOTH. The mirror uses the remote's table names unchanged and every scoped query resolves its table through the one name function, so a query never addresses a table of the other schema
-- **Degraded (remote unreachable):** the first remote call that fails with a connection error, or a failed `database_check` probe, switches the server to the mirror at once: `status` becomes `degraded` and every read and write is served by the mirror (the request that hit the error is retried there). Each write is applied to the mirror and appended, in the SAME local transaction, to the journal table `mirror_journal` (`seq` increasing, `table_name`, `row_key`, `op` `insert`/`update`/`delete`, `row_data` as JSON, `base_updated_at` = the row's `updated_at` before the write, `base_row` = the full row before the write as JSON (null for an insert), `written_at` UTC). Secret rotation is refused while degraded (PART 11 → "Rotation contract")
-- **Reconnect and full sync:** when the remote answers again: (1) the journal is replayed in `seq` order, each entry in its own remote transaction; an entry applies when the remote row's `updated_at` still equals `base_updated_at`, or, for a table without an `updated_at` column, when the remote row still equals `base_row` column by column (for an insert, in both cases, when the row is absent); an entry whose effect is already on the remote (the remote row equals the values the entry writes, `new_row`, column by column; for a delete the row is absent) was applied by an earlier replay that crashed before its journal removal, so it is skipped and removed and is never a conflict; otherwise the REMOTE value is kept and the entry is a conflict, recorded as audit event `db.sync_conflict` (table, row key, the local and remote `updated_at`; never a value of a secret or encrypted column) and counted for the recovery alert; an entry is removed from the journal only after its remote commit, so a crash resumes at the first unapplied `seq`; a crash AFTER the remote commit but BEFORE the local removal replays an already-applied entry, which must not be mistaken for a conflict: before the base check, an entry whose journaled RESULT already equals the remote row (the same `updated_at` the entry wrote, or every column equal to the journaled new row; for a delete, the row absent) is treated as applied, removed from the journal and not counted as a conflict; writes made during the replay are journaled and replayed in the same pass; (2) once the journal is empty, a FULL sync re-reads every mirrored table from the remote and replaces it in ONE local transaction per table (never incremental), and while it runs writes answer `503` with the `MAINTENANCE` error (`details.reason`: `database_sync`) and `Retry-After: 5`; (3) only then the server leaves `degraded`, writes go to the remote again, the audit log records `db.recovered` and the `database_recovered` notification is sent. The mirror file is never deleted or rebuilt while its journal is not empty
-- **Secrets while degraded:** the mirror holds `app_secrets` encrypted under `security.encryption_key` (the `enc:v1:` form), refreshed at every sync, so logins, sessions, signed cookies and token checks keep working while degraded; the remote copy always wins. Rotation is refused while the remote is unreachable, so the mirror and the remote always agree on the secret versions
-- **Start with the remote down:** a mirror that has completed a sync (secrets included) starts the server `degraded` on the mirror; with no such mirror (the first start ever) the server starts in `maintenance` until the remote is reachable
-- **Alerts while degraded (all of them, until the full sync completes):** an ERROR log line at the switch, `Database degraded: the remote database is unreachable ({error}); running from the local SQLite mirror. Fix the remote database now: writes are kept locally and synced when it returns.`, repeated every 15 minutes while degraded and written to stderr (the console or the service journal) as well as `server.log`; `/server/healthz` reports `status: degraded`, `checks.database: degraded` and `features.database.fallback: true`; a red banner with the same text on every admin page (when the project implements the admin panel); the `database_error` notification at the switch (PART 16 → "Database Connection Problem") and `database_recovered` after the full sync; the audit events `db.degraded` and `db.recovered`
-- Background sync keeps the mirror fresh
-- The mirror is a separate SQLite file opened with the SQLite driver, never through the libSQL driver (remote-only, PART 2)
-- **Write contract (remote reachable):** the remote write decides the response. When it succeeds and the mirror update then fails, the response is still a success, the mirrored row is deleted (best effort), one WARN is logged, and when even the delete fails the mirror is marked dirty so reads bypass it until the next sync completes. A failed remote write that is not a connection error changes nothing locally and answers the error; a connection error switches to degraded as above.
-- **Reconciliation:** while the remote is reachable the mirror is a read replica and the remote always wins. Each sync pulls changed rows and applies a batch in ONE local transaction (all or nothing), deletes rows that no longer exist remotely, and clears the dirty mark only after a batch commits. Entries older than `max_age` are read from the remote.
-
-See **PART 12: SERVER CONFIGURATION** for Valkey/Redis setup.
-See **PART 10: DATABASE** for full database configuration.
-
-**SQLite vs Remote - Key Differences:**
-
-| Feature | SQLite | libsql/Turso |
-|---------|--------|--------------|
-| Files | `server.db` (local file) | Single remote DB, prefixed tables (`srv_*`) |
-| Timestamps | `strftime('%s','now')` | `strftime('%s','now')` (libsql is SQLite-compatible) |
-| Auto-increment | `AUTOINCREMENT` | `AUTOINCREMENT` |
-| Upsert | `ON CONFLICT DO UPDATE` | `ON CONFLICT DO UPDATE` |
-| Boolean | `INTEGER (0/1)` | `INTEGER (0/1)` |
+### Time Values and the Database Schema
 
 **Year 2038 regression coverage.** Numeric Unix-seconds values use signed 64-bit representations; SQL date/time columns use the driver-specific type in the schema mapping. A schema may explicitly declare an RFC 3339 UTC text timestamp, written with a `Z` suffix and parsed by the shared timestamp parser; no timestamp column, variable, API value or wire field narrows epoch seconds to 32 bits. The far boundary is `253402207200` (`9999-12-30T22:00:00Z`), the largest instant every supported timestamp type holds (Rust's `jiff` ends there), not the last second of year 9999. The ordinary unit-test suite checks conversion, parsing and serialization at Unix seconds `2147483647` (`2038-01-19T03:14:07Z`), `2147483648` (one second later), `2208988800` (`2040-01-01T00:00:00Z`) and `253402207200` (`9999-12-30T22:00:00Z`), including round-trips through every schema-declared text timestamp. These cases run with the normal unit-test gate and need no database.
 
-The standalone `./tests/database_compatibility.sh` script runs directly from a quarterly scheduled CI job where supported and after a database driver, schema, or date/time mapping changes. It is never part of `make test` or exposed as a Makefile target; the fixed Makefile target set stays unchanged. HYBRID supports only SQLite and libSQL, so the script covers those two: SQLite as a temporary file, and a libSQL server without authentication that the script starts as a disposable container named for the run and removes on exit. Its CI job therefore runs on the host runner, like `image-scan`, with no secrets configured. It uses only disposable local database instances in an isolated test environment, never production or managed services, and needs no CI secret and never requires, stores, logs, or commits a user, project, production, or managed-service credential. It exercises every SQL driver supported by this template: bind and read back the signed 64-bit epoch values `2147483647`, `2147483648`, `2208988800`, and `253402207200`, and round-trip the matching UTC date/time values `2038-01-19T03:14:07Z`, `2038-01-19T03:14:08Z`, `2040-01-01T00:00:00Z`, and `9999-12-30T22:00:00Z` using each driver's mapped types. For each schema-declared text timestamp, assert the column remains textual and round-trip the same RFC 3339 UTC values through the application parser. It asserts that schema types match the mapping table and fails on truncation, overflow, mapping mismatch, or changed values. The test binds values directly and does not depend on database-side Unix-time conversion functions.
-
-**Automatic Detection:**
-
-```rust
-// db.driver picks the backend: libsql is remote; for SQLite, db.url is only ever a file path
-async fn open_database(cfg: &Config) -> anyhow::Result<Database> {
-    if normalize_driver(&cfg.db.driver) == "libsql" {
-        return open_remote_db(&cfg.db.driver, &cfg.db.url).await;
-    }
-    // SQLite: the default files, or the path db.url resolves to (PART 5 "SQLite location")
-    open_sqlite(&cfg.data_dir).await
-}
-```
+The standalone `./tests/database_compatibility.sh` script runs directly from a quarterly scheduled CI job where supported and after a database driver, schema, or date/time mapping changes. It is never part of `make test` or exposed as a Makefile target; the fixed Makefile target set stays unchanged. HYBRID supports only SQLite, so the script covers SQLite as a temporary file; its CI job has no secrets configured. It uses only disposable local database instances in an isolated test environment, never production or managed services, and needs no CI secret and never requires, stores, logs, or commits a user, project, production, or managed-service credential. It exercises the SQLite driver: bind and read back the signed 64-bit epoch values `2147483647`, `2147483648`, `2208988800`, and `253402207200`, and round-trip the matching UTC date/time values `2038-01-19T03:14:07Z`, `2038-01-19T03:14:08Z`, `2040-01-01T00:00:00Z`, and `9999-12-30T22:00:00Z` using each driver's mapped types. For each schema-declared text timestamp, assert the column remains textual and round-trip the same RFC 3339 UTC values through the application parser. It asserts that schema types match the mapping table and fails on truncation, overflow, mapping mismatch, or changed values. The test binds values directly and does not depend on database-side Unix-time conversion functions.
 
 ```sql
 -- ============================================================================
@@ -10208,7 +9832,6 @@ CREATE INDEX IF NOT EXISTS idx_learned_origins_observed ON learned_origins(obser
 -- ----------------------------------------------------------------------------
 -- Scheduler (background task tracking)
 -- ----------------------------------------------------------------------------
--- SQLite names; in a remote database the same tables are srv_scheduler_tasks and srv_scheduler_history (PART 5 "Table names")
 CREATE TABLE IF NOT EXISTS scheduler_tasks (
     -- Scheduler row id: the task name
     id          TEXT PRIMARY KEY,
@@ -10337,7 +9960,7 @@ CREATE INDEX IF NOT EXISTS idx_api_tokens_active   ON api_tokens(revoked_at) WHE
 
 ```
 
-**`audit_log` is a queryable mirror, `audit.log` is the authoritative record ("Audit Logging"):** every event is appended to the append-only `audit.log` FIRST (ULID `id`, hash chain, fsync), then inserted into `audit_log` on a best-effort basis; the entry's ULID is kept inside `details` as `audit_id` and the table `id` is only a local row number. A failed insert is logged (`audit.mirror_failed`) and never blocks or drops the event. Rotation of the file deletes no rows, rows are removed only by the retention cleanup, and the file is never edited from the table. When the two disagree the file wins; the table may be dropped at any time and refills from new events. **Mirror retention:** the daily `security_cleanup` task deletes mirror rows older than one horizon, which is not a separate key: `logging.audit_log.retention` when it is an age (`Nd`, `Nw`, `Nm`), 90 days when it is `none` or a file count `N` (the mirror is a query convenience: the file is the record), and never when it is `forever`; the horizon is never shorter than the strictest minimum of the enabled compliance standards (the "Audit log retention (min)" row of the compliance matrix).
+**`audit_log` is a queryable mirror, `audit.log` is the authoritative record ("Audit Logging"):** every event is appended to the append-only `audit.log` FIRST (ULID `id`, hash chain, fsync), then inserted into `audit_log` on a best-effort basis; the entry's ULID is kept inside `details` as `audit_id` and the table `id` is only a local row number. A failed insert is logged (`audit.mirror_failed`) and never blocks or drops the event. Rotation of the file deletes no rows, rows are removed only by the retention cleanup, and the file is never edited from the table. When the two disagree the file wins; the table may be dropped at any time and refills from new events. **Mirror retention:** the daily `security_cleanup` task deletes mirror rows older than one horizon, which is not a separate key: `logging.audit_log.retention` when it is an age (`Nd`, `Nw`, `Nmo`, `Ny`), 90 days when it is `0`, `none` or a file count `N` (the mirror is a query convenience: the file is the record), and never when it is `forever`; the horizon is never shorter than the strictest minimum of the enabled compliance standards (the "Audit log retention (min)" row of the compliance matrix).
 
 
 **Configuration is never stored in the database.** The merged files (`server.yml`, `server.d/*`, `secrets.yml`) are the only source of operator-editable settings (PART 5); the database holds resource state only.
@@ -10923,12 +10546,13 @@ fn user_backup_dir() -> String {
 ```bash
 # Configurable paths - organized by component
 # APP_NAME is set to {project_name}
-export CONFIG_DIR="/config/${APP_NAME}"
-export DATA_DIR="/data/${APP_NAME}"
-export CACHE_DIR="/data/${APP_NAME}/cache"
-export LOG_DIR="/data/log/${APP_NAME}"
+INTERNAL_NAME="{internal_name}"
+export CONFIG_DIR="/config/${INTERNAL_NAME}"
+export DATA_DIR="/data/${INTERNAL_NAME}"
+export CACHE_DIR="/data/${INTERNAL_NAME}/cache"
+export LOG_DIR="/data/log/${INTERNAL_NAME}"
 export DATABASE_DIR="/data/db/sqlite"
-export BACKUP_DIR="/data/backups/${APP_NAME}"
+export BACKUP_DIR="/data/backups/${INTERNAL_NAME}"
 
 ```
 
@@ -10942,9 +10566,9 @@ services:
     image: {PLATFORM_CONTAINER_REGISTRY}/{project_org}/{internal_name}:latest
     container_name: {project_name}-app
     command:
-      - --config=/config/{project_name}
-      - --data=/data/{project_name}
-      - --log=/data/log/{project_name}
+      - --config=/config/{internal_name}
+      - --data=/data/{internal_name}
+      - --log=/data/log/{internal_name}
       - --port=8080
     volumes:
       # Config (read-write: the server writes server.yml, secrets.yml and the server.d/ drop-in that supplies a changed key)
@@ -11078,7 +10702,7 @@ security:
 
 **NVD (`cve_update`):** the data comes from the NVD JSON 2.0 DATA FEEDS, never from the NVD API: several applications on one server share one address, and the API is rate limited per address. Each feed is `{data.nvd.url}/nvdcve-2.0-{name}.json.gz` with a `{data.nvd.url}/nvdcve-2.0-{name}.meta` beside it (`lastModifiedDate`, sizes and `sha256`, the SHA-256 of the UNCOMPRESSED JSON); `{name}` is a year from `2002` (which also holds every older CVE) to the current year, or `modified` (every CVE changed in the last eight days). No API key exists or is needed. **First load:** for each year, read the `.meta`, download the `.json.gz`, verify the `sha256` of the uncompressed bytes against the `.meta` and keep the verified file in `{data_dir}/security/cve/feeds/`; then apply `modified` the same way. A file that was verified is never downloaded again while its `.meta` `sha256` is unchanged, so a failed run resumes with the files still missing, never from the beginning. `nvd.json` is built only when every year file and `modified` are present. **Daily update:** read `modified.meta`; when its `sha256` is the one already applied, the run succeeds with no download; otherwise download, verify and merge the feed, a record replacing the one with the same CVE `id`. When the last successful update is more than seven days old, the eight-day window no longer covers the gap: read every year `.meta`, download only the years whose `sha256` changed, then apply `modified`. Downloads run one at a time, each with a 5-minute timeout including the body; only the configured scheduler task deadline bounds the whole run. Each download is staged beside its final path and moves into `feeds/` only when its checksum verifies, and the merged JSON is validated before it atomically replaces `nvd.json` ("Atomic update" below). Records are stored as the feed's `cve` objects in `nvd.json` (a JSON array). A first load that never completes leaves no `nvd.json`.
 
-**NVD failures.** A task retry is a new run of the task, not a retry of one request, so it applies to every TRANSIENT failure, `500` included; "Retry scope" (PART 9) governs only retries inside one call. A feed request fails in one of the three ways of every source ("Source URLs are verified"): GONE (`404`, `410`), a CONFIGURATION failure (`401`, `403`, `405`), or TRANSIENT (everything else: a network error, a timeout, a short body, a checksum mismatch, a parse error, any `5xx` including `524`, and `429`). Gone and configuration failures are not retried. Inside one attempt, a request that failed with a status or error of the one retry set ("Retry scope", PART 9) is repeated up to 3 times, waiting for `Retry-After` when the answer carries it (at most 5 minutes); these repeats are not scheduler retries. A transient failure that ends the attempt is retried by the scheduler: at most three times in that task run, after 5, 10 and 20 minutes, and then by the next daily run. No failure commits anything: the previous `nvd.json` and `.last_updated` stay, and startup never fails. The failure email follows "Repeat limit for scheduled task failures"; the health state follows "Health and freshness" below, and nothing else sets it.
+**NVD failures.** A task retry is a new run of the task, not a retry of one request, so it applies to every TRANSIENT failure, `500` included; "Retry scope" (PART 9) governs only retries inside one call. A feed request fails in one of the three ways of every source ("Source URLs are verified"): GONE (`404`, `410`), a CONFIGURATION failure (`401`, `403`, `405`), or TRANSIENT (everything else: a network error, a timeout, a short body, a checksum mismatch, a parse error, any `5xx` including `524`, and `429`). Gone and configuration failures are not retried. The one exception: a `404` for the CURRENT calendar year's `.meta` or feed means NVD has not published it yet; that year is skipped without a failure, `nvd.json` is built from the other feeds, and the next run asks again. Inside one attempt, a request that failed with a status or error of the one retry set ("Retry scope", PART 9) is repeated up to 3 times, waiting for `Retry-After` when the answer carries it (at most 5 minutes); these repeats are not scheduler retries. A transient failure that ends the attempt is retried by the scheduler: at most three times in that task run, after 5, 10 and 20 minutes, and then by the next daily run. No failure commits anything: the previous `nvd.json` and `.last_updated` stay, and startup never fails. The failure email follows "Repeat limit for scheduled task failures"; the health state follows "Health and freshness" below, and nothing else sets it.
 
 **NVD timestamps.** NVD returns `published` and `lastModified` in UTC with no zone suffix (`1988-10-01T04:00:00.000`), which is not RFC 3339. Parse a value without a suffix as UTC and also accept one that carries `Z` or an offset. A record that cannot be parsed is skipped and counted, with ONE WARN per run giving the count and the first CVE `id`; it never fails the run. The run fails only when a non-empty feed file yields no valid record.
 
@@ -13578,7 +13202,7 @@ In code: `std::fs::metadata` with `is_dir()`, `is_file()` or `file_type()`, whic
 
 **A file where a directory belongs.** It is deleted and the directory created, and only when every one of these is true:
 
-- the path is, or is inside, the app's own directory tree (`.../{internal_org}/{internal_name}` and everything below it, or `/config/{project_name}` and `/data/{project_name}` in a container). Where it is does the deciding, not how it was named: a flag, variable or setting that points elsewhere never makes a file there deletable
+- the path is, or is inside, the app's own directory tree (`.../{internal_org}/{internal_name}` and everything below it, or `/config/{internal_name}` and `/data/{internal_name}` in a container). Where it is does the deciding, not how it was named: a flag, variable or setting that points elsewhere never makes a file there deletable
 - what is there is a regular file: not a link, not a socket, pipe or device
 - the deletion is logged as a warning naming the path
 
@@ -13971,7 +13595,7 @@ Error with structured context (validation, etc.):
 | Code | HTTP | Message |
 |------|------|---------|
 | `BAD_REQUEST` | 400 | "Invalid request format" |
-| `VALIDATION_FAILED` | 422 | "Validation failed: {details}" |
+| `VALIDATION_FAILED` | 422 | "Validation failed: {details}" (`{details}` is the feature's own sentence, such as a contact anti-spam message; a web form shows that sentence alone) |
 | `UNAUTHORIZED` | 401 | "Authentication required" |
 | `TOKEN_EXPIRED` | 401 | "Token has expired" (only for a browser session or a one-shot link the caller legitimately holds; a bearer/API token that is expired, revoked or unknown always answers `TOKEN_INVALID`, so the reason is never revealed) |
 | `TOKEN_INVALID` | 401 | "Invalid token" |
@@ -14172,15 +13796,14 @@ where
 
 ## Caching
 
-See **PART 12: SERVER CONFIGURATION** for full Valkey/Redis setup.
+See **PART 12: SERVER CONFIGURATION** → "Cache Configuration".
 
 ### Cache Drivers
 
 | Driver | Use Case | Notes |
 |--------|----------|-------|
-| `memory` | Development, small deployments | Default, in-process, lost on restart |
-| `valkey` | Production | Preferred, open-source Redis fork |
-| `redis` | Production | Full compatibility |
+| `memory` | Every deployment | Default, in-process, lost on restart |
+| `none` | Caching turned off | Nothing is cached |
 
 ### Cache Key Naming
 
@@ -14193,7 +13816,7 @@ See **PART 12: SERVER CONFIGURATION** for full Valkey/Redis setup.
 | `{type}:list:{filter}` | `jokes:list:category=puns` | Filtered list |
 | `{scope}:{type}:{id}` | `project:42:settings` | Scoped resource |
 | `rate:{type}:{key}` | `rate:api:192.168.1.1` | Rate limiting |
-| `lock:{resource}` | `lock:backup` | Distributed locks |
+| `lock:{resource}` | `lock:backup` | In-process locks |
 
 **Key naming rules:**
 - Use colons (`:`) as separators
@@ -14231,28 +13854,24 @@ See **PART 12: SERVER CONFIGURATION** for full Valkey/Redis setup.
 | **Tag-based** | Related data needs invalidation | Tag keys, invalidate by tag |
 
 ```rust
-// Event-based invalidation
-pub async fn update_user(cache: &redis::Client, db: &sqlx::SqlitePool, user: &User) -> anyhow::Result<()> {
+// Event-based invalidation; `Cache` is the project's own in-process cache
+pub async fn update_user(cache: &Cache, db: &sqlx::SqlitePool, user: &User) -> anyhow::Result<()> {
     sqlx::query("UPDATE users SET ... WHERE id = ?")
         .bind(user.id)
         .execute(db)
         .await?;
 
     // Invalidate all related cache entries
-    let mut conn = cache.get_async_connection().await?;
-    redis::cmd("DEL")
-        .arg(format!("user:{}", user.id))
-        .arg(format!("user:{}:profile", user.id))
-        .arg(format!("user:{}:sessions", user.id))
-        .query_async(&mut conn)
-        .await?;
+    cache.delete(&format!("user:{}", user.id));
+    cache.delete(&format!("user:{}:profile", user.id));
+    cache.delete(&format!("user:{}:sessions", user.id));
 
     Ok(())
 }
 
 // Version-based invalidation
 pub async fn get_user_with_version(
-    cache: &redis::Client,
+    cache: &Cache,
     db: &sqlx::SqlitePool,
     user_id: i64,
     version: i32,
@@ -14411,31 +14030,18 @@ Called from the HTML middleware only, and only for a successful (2xx) top-level 
 **Cached shapes and cadence.** `security:blocklist` holds the blocklist summary `{"sources": [{"id", "rule_count", "updated_at"}], "total_rules"}` (never the rules themselves) and `geoip:info` holds the metadata `{"databases": [{"file", "database_type", "build_epoch", "size"}]}` (never the databases). Both are written at startup and again after every successful update of their dataset; the TTL is a ceiling for a missed refresh, not a schedule, and there is no other periodic warming.
 
 ```rust
-pub async fn warm_cache(cache: &redis::Client, db: &sqlx::SqlitePool) -> anyhow::Result<()> {
+pub async fn warm_cache(cache: &Cache, db: &sqlx::SqlitePool) -> anyhow::Result<()> {
     // Warm on startup and periodically
-    let mut conn = cache.get_async_connection().await?;
 
     // Operator-editable configuration is never read from the database (PART 5): the merged config files are the only source, so warm derived runtime data only
 
     // Blocklists
     let blocklist = get_blocklist(db).await?;
-    let blocklist_json = serde_json::to_string(&blocklist)?;
-    redis::cmd("SETEX")
-        .arg("security:blocklist")
-        .arg(3600u64)
-        .arg(&blocklist_json)
-        .query_async(&mut conn)
-        .await?;
+    cache.set("security:blocklist", serde_json::to_string(&blocklist)?, std::time::Duration::from_secs(3600));
 
     // GeoIP databases (just metadata, not the actual DB)
     let geo_info = geoip::get_database_info().await?;
-    let geo_json = serde_json::to_string(&geo_info)?;
-    redis::cmd("SETEX")
-        .arg("geoip:info")
-        .arg(7u64 * 24 * 3600)
-        .arg(&geo_json)
-        .query_async(&mut conn)
-        .await?;
+    cache.set("geoip:info", serde_json::to_string(&geo_info)?, std::time::Duration::from_secs(7 * 24 * 3600));
 
     Ok(())
 }
@@ -14456,7 +14062,7 @@ pub async fn warm_cache(cache: &redis::Client, db: &sqlx::SqlitePool) -> anyhow:
 | Schema changes | Idempotent `ALTER TABLE` on startup |
 | No migrations table | Keep it simple |
 
-Core table names and stores are listed in **Full Database Schema Summary** (PART 5). Each optional table is defined and mapped in its owning PART, which names its SQLite database, remote prefix, and feature gate.
+Core table names and stores are listed in **Full Database Schema Summary** (PART 5). Each optional table is defined and mapped in its owning PART, which names its database and feature gate.
 
 ### Feature-Gated Tables
 
@@ -14530,7 +14136,7 @@ const CREATE_INDEXES: &[&str] = &[
 // is_column_exists_error checks if error is "column already exists"
 fn is_column_exists_error(err: &sqlx::Error) -> bool {
     let msg = err.to_string();
-    // SQLite and libsql
+    // SQLite
     msg.contains("duplicate column")
 }
 ```
@@ -14546,18 +14152,11 @@ fn is_column_exists_error(err: &sqlx::Error) -> bool {
 | **Anything else** | A change the schema step cannot make this way (a rename, a type or constraint change, moving data) moves the reset cutoff instead ("No Migrations"); there is no conversion code |
 | **No operator command** | The schema step runs by itself and finishes on its own; a step that cannot proceed logs ONE error naming the table and statement, marks the `database` check `error` and enters `maintenance` |
 
-### Remote Database Updates
+### Column Adds
 
-**Same approach for SQLite and libsql/Turso.**
+SQLite has no `IF NOT EXISTS` form for a column, so a column add runs the plain `ALTER TABLE ... ADD COLUMN`, treats the `duplicate column name` error as success, and, on any other error, logs one error and continues in degraded maintenance mode; never exit solely because the schema step failed. Table and index statements use `IF NOT EXISTS`.
 
-| Database | `CREATE TABLE IF NOT EXISTS` | `ALTER TABLE ADD COLUMN` |
-|----------|------------------------------|--------------------------|
-| SQLite | ✓ Native support | Ignore the `duplicate column name` error |
-| libsql | ✓ Same statement over the remote connection | Same statement; the `duplicate column name` error is ignored |
-
-libSQL is SQLite-compatible, and neither it nor SQLite has an `IF NOT EXISTS` form for a column, so the column-add procedure is the same on both: run the plain `ALTER TABLE ... ADD COLUMN`, treat the `duplicate column name` error as success, and, on any other error, log one error and continue in degraded maintenance mode; never exit solely because the schema step failed. Table and index statements use `IF NOT EXISTS` on both. On libsql the table and index names carry the `srv_` prefix ("Table names").
-
-**Cross-database compatible:**
+**Ignore an existing column:**
 ```rust
 // Try ALTER, ignore "already exists" errors
 match sqlx::query("ALTER TABLE pastes ADD COLUMN slug TEXT DEFAULT ''")
@@ -14576,7 +14175,7 @@ match sqlx::query("ALTER TABLE pastes ADD COLUMN slug TEXT DEFAULT ''")
 | Aspect | Behavior |
 |--------|----------|
 | Instances | One server process per deployment |
-| Database | Local SQLite by default; remote libsql/Turso optional |
+| Database | Local SQLite |
 | Scheduled work | Cron jobs, GeoIP/blocklist updates, and cleanup run in-process in the one binary |
 | State | Sessions, config, and locks live in the one database — no cross-instance sync |
 | Upgrades | Stop the binary, replace it, start it; schema updates apply idempotently on startup |
@@ -14593,18 +14192,9 @@ A native GUI/TUI/CLI session on a workstation (PART 2, PART 4) and the server de
 
 ```yaml
 db:
-  # or "libsql" for Turso remote
-  driver: sqlite
-  # auto-created; omit for default
-  url: "{data_dir}/db/server.db"
-  # For Turso remote:
-  # driver: libsql
-  # url: libsql://your-db-name.turso.io
-  # token: ${TURSO_AUTH_TOKEN} (never in the URL: the driver refuses it there); it is a secret, so it lives in secrets.yml as db.token
-
-  # Connection pool settings. SQLite: max_open sizes the READ pool only; the write pool is always exactly 1 connection (see "SQLite Concurrency Contract"). libsql: adjust as needed
+  # Read pool only: the write pool is always exactly 1 connection ("SQLite Concurrency Contract")
   pool:
-    # Default 25 open for SQLite readers and libsql alike (SQLite always has exactly 1 writer on top)
+    # Default 25 open read connections
     max_open: 25
     # Default 5 idle connections
     max_idle: 5
@@ -14614,41 +14204,32 @@ db:
     max_idle_time: 1m
 ```
 
-### Pool Sizing Guidelines
-
-| Deployment | max_open | max_idle | Reason |
-|------------|----------|----------|--------|
-| Development | 5 | 2 | Minimal resources |
-| Small (low traffic) | 25 | 5 | Default for remote, works for most |
-| Medium (moderate traffic) | 50 | 10 | More concurrent requests |
-| Large (high traffic) | 100 | 20 | High concurrency |
-
-**Rule (remote/libsql):** keep `max_open` at or below 80% of the connection limit the remote database allows the instance.
-
-Local SQLite always uses the single-writer model regardless of deployment size — the pool tiers above apply to libsql/remote only.
-
 ### Implementation
 
 ```rust
-pub async fn new_db(cfg: &config::Database) -> anyhow::Result<sqlx::SqlitePool> {
-    let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(cfg.pool.max_open)
-        .min_connections(cfg.pool.max_idle)
-        .max_lifetime(cfg.pool.max_lifetime)
-        .idle_timeout(cfg.pool.max_idle_time)
-        .connect(&cfg.dsn())
+// The read pool; the write pool is the single connection of "SQLite Concurrency Contract"
+pub async fn new_read_pool(path: &std::path::Path, pool: &config::Pool) -> anyhow::Result<sqlx::SqlitePool> {
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(path)
+        .read_only(true);
+    let read = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(pool.max_open)
+        .min_connections(pool.max_idle)
+        .max_lifetime(pool.max_lifetime)
+        .idle_timeout(pool.max_idle_time)
+        .connect_with(options)
         .await?;
 
     // Verify connection
     tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        sqlx::query("SELECT 1").execute(&pool),
+        sqlx::query("SELECT 1").execute(&read),
     )
     .await
     .map_err(|_| anyhow::anyhow!("database ping failed: timeout"))?
     .map_err(|e| anyhow::anyhow!("database ping failed: {}", e))?;
 
-    Ok(pool)
+    Ok(read)
 }
 ```
 
@@ -14656,7 +14237,7 @@ pub async fn new_db(cfg: &config::Database) -> anyhow::Result<sqlx::SqlitePool> 
 
 ## SQLite Concurrency Contract
 
-**Fixes `database is locked` (`SQLITE_BUSY`). Applies to every SQLite file the application opens (for example `server.db`): each file gets its OWN write handle and read handle. libsql/Turso is remote and not covered.**
+**Fixes `database is locked` (`SQLITE_BUSY`). Applies to every SQLite file the application opens (for example `server.db`): each file gets its OWN write handle and read handle.**
 
 SQLite allows ONE writer at a time. Without the rules below, concurrent requests, the scheduler and the CLI queue up for the write lock, a deferred transaction that starts as a read and then writes fails at once with `database is locked` (the busy timeout is ignored for that upgrade), and a long transaction starves everything else.
 
@@ -14676,7 +14257,7 @@ SQLite allows ONE writer at a time. Without the rules below, concurrent requests
 | Backups | The SQLite online backup API or `VACUUM INTO` through the write handle, never `cp` of a live file |
 | Shutdown | After in-flight requests drain: `PRAGMA wal_checkpoint(TRUNCATE)`, then close `read pool`, then `write pool` |
 | Observability | A write that waited more than 1 s logs WARN `db.busy` with `wait_ms` and the caller (never SQL parameters). The metrics `db_busy_total` and `db_write_wait_seconds` are exported (PART 19 → "Database Metrics") |
-| Test | A concurrency test runs 20 writer tasks and 20 reader tasks for 10 s against a temporary database and asserts zero `database is locked` errors; a failure test makes the callback fail, makes the commit fail and (Rust) drops the write future between BEGIN and COMMIT, and asserts each time that the next write succeeds (the write connection is never left inside a transaction); and a path test opens the database from a `file:///` URL and an absolute path and asserts both reach the same file |
+| Test | A concurrency test runs 20 writer tasks and 20 reader tasks for 10 s against a temporary database and asserts zero `database is locked` errors; a failure test makes the callback fail, makes the commit fail and (Rust) drops the write future between BEGIN and COMMIT, and asserts each time that the next write succeeds (the write connection is never left inside a transaction) |
 
 ```rust
 use futures::future::BoxFuture;
@@ -14689,7 +14270,7 @@ pub struct Store {
     r: sqlx::SqlitePool
 }
 
-/// `path` is the resolved absolute file path ("SQLite location"), never a URL; it is set as the file name,
+/// `path` is the resolved absolute file path under `{db_dir}`, never a URL; it is set as the file name,
 /// so no URL parsing can turn it into another file.
 pub async fn open_sqlite(path: &str, readers: u32) -> anyhow::Result<Store> {
     let base = SqliteConnectOptions::new()
@@ -14797,7 +14378,7 @@ fn is_busy(err: &anyhow::Error) -> bool {
 | Simple SELECT | 5 seconds | Fast reads |
 | Complex SELECT (JOIN) | 15 seconds | More processing |
 | INSERT/UPDATE/DELETE | 10 seconds | Write operations |
-| Transactions (multi-statement) | 30 seconds | Bounds the whole `BeginTx`...`Commit`/`Rollback` span, not per-statement. On SQLite, ordinary writes use the 10-second default; the startup schema step and other explicitly documented long atomic operations use `write_with_timeout` with a 5-minute deadline. The 30-second value applies to other remote-driver transactions |
+| Transactions (multi-statement) | 30 seconds | Bounds the whole `BeginTx`...`Commit`/`Rollback` span, not per-statement. On SQLite, ordinary writes use the 10-second default; the startup schema step and other explicitly documented long atomic operations use `write_with_timeout` with a 5-minute deadline. The 30-second value applies to multi-statement read transactions |
 | Bulk operations | 60 seconds | Large data sets |
 | Schema step | 5 minutes | Schema changes; on SQLite, call `write_with_timeout` with the 5-minute duration, overriding the ordinary 10-second write default while keeping the same serialized writer, retry, and transaction behavior |
 | Reports | 2 minutes | Aggregations |
@@ -14966,51 +14547,6 @@ pub async fn reserve_ticket(pool: &sqlx::SqlitePool, event_id: i64, user_id: i64
 }
 ```
 
-### Retry on Serialization Failure
-
-`max_attempts` counts every attempt, the first one included.
-
-```rust
-pub async fn with_serializable_retry<F, T>(pool: &sqlx::SqlitePool, max_attempts: u32, f: F) -> anyhow::Result<T>
-where
-    F: Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<T>> + Send>>,
-{
-    for attempt in 0..max_attempts {
-        let mut tx = pool.begin().await?;
-
-        match f().await {
-            Err(e) => {
-                let _ = tx.rollback().await;
-                // Check if serialization failure (retry)
-                if is_serialization_error(&e) && attempt < max_attempts - 1 {
-                    tokio::time::sleep(std::time::Duration::from_millis((attempt * 10) as u64)).await;
-                    continue;
-                }
-                return Err(e);
-            }
-            Ok(val) => {
-                if let Err(e) = tx.commit().await {
-                    if is_serialization_error(&anyhow::anyhow!("{}", e)) && attempt < max_attempts - 1 {
-                        continue;
-                    }
-                    return Err(e.into());
-                }
-                return Ok(val);
-            }
-        }
-    }
-    Err(anyhow::anyhow!("max retries exceeded"))
-}
-
-fn is_serialization_error(err: &anyhow::Error) -> bool {
-    // SQLite/libsql: SQLITE_BUSY or database is locked
-    let msg = err.to_string();
-    msg.contains("SQLITE_BUSY") || msg.contains("database is locked")
-}
-```
-
-For SQLite this retry lives in the `write` helper of "SQLite Concurrency Contract" (exponential backoff with jitter, not 10 ms times the attempt); the code above is the generic pattern for the other drivers.
-
 ---
 
 # PART 11: SECURITY, LOGGING & PRIVACY
@@ -15054,8 +14590,7 @@ For SQLite this retry lives in the `write` helper of "SQLite Concurrency Contrac
 | `rust_version` | `/server/healthz` (under `runtime`) | Build metadata, not a vulnerability vector on its own |
 | `uptime` (compact human string, `{d}d {h}h {m}m`) | `/server/healthz` | Operational diagnostic |
 | `mode` (`production` / `development` / `debug`) | `/server/healthz` | Operational diagnostic; the mode name itself is not sensitive |
-| `db_type` (`sqlite` / `libsql`) | `/server/healthz` | Just the engine family — no host, no creds |
-| `db_locality` (`local` / `remote`) | `/server/healthz` | Fuzzy — no host name or IP |
+| `db_type` (`sqlite`) | `/server/healthz` | Just the engine family — no host, no creds |
 | `request_count_24h`, `active_connections`, `total_connections` | `/server/healthz` (under `metrics`) | Operational, aggregate |
 | `unique_visitors_24h`, `peak_concurrent` | `/server/healthz` (aggregate only) | Bragging rights / monitoring; no per-IP detail |
 | Public domain(s) the app serves (`{fqdn}`, learned reverse-proxy hosts) | `/api/autodiscover`, banners | Already public — that's how visitors got here |
@@ -15329,7 +14864,7 @@ The root secret all other derived material hangs off. Without it, the PGP privat
 | Property | Detail |
 |----------|--------|
 | Length | 32 bytes (256 bits) of `rand::rngs::SysRng` (`rand` feature `sys_rng`) |
-| Generated | First start. Stored in the primary database (`server.db` for a SQLite primary, the remote database otherwise) as the row `app_secrets.installation_secret`, base64-encoded. |
+| Generated | First start. Stored in `server.db` as the row `app_secrets.installation_secret`, base64-encoded. |
 | Scope | Server-wide. Generated on first start and persisted to `server.db`. NEVER appears in a request, response, or log. |
 | Used by | PGP private-key KDF (PART 11 → "GPG Keypair Management"); future derived material (cookie signing salts, etc.). |
 | Rotation | Manual via `--server --maintenance secret rotate installation_secret` (PART 11 → "Secret Rotation"). Sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.operator_token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.installation_secret_rotated`. Rotation re-encrypts the PGP private key. |
@@ -15340,8 +14875,8 @@ The root secret all other derived material hangs off. Without it, the PGP privat
 
 | Secret | Length | Storage | Purpose | Rotation |
 |--------|--------|---------|---------|----------|
-| `cookie_signing_key` | 32 bytes (HMAC-SHA256) | Primary database row `app_secrets.cookie_signing_key` | Signs short-lived browser values that need tamper detection (including the one-use token-view cookie). When the optional admin panel is enabled, its `admin_session` cookie is an opaque handle to the server-side `admin_sessions` row (PART 28), not a token signed by this key; without that panel the product has no admin login session (a system user's web session is PART 8's and does not depend on the panel). Wire format of every signed value: `base64url(payload) "." base64url(HMAC-SHA256(key, "v1." + payload))`; a verifier splits at the LAST `.`, recomputes in constant time and treats a value that is malformed, badly signed or unsigned as absent, so the visitor simply gets a new session and no unsigned value is ever accepted. While a previous key is valid it also verifies; new values are always signed with the current key. | Auto-rotated by the `cookie_key_rotation` task once it is 90 days old ("Scheduled rotation of `cookie_signing_key`"); previous key valid for 7 days. |
-| `csrf_token_secret` | 32 bytes | Primary database row `app_secrets.csrf_token_secret` | HMAC base for CSRF tokens (double-submit pattern, PART 15 → CSRF). | Auto-rotated when `server.operator_token` is regenerated + every 180 days (automatic only: `--server --maintenance secret rotate` rejects this name). |
+| `cookie_signing_key` | 32 bytes (HMAC-SHA256) | `server.db` row `app_secrets.cookie_signing_key` | Signs short-lived browser values that need tamper detection (including the one-use token-view cookie). When the optional admin panel is enabled, its `admin_session` cookie is an opaque handle to the server-side `admin_sessions` row (PART 28), not a token signed by this key; without that panel the product has no admin login session (a system user's web session is PART 8's and does not depend on the panel). Wire format of every signed value: `base64url(payload) "." base64url(HMAC-SHA256(key, "v1." + payload))`; a verifier splits at the LAST `.`, recomputes in constant time and treats a value that is malformed, badly signed or unsigned as absent, so the visitor simply gets a new session and no unsigned value is ever accepted. While a previous key is valid it also verifies; new values are always signed with the current key. | Auto-rotated by the `cookie_key_rotation` task once it is 90 days old ("Scheduled rotation of `cookie_signing_key`"); previous key valid for 7 days. |
+| `csrf_token_secret` | 32 bytes | `server.db` row `app_secrets.csrf_token_secret` | HMAC base for CSRF tokens (double-submit pattern, PART 15 → CSRF). | Auto-rotated when `server.operator_token` is regenerated + every 180 days (automatic only: `--server --maintenance secret rotate` rejects this name). |
 
 **Pre-existing key (auto-generated in `secrets.yml` on first run):**
 
@@ -15362,11 +14897,10 @@ The root secret all other derived material hangs off. Without it, the PGP privat
 
 | Rule | Detail |
 |------|--------|
-| Previous value | Kept in the primary database as the rows `app_secrets.{name}_previous` and `app_secrets.{name}_previous_until` (a UTC timestamp: the rotation time plus the grace period: 7 days for `installation_secret` and `cookie_signing_key`, 30 days for `encryption_key`). A previous `encryption_key` is stored AES-256-GCM-wrapped under the new key, never in plaintext |
+| Previous value | Kept in `server.db` as the rows `app_secrets.{name}_previous` and `app_secrets.{name}_previous_until` (a UTC timestamp: the rotation time plus the grace period: 7 days for `installation_secret` and `cookie_signing_key`, 30 days for `encryption_key`). A previous `encryption_key` is stored AES-256-GCM-wrapped under the new key, never in plaintext |
 | Order | (1) write the previous-value rows (the `encryption_key` rotation may first stage the new key in `secrets.yml.new`, which is not active until the wrapped previous key is durable: see its order below), (2) generate the new value and persist it (a config file is written to a temp file and atomically renamed), (3) re-encrypt or re-base every dependent row EAGERLY, in batches, (4) write the audit event. A row is decrypted with the current key first and the previous key second, so a re-run skips rows that are already done |
 | Failure | The previous value is stored before the new one is used, so a crash or a failed step loses nothing. At the next start the server finishes any unfinished re-encryption: a row readable only with the previous key is re-encrypted then. A second rotation while a previous value still exists is refused until every row is readable under the current key |
 | Reads during grace | A value that fails under the current key is tried with the previous key; a success also re-encrypts that row under the current key |
-| Degraded | Refused while the remote database is unreachable (PART 8 → "Local SQLite Mirror"): the admin panel and `--server --maintenance secret rotate` answer an error naming the cause and automatic rotation waits for its next run, so every server keeps the same secret versions |
 | Retirement | The daily cleanup task deletes `{name}_previous` and `{name}_previous_until` once `_until` has passed. A row that still needs the retired value fails closed and logs `security.decrypt_failed` with the table and row id, never any content |
 
 **Scheduled rotation of `cookie_signing_key`.** The built-in task `cookie_key_rotation` runs daily and rotates the key through the same rotation service as a manual rotation (same order, grace period, audit intent and recovery) when the age of the key, `now` minus `updated_at` of the `app_secrets` row `cookie_signing_key`, is 90 days or more. `updated_at` is written by the application as RFC 3339 UTC with a `Z` suffix (`2026-12-24T03:20:00Z`, never by a SQL default) and is read by the one shared timestamp parser, which accepts that form with or without fractional seconds, the `YYYY-MM-DD HH:MM:SS` form that SQLite `CURRENT_TIMESTAMP` writes (UTC), and the value a driver returns as a native time; a value that none of these parses is treated as an age that cannot be proven: the key is due, the task rotates it (the rotation rewrites `updated_at` in the canonical form) and logs ONE WARN that names the row and the value, so an unparseable timestamp can never make the task fail every day. The row's own `updated_at` is the only schedule state: a rotation rewrites it, so the next one is due 90 days later, and a server that was off for weeks rotates at its next run. The task does nothing while a previous value still exists, and while the rotation is refused as `Degraded`; it writes no state in either case and tries again at its next daily run. A failed rotation logs one WARN with the cause and changes nothing the visitor sees (the old key keeps signing and verifying), and the next daily run retries it from the start; the recovery rules above finish a half-done rotation at the next start. The actor is `scheduler` and the reason is `scheduled 90-day rotation`; the audit event is `security.cookie_signing_key_rotated`. During the 7-day overlap the previous key still verifies, as the key row above says.
@@ -15380,7 +14914,7 @@ The root secret all other derived material hangs off. Without it, the PGP privat
 - NEVER returned in any API response — even with `server.operator_token`. The API returns "configured" / "rotated 12 days ago" / fingerprint hashes only.
 - NEVER logged. The Output Sanitization Pipeline (PART 11 → above) treats any field whose name contains `secret`, `key`, `password`, `token` as redacted at the log layer too.
 - Always included in backups (PART 20 → "Backup Contents").
-- Restored verbatim from a backup into SQLite (a restore into a remote database applies them only when its `app_secrets` rows are absent and keeps the live ones otherwise, PART 20). Restoring partially (e.g., DB without these secrets) is rejected by the restore flow — the manifest verifies all secrets are present.
+- Restored verbatim from a backup. Restoring partially (e.g., DB without these secrets) is rejected by the restore flow — the manifest verifies all secrets are present.
 
 ## Post-Quantum Readiness
 
@@ -16225,7 +15759,7 @@ Repo-level (source-code) vulnerabilities are reported primarily via GitHub priva
 | `keyservers_published` | List of keyservers the pubkey has been pushed to (with timestamps) |
 | `revoked` | Boolean — set if `Delete` was used (the key file may be gone but the fingerprint stays in audit history) |
 
-**Table `security_pgp_key_metadata`** lives in the application database (the Server list; `srv_security_pgp_key_metadata` in a shared remote database). It holds exactly one row (`id = 1`), created by the idempotent startup schema step:
+**Table `security_pgp_key_metadata`** lives in `server.db` (the Server list). It holds exactly one row (`id = 1`), created by the idempotent startup schema step:
 
 ```sql
 CREATE TABLE IF NOT EXISTS security_pgp_key_metadata (
@@ -16249,12 +15783,12 @@ CREATE TABLE IF NOT EXISTS security_pgp_key_metadata (
 |------|----------|-------|
 | `{config_dir}/security/pgp.pub.asc` | Always | Public key (also published, but back up anyway for completeness) |
 | `{config_dir}/security/pgp.priv.asc.enc` | Always | Encrypted private key. The decryption KDF input is `installation_secret`, which is also part of the backup — so a backup is sufficient to restore. |
-| The `security_pgp_key_metadata` row | With the local SQLite database only | The key's fingerprint and dates. With the SQLite driver it is in `server.db`, so ONE archive restores it together with the key files. With a remote driver it lives in the remote database, which is never part of a backup (PART 20 → "Backup Contents"): the remote database's own provider backs it up and restores it, and the archive carries only the keypair, inside `app_secrets.json`. |
+| The `security_pgp_key_metadata` row | With the local SQLite database only | The key's fingerprint and dates. With the SQLite driver it is in `server.db`, so ONE archive restores it together with the key files. |
 | `{config_dir}/security/keyservers.state` | Always | Per-keyserver publish state, so a restore doesn't double-submit. |
 
 **Restore behavior:** restoring a backup re-installs the keypair and `keyservers.state`, then submits the public key only to the configured keyservers that the restored state does not already list for this fingerprint (a keyserver added since the backup, or a different fingerprint). A keyserver already listed is not contacted again, and a submission that does happen is idempotent because keyservers de-duplicate by fingerprint. The `installation_secret` is restored from the same backup, so the encrypted private key decrypts correctly.
 
-**The metadata row on restore.** A restore into SQLite writes `security_pgp_key_metadata` back with `server.db`, so the row, the key files and `keyservers.state` come from one archive and match. A restore into a remote database never copies the `security_pgp_key_metadata` row, because that row describes the key that is live in the remote database: startup adoption (above) creates it from the live `pgp.pub.asc` when it is missing, and the seeding of an empty remote skips that row.
+**The metadata row on restore.** A restore into SQLite writes `security_pgp_key_metadata` back with `server.db`, so the row, the key files and `keyservers.state` come from one archive and match.
 
 **Operator UX:** running `{project_name} --server --maintenance backup` and `{project_name} --server --maintenance restore` covers the security keypair without any extra steps. `{project_name} --server --maintenance backup test [file]` verifies a backup without touching live data: `file` defaults to the newest full backup in `{backup_dir}` (the newest by the UTC date in the file name wins, as for restore, "Default archive selection", and the manifest is never read to choose) and also tests the daily and hourly incrementals when present, each together with its base. An encrypted backup takes its password like restore: the `{PROJECT_NAME}_BACKUP_PASSWORD` environment variable when set, otherwise an interactive prompt (without either the command fails with a message that says so); there is no password flag. It first authenticates and decrypts the ciphertext when the archive is encrypted (the manifest is inside it), then extracts into a temporary directory and verifies every content file against `manifest.json` `sha256`, decrypts `pgp.priv.asc.enc` with the `installation_secret` found in that same backup, compares the fingerprint of the decrypted key with `pgp.pub.asc`, reports each result, and removes the temporary directory.
 
@@ -16308,9 +15842,9 @@ Successful health-check requests are excluded from EVERY request log output (`ac
 **Access Log Formats:**
 | Format | Description | Example |
 |--------|-------------|---------|
-| `apache` | Apache Combined Log Format (default) plus the request ID as a final quoted field | `127.0.0.1 - - [10/Oct/2024:13:55:36 -0700] "GET /api/{api_version}/server/healthz HTTP/1.1" 200 2326 "-" "curl/7.64.1" "7b0c5a1e-2f4d-4c8a-9a51-3d6f1e8b2c47"` |
-| `apache_common` | Apache Common Log Format plus the request ID as a final quoted field | `127.0.0.1 - - [10/Oct/2024:13:55:36 -0700] "GET /api/{api_version}/server/healthz HTTP/1.1" 200 2326 "7b0c5a1e-2f4d-4c8a-9a51-3d6f1e8b2c47"` |
-| `nginx` | Nginx Combined-style access format plus the request ID as a final quoted field | `127.0.0.1 - - [10/Oct/2024:13:55:36 -0700] "GET /api/{api_version}/server/healthz HTTP/1.1" 200 2326 "-" "curl/7.64.1" "7b0c5a1e-2f4d-4c8a-9a51-3d6f1e8b2c47"` |
+| `apache` | Apache Combined Log Format (default) plus the request ID as a final quoted field | `127.0.0.1 - - [10/Oct/2024:13:55:36 +0000] "GET /api/{api_version}/server/healthz HTTP/1.1" 200 2326 "-" "curl/7.64.1" "7b0c5a1e-2f4d-4c8a-9a51-3d6f1e8b2c47"` |
+| `apache_common` | Apache Common Log Format plus the request ID as a final quoted field | `127.0.0.1 - - [10/Oct/2024:13:55:36 +0000] "GET /api/{api_version}/server/healthz HTTP/1.1" 200 2326 "7b0c5a1e-2f4d-4c8a-9a51-3d6f1e8b2c47"` |
+| `nginx` | Nginx Combined-style access format plus the request ID as a final quoted field | `127.0.0.1 - - [10/Oct/2024:13:55:36 +0000] "GET /api/{api_version}/server/healthz HTTP/1.1" 200 2326 "-" "curl/7.64.1" "7b0c5a1e-2f4d-4c8a-9a51-3d6f1e8b2c47"` |
 | `json` | Structured JSON | `{"ip":"127.0.0.1","time":"2024-10-10T13:55:36Z","method":"GET","path":"/api/{api_version}/server/healthz","status":200,"size":2326,"ua":"curl/7.64.1","request_id":"7b0c5a1e-2f4d-4c8a-9a51-3d6f1e8b2c47"}` |
 
 **Request ID in every access entry.** Every access format carries the request ID of "Request ID Handling" (the `X-Request-ID` value): the `apache`, `apache_common` and `nginx` formats append it as one final double-quoted field (a parser of the standard format that ignores trailing fields keeps working), `json` has the key `request_id`, and `custom` has `{request_id}`; a `custom` format that does not contain `{request_id}` has ` request_id={request_id}` appended by the server, so no access entry is ever without it.
@@ -16331,8 +15865,8 @@ Successful health-check requests are excluded from EVERY request log output (`ac
 
 **Text Log Format:**
 ```
-2024-10-10T13:55:36-04:00 [INFO] Server started on :8080
-2024-10-10T13:55:40-04:00 [ERROR] Database connection failed: timeout
+2024-10-10T13:55:36Z [INFO] Server started on :8080
+2024-10-10T13:55:40Z [ERROR] Database connection failed: timeout
 ```
 
 **JSON Log Format:**
@@ -16343,8 +15877,8 @@ Successful health-check requests are excluded from EVERY request log output (`ac
 
 **Fail2ban Format:**
 ```
-2024-10-10T13:55:36-04:00 [security] Failed authentication attempt from 192.168.1.100
-2024-10-10T13:55:40-04:00 [security] Rate limit exceeded from 192.168.1.100
+2024-10-10T13:55:36Z [security] Failed authentication attempt from 192.168.1.100
+2024-10-10T13:55:40Z [security] Rate limit exceeded from 192.168.1.100
 ```
 
 **Fail2ban support (the application never changes Fail2ban or the firewall).** The server only WRITES the `fail2ban` format to `security.log` and documents the rules; it never edits a Fail2ban filter, jail or action, never talks to Fail2ban, and never changes a firewall or any other system setting. The project documentation ships a ready filter and jail the operator copies and enables themselves, for example:
@@ -16419,7 +15953,7 @@ Every word and unit is read without regard to case.
 
 | Value | Meaning |
 |-------|---------|
-| `0` | Keep no rotated files (default): a rotated file is deleted at once |
+| `0` (or `none`) | Keep no rotated files (default): a rotated file is deleted at once |
 | A bare number (`1`, `12`) | Keep that many rotated files |
 | A duration (`30d`, `4w`, `6mo`, `1y`) | Keep rotated files that long; `m` is minutes, months are `mo` |
 | `forever` | Never delete |
@@ -16601,9 +16135,6 @@ metric:
 | `server.stopped` | Application stopped | Reason, uptime |
 | `server.maintenance_entered` | Maintenance mode enabled | Reason |
 | `server.maintenance_exited` | Maintenance mode disabled | Duration |
-| `db.degraded` | The remote database became unreachable and the server switched to the local mirror | Error (never credentials), since |
-| `db.recovered` | The journal was replayed and the full sync completed; the server left `degraded` | Duration, replayed writes, conflicts |
-| `db.sync_conflict` | A journaled local write was not applied because the remote row had changed | Table, row key, local and remote `updated_at` |
 | `server.self_healing_exhausted` | Self-healing reached `max_attempts` | Reason, attempts |
 | `server.updated` | Application updated | Old version, new version |
 | `scheduler.task_failed` | Scheduled task failed | Task name, error |
@@ -16664,12 +16195,12 @@ Every audit event has one OCSF class and activity (`type_uid` = `class_uid` × 1
 | Account Change (`3001`) | user | 1: `admin.created`; 2: `admin.enabled`; 5: `admin.disabled`; 6: `admin.deleted`, `compliance.data_deletion_completed`; 10: `admin.mfa_enabled`; 11: `admin.mfa_disabled`; 99: `admin.demoted`, `admin.restore_verified`, `admin.credentials_recovered`, `admin.mfa_recovered`, `admin.passkey_renamed` |
 | User Management (`3007`) | user |  |
 | Entity Management (`3004`) | entity = the thing changed (token, setting, block, standard) | 1: `token.created`, `agent.task_created`, `security.ip_blocked`, `security.ip_allowlisted`, `config.secret_generated`; 2: `token.used`; 3: `config.updated`, `config.secret_migrated`, `config.secret_changed`, `config.secret_replaced`, `config.headers_auto_tightened`, `config.smtp_updated`, `config.ssl_updated`, `config.branding_updated`, `token.rotated`, `admin.token_regenerated`, `agent.signing_key_rotated`, `security.installation_secret_rotated`, `security.cookie_signing_key_rotated`, `security.encryption_key_rotated`, `security.operator_token_regenerated`, `security.ip_block_extended`, `compliance.consent_updated`, `compliance.gpc_honored`; 4: `security.ip_unblocked`, `security.ip_allowlist_removed`; 8: `compliance.standard_enabled`; 9: `compliance.standard_disabled`; 10: `agent.shell_opened`; 11: `agent.shell_closed`, `token.revoked`, `token.expired`, `agent.task_cancelled`; 99: `agent.task_finished`, `email.template_test` |
-| Application Lifecycle (`6002`) | app = this application | 3: `server.started`; 4: `server.stopped`; 5: `server.restart_requested`; 8: `server.updated`, `update.installed`; 99: `db.recovered`, `server.ready`, `server.restarted`, `server.maintenance_entered`, `server.maintenance_exited`, `update.staged`, `update.install_skipped`, `update.rollback_started`, `update.rolled_back` |
+| Application Lifecycle (`6002`) | app = this application | 3: `server.started`; 4: `server.stopped`; 5: `server.restart_requested`; 8: `server.updated`, `update.installed`; 99: `server.ready`, `server.restarted`, `server.maintenance_entered`, `server.maintenance_exited`, `update.staged`, `update.install_skipped`, `update.rollback_started`, `update.rolled_back` |
 | Detection Finding (`2004`) | finding_info = the rule that fired | 1: `security.rate_limit_exceeded`, `security.country_blocked`, `security.csrf_failure`, `security.audit_chain_broken`, `security.invalid_token`, `security.brute_force_detected`, `security.suspicious_activity`, `security.csp_violation`, `security.browser_report`, `webhook.inbound_rejected`, `config.ssl_expired` |
 | Web Resources Activity (`6001`) | web_resources = what was exported or generated | 1: `compliance.report_generated`, `compliance.breach_report_generated`; 7: `log.exported`, `security.private_key_exported`, `compliance.data_export_completed` |
 | Scheduled Job Activity (`1006`) | device = this server; job = the task | 6: `scheduler.task_run`, `scheduler.task_manual_run`, `scheduler.task_failed` |
 | File System Activity (`1001`) | device = this server; actor; file | 1: `backup.created`, `backup.failed`, `backup.daily_updated`, `backup.skipped_disk_full`; 3: `backup.restored`, `config.file_changed`; 4: `backup.deleted`, `backup.delete_rejected`, `backup.retention_cleanup`; 2: `backup.verification_failed` |
-| Application Error (`6008`) | no required object | 1: `db.degraded`, `db.sync_conflict`, `server.self_healing_exhausted`, `update.rollback_failed`, `security.decrypt_failed`, `config.reload_rejected`, `audit.mirror_failed` |
+| Application Error (`6008`) | no required object | 1: `server.self_healing_exhausted`, `update.rollback_failed`, `security.decrypt_failed`, `config.reload_rejected`, `audit.mirror_failed` |
 
 ## Severity Levels
 
@@ -16864,7 +16395,6 @@ A standard sets a limit, never a value ("Priority"): an operator may go stricter
 | `logging.retention` for the access and security logs | at least `1y`, or the audit minimum when longer | every standard |
 | `session.admin.idle_timeout`, `session.user.idle_timeout` | at most `15m` | HIPAA, SOC2, PCI-DSS, FedRAMP |
 | `mfa.admin_required` | on | HIPAA, SOC2, PCI-DSS, FedRAMP |
-| `db.tls.mode`, `db.cache.tls.mode` | at least `require` | every standard except CCPA |
 | `notify.email.smtp.tls.mode` | at least `starttls` | every standard except CCPA |
 | `logging.syslog.transport`, `metric.loki.url` | `tls`, `https` | every standard except CCPA |
 | `backup.encryption.password` | must be set, or no backup runs | every standard |
@@ -17134,12 +16664,12 @@ The application does **not** implement database-level encryption. This is intent
 |----------------|---------|----------|-------------|
 | **Request Flood** | 10x rate limit in short burst from same IP | Medium | Block IP, alert via email |
 | **API Abuse** | Requests with one valid token exceed 10x that token's endpoint-class limit within 60 seconds across all source IPs, counting rejected requests | Medium | Throttle that token ("API-abuse throttle"), alert; never block the shared IP |
-| **Database Anomaly** | The active database driver's scheduled integrity/foreign-key check fails, or a required database invariant fails during a transaction | Critical | Reject the affected write and enter maintenance for the affected database; do not classify SQL-looking parameter values as query anomalies |
+| **Database Anomaly** | The database's scheduled integrity/foreign-key check fails, or a required database invariant fails during a transaction | Critical | Reject the affected write and enter maintenance for the affected database; do not classify SQL-looking parameter values as query anomalies |
 | **Invalid Config Change** | A watched config edit cannot be parsed, has a key of the wrong container type, or is a file that is not private and cannot be fixed, during hot reload (a bad scalar value is not this event: it falls through to the next lower layer with one warning); a file edit carries no authenticated editor identity, so valid edits are not classified as tampering | High | Keep the active last-known-good in-memory configuration, reject the reload, leave the operator's file untouched and log `config.reload_rejected` (log-only: a rejected edit is an operator mistake, not an attack, so it sends no email and no `security_alert`, as the operator notification rules say) |
 
 **API-abuse throttle:** the token, and only it, is answered `429 RATE_LIMITED` with `Retry-After` for 15 minutes; the client IP and every other token are unaffected. The throttle is kept with the rate-limit counters, keyed by the token's hash. It is recorded and alerted at most once per token per hour: an `abuse.api_abuse` audit event and an email through the `security_alert` template.
 
-**Database anomaly signals (the complete list; nothing else is an anomaly).** A database anomaly is raised only by one of these structured signals: (1) a scheduled check fails: `PRAGMA integrity_check` returns anything but `ok`, or `PRAGMA foreign_key_check` returns a row; (2) an engine error whose NUMERIC code is in this list, matched by the driver's typed error and never by message text: SQLite: primary result codes `SQLITE_CORRUPT` (11), `SQLITE_NOTADB` (26) and `SQLITE_IOERR` (10); libSQL has no engine-code signal, because its remote driver does not return the numeric result code in a typed error and message text is never inspected, so a libSQL database is covered by signals (1) and (3) only; (3) the schema check after the schema step fails: a table or column of the schema is missing (the schema carries no stored version number, "No version tracking" in PART 10, so the check compares the live schema with the one the running binary creates). Everything else is an ordinary failure and is answered by its normal status: a `UNIQUE`, `CHECK`, `NOT NULL` or foreign-key violation caused by a request value (`409` or `422`), a busy or locked database, a timeout or a serialization failure (`503` with `Retry-After`). The classifier never inspects parameter values or error message text, so a value that looks like SQL (`' OR 1=1 --`) is plain input and never an anomaly; injection is prevented by parameterized queries, not detected. On an anomaly the affected write is rejected and the affected database enters maintenance mode.
+**Database anomaly signals (the complete list; nothing else is an anomaly).** A database anomaly is raised only by one of these structured signals: (1) a scheduled check fails: `PRAGMA integrity_check` returns anything but `ok`, or `PRAGMA foreign_key_check` returns a row; (2) an engine error whose NUMERIC code is in this list, matched by the driver's typed error and never by message text: SQLite: primary result codes `SQLITE_CORRUPT` (11), `SQLITE_NOTADB` (26) and `SQLITE_IOERR` (10); (3) the schema check after the schema step fails: a table or column of the schema is missing (the schema carries no stored version number, "No version tracking" in PART 10, so the check compares the live schema with the one the running binary creates). Everything else is an ordinary failure and is answered by its normal status: a `UNIQUE`, `CHECK`, `NOT NULL` or foreign-key violation caused by a request value (`409` or `422`), a busy or locked database, a timeout or a serialization failure (`503` with `Retry-After`). The classifier never inspects parameter values or error message text, so a value that looks like SQL (`' OR 1=1 --`) is plain input and never an anomaly; injection is prevented by parameterized queries, not detected. On an anomaly the affected write is rejected and the affected database enters maintenance mode.
 
 **Fixed detection values:** request-flood multiplier `10`, abuse window `60s`, API-abuse throttle `15m`, and email alerting. Detection and audit recording always run. The operator settings `security.ip_block.enabled`, `security.ip_block.first_duration` and `security.ip_block.max_duration` control only automatic temporary IP blocks: when `enabled` is false, detection, audit events and alerts continue but no automatic block is added; when true, the first block lasts `first_duration`; with `escalation` false every later block uses that duration, and with it true each subsequent automatic block for the same IP doubles the previous duration, capped at `max_duration`. Existing blocks keep their recorded expiry when settings change. Manual permanent blocks remain independent of this setting.
 
@@ -17342,7 +16872,7 @@ fn validate_config(cfg: &mut Config) {
 | Principle | Rule |
 |-----------|------|
 | **Validate everything** | Check all config values on load |
-| **Invalid → default** | An invalid value is ignored with ONE warning naming the file, line and key, and the next lower layer applies (another drop-in, `server.yml`, finally the built-in default; PART 5 → "Configuration Files", which also treats a missing, `null` or empty value the same way); a file that cannot be parsed contributes nothing (its last good copy while running). The one value without a default substitute is a database connection URL: a rejected one puts the server in maintenance mode instead ("Connection Strings" → Not accepted), and startup still never stops |
+| **Invalid → default** | An invalid value is ignored with ONE warning naming the file, line and key, and the next lower layer applies (another drop-in, `server.yml`, finally the built-in default; PART 5 → "Configuration Files", which also treats a missing, `null` or empty value the same way); a file that cannot be parsed contributes nothing (its last good copy while running). |
 | **Warn, don't error** | Log warning, don't fail startup |
 | **Never crash on config** | Server must start with sane defaults |
 
@@ -17514,9 +17044,9 @@ proxy:
 
 ## Rate Limiting
 
-Rate limiting is the primary abuse defense. It is always on: there is no `enabled` setting, and the numbers below are its tunables. Anonymous requests are limited per IP; requests carrying a valid Bearer token (REST and MCP alike) are limited per token, so clients that share an egress IP (hosted assistants, NAT) never throttle one another, and failed authentication is always counted per IP. Counters use a sliding window stored in the cache layer (see Cache Usage in Application, PART 12).
+Rate limiting is the primary abuse defense. It is always on: there is no `enabled` setting, and the numbers below are its tunables. Anonymous requests are limited per IP; requests carrying a valid Bearer token (REST and MCP alike) are limited per token, so clients that share an egress IP (hosted assistants, NAT) never throttle one another, and failed authentication is always counted per IP. Counters use a sliding window: in-process hot counters flushed to `server.db` ("Hot counters").
 
-**Counter backend unavailable.** Rate limiting never fails open. When the external cache is unreachable the counters fall back to the in-process memory counter (per instance, loaded from the last `server.db` flush, enforcing the same limits), one `warn` is logged, set `checks.cache` to `error` to report the configured backend outage and `features.cache.fallback` to `true`; overall status is `degraded` while local counters serve, and this optional-cache failure alone never makes the service `unhealthy`. The failed-authentication lockout and the strict token actions keep their limits through the fallback, so an unavailable cache never lifts a lockout; the in-memory counters, seeded from the last `server.db` flush, take over while the cache is unreachable, and a restart restores the last 30-second durable flush, with at most the unflushed interval lost.
+**Rate limiting never fails open.** The counters live in memory, seeded from the last `server.db` flush, so no backend outage lifts a limit or the failed-authentication lockout; a restart restores the last 30-second durable flush, with at most the unflushed interval lost.
 
 ```yaml
 limit:
@@ -17725,7 +17255,7 @@ if !constant_time_eq(got.as_bytes(), want.as_bytes()) {
 
 **One per provider** (`/api/{api_version}/webhooks/{provider}`, with no `{webhook_id}`): the installation has ONE webhook for that provider; `{provider}` selects the webhook, its signature scheme and its secret, and its owner is the installation (the Server Admins), never an account. The secret is the project-specific secret `webhooks.{provider}.secret` of `secrets.yml` ("Secrets File"), its ONLY storage: the server generates it at start when the key is absent (32 random bytes), so the route is live from the first start; it is read only from `secrets.yml` as root (no API, page or log ever shows it), and is compared in constant time. Rotation and the revocation of a leaked value are the same step: blank the key and restart; the new value replaces the old one at that restart with no grace period, so the provider's configuration is updated right after. A `{provider}` that IDEA.md does not name answers `404`. IDEA.md declares no registration routes for this shape, only the provider and its events.
 
-**Both shapes.** Verification runs on the RAW body bytes before any parsing and compares in constant time: GitHub `X-Hub-Signature-256` (`sha256=` plus the hex HMAC-SHA256 of the body), Gitea and Forgejo `X-Gitea-Signature` or `X-Forgejo-Signature` (the hex HMAC-SHA256 of the body), GitLab `X-Gitlab-Token` (equal to the secret), Bitbucket Cloud and Data Center `X-Hub-Signature` (`sha256=` plus the hex HMAC-SHA256 of the body); any other provider uses its documented scheme as declared in IDEA.md. The body is at most 1 MiB (`413`) and its type is `application/json` (`415`). A delivery id header (`X-GitHub-Delivery`, `X-Gitea-Delivery`, `X-Forgejo-Delivery`, `X-Gitlab-Event-UUID`, Bitbucket Cloud `X-Request-UUID` or Bitbucket Data Center `X-Request-Id`) is remembered for 24 hours and a repeat answers `200` without being processed again; only the header of the webhook's own provider is read. A verified delivery with no such header, or an empty one, takes `sha256:` plus the hex SHA-256 of its raw body as its id, so it still gets its row before it is processed and a byte-identical repeat within 24 hours answers `200`. Bitbucket documents its header only as the UUID of the request, so a retry that arrives with a new id is a new delivery. The ids are kept in the project's own `webhook_deliveries` table (`provider`, `delivery_id`, `received_at`; primary key `(provider, delivery_id)`; server state, so `server.db`, and the `srv_` table of a shared remote database, "Project-owned tables"), written with one insert-if-absent BEFORE the event is queued: an insert that adds a row means process the delivery, a conflict means a repeat. The table is durable, so a restart and a retry give the same answer. A row older than 24 hours is deleted by the `token_cleanup` task. When the row cannot be written, or queuing the event fails after the row was written (the row is then deleted), the answer is `503` with `Retry-After`: an event is never processed without its record. Answers: `401` with an empty body for a missing or wrong signature and `202` once the event is queued; the limits of the failed-authentication class apply per IP and per webhook (per provider in the one-per-provider shape). A rejected delivery is audited as `webhook.inbound_rejected` with the reason and the webhook id (the provider in the one-per-provider shape), never the body or the signature.
+**Both shapes.** Verification runs on the RAW body bytes before any parsing and compares in constant time: GitHub `X-Hub-Signature-256` (`sha256=` plus the hex HMAC-SHA256 of the body), Gitea and Forgejo `X-Gitea-Signature` or `X-Forgejo-Signature` (the hex HMAC-SHA256 of the body), GitLab `X-Gitlab-Token` (equal to the secret), Bitbucket Cloud and Data Center `X-Hub-Signature` (`sha256=` plus the hex HMAC-SHA256 of the body); any other provider uses its documented scheme as declared in IDEA.md. The body is at most 1 MiB (`413`) and its type is `application/json` (`415`). A delivery id header (`X-GitHub-Delivery`, `X-Gitea-Delivery`, `X-Forgejo-Delivery`, `X-Gitlab-Event-UUID`, Bitbucket Cloud `X-Request-UUID` or Bitbucket Data Center `X-Request-Id`) is remembered for 24 hours and a repeat answers `200` without being processed again; only the header of the webhook's own provider is read. A verified delivery with no such header, or an empty one, takes `sha256:` plus the hex SHA-256 of its raw body as its id, so it still gets its row before it is processed and a byte-identical repeat within 24 hours answers `200`. Bitbucket documents its header only as the UUID of the request, so a retry that arrives with a new id is a new delivery. The ids are kept in the project's own `webhook_deliveries` table (`provider`, `delivery_id`, `received_at`; primary key `(provider, delivery_id)`; server state, so `server.db`), written with one insert-if-absent BEFORE the event is queued: an insert that adds a row means process the delivery, a conflict means a repeat. The table is durable, so a restart and a retry give the same answer. A row older than 24 hours is deleted by the `token_cleanup` task. When the row cannot be written, or queuing the event fails after the row was written (the row is then deleted), the answer is `503` with `Retry-After`: an event is never processed without its record. Answers: `401` with an empty body for a missing or wrong signature and `202` once the event is queued; the limits of the failed-authentication class apply per IP and per webhook (per provider in the one-per-provider shape). A rejected delivery is audited as `webhook.inbound_rejected` with the reason and the webhook id (the provider in the one-per-provider shape), never the body or the signature.
 
 **Failure handling:** a `2xx` answer is delivered. A timeout, a connection error, `408`, `429` and every `5xx` answer are retried with exponential backoff (1m, 5m, 15m, 1h, 6h, 24h — then drops); a `Retry-After` longer than the next step delays that attempt. Every other answer (`3xx` and the remaining `4xx`, for example `400`, `401`, `403`, `404`, `410`, `422`) is permanent: it is not retried and is logged at once as `notify.webhook_failed`. Retries reuse the same `X-Webhook-ID` so the receiver can dedupe. Permanent failures are logged as `notify.webhook_failed`, rate-limited per `{role}.{transport}` (at most one line per minute for each), because a background delivery has no request IP; a broken receiver therefore never floods the logs.
 
@@ -18237,7 +17767,7 @@ privacy:
 | `privacy.data.sold` | Behavior AND page: picks the banner message variant (`message` or `message_sold`), the CCPA opt-out and the Data Usage text |
 | `privacy.data.stored_on_server`, `privacy.data.sharing`, `retention.*`, `third_party.services` | Page content only: they fill the Data Storage, Data Retention and Third Parties sections of `/server/privacy`; the category descriptions of the Cookie Policy section are translated strings of the locale catalog, not configuration |
 
-**Privacy settings schema contract.** The YAML tree above is the one complete `privacy.*` schema, with its defaults; every consumer (the cookie banner, the privacy page, the compliance controls, the CCPA opt-out) reads these keys and no others. Client IP addresses (IPv4 and IPv6) are never hashed, truncated or anonymized anywhere in the server's own records: access logs, security and audit events, rate-limit state and abuse blocking record the real address, because a log that cannot name the address cannot be used to investigate or block it; privacy is served by log retention and access control, not by altering the address. What the server SENDS to a third party is separate: the address itself is never sent, only a value derived from it (the analytics example's country). Persistence: the tree lives in the merged configuration (`server.yml` or a `server.d/` drop-in), a save written to the file that supplies each key (PART 5 → "Configuration Files"), or saved from `/server/{admin_path}/privacy` (`PATCH /api/{api_version}/server/{admin_path}/privacy`). Validation, applied identically at load and on every save: booleans are real booleans; `consent.message`, `consent.message_sold` and `retention.period` at most 2000 characters; every `privacy.data.sharing[].data` / `.when` / `.condition` at most 500 characters; `consent.policy_version` 1-32 characters of `[A-Za-z0-9._-]`; `consent.policy_url` a relative path starting with a single `/` or an `https://` URL; `third_party.services` at most 50 entries, each with `name`, `purpose`, `data_sent` (at most 200 characters each) and `policy_url` (`https://`); `privacy.data.sharing` at most 20 entries; all text is plain text and is escaped when rendered; the essential cookie category is not configurable (it is always on and listed in "Fixed Values"), so `privacy.cookies` has no `essential` key. A bad value in the file is the configuration-input case ("Invalid → default"): that key falls through to the next lower layer (finally its default) with ONE warning naming the key, at start and on a hot reload alike; only a file that cannot be parsed, or a key of the wrong container type (a list where a mapping is required), is rejected as a whole on a reload, and the last-known-good configuration stays active (`config.reload_rejected`). A bad value on a save is rejected with `422 VALIDATION_FAILED` naming the key, and nothing is written. A save takes effect without a restart and is audited as `config.updated` (changed keys, never text values).
+**Privacy settings schema contract.** The YAML tree above is the one complete `privacy.*` schema, with its defaults; every consumer (the cookie banner, the privacy page, the compliance controls, the CCPA opt-out) reads these keys and no others. Client IP addresses (IPv4 and IPv6) are never hashed, truncated or anonymized anywhere in the server's own records: access logs, security logs, rate-limit state and abuse blocking record the real address (audit entries follow PART 11 "Client Addresses"), because a log that cannot name the address cannot be used to investigate or block it; privacy is served by log retention and access control, not by altering the address. What the server itself SENDS to a third party is separate: the address is never sent, only a value derived from it (country, for example). A service the visitor's browser contacts directly, such as the analytics script, receives the address from the browser, and its `data_sent` says so. Persistence: the tree lives in the merged configuration (`server.yml` or a `server.d/` drop-in), a save written to the file that supplies each key (PART 5 → "Configuration Files"), or saved from `/server/{admin_path}/privacy` (`PATCH /api/{api_version}/server/{admin_path}/privacy`). Validation, applied identically at load and on every save: booleans are real booleans; `consent.message`, `consent.message_sold` and `retention.period` at most 2000 characters; every `privacy.data.sharing[].data` / `.when` / `.condition` at most 500 characters; `consent.policy_version` 1-32 characters of `[A-Za-z0-9._-]`; `consent.policy_url` a relative path starting with a single `/` or an `https://` URL; `third_party.services` at most 50 entries, each with `name`, `purpose`, `data_sent` (at most 200 characters each) and `policy_url` (`https://`); `privacy.data.sharing` at most 20 entries; all text is plain text and is escaped when rendered; the essential cookie category is not configurable (it is always on and listed in "Fixed Values"), so `privacy.cookies` has no `essential` key. A bad value in the file is the configuration-input case ("Invalid → default"): that key falls through to the next lower layer (finally its default) with ONE warning naming the key, at start and on a hot reload alike; only a file that cannot be parsed, or a key of the wrong container type (a list where a mapping is required), is rejected as a whole on a reload, and the last-known-good configuration stays active (`config.reload_rejected`). A bad value on a save is rejected with `422 VALIDATION_FAILED` naming the key, and nothing is written. A save takes effect without a restart and is audited as `config.updated` (changed keys, never text values).
 
 ### Built-in privacy text (not configurable)
 
@@ -18605,89 +18135,21 @@ pub fn can_load_analytics(req: &Request, cfg: &AppConfig) -> bool {
 
 ## Cache Configuration
 
-**Cache is optional.** Defaults to `memory` (in-process). Valkey/Redis is supported when an external cache is desired (shared cache data and rate-limit counters, which otherwise live in `server.db`). The in-process `memory` type never holds rate-limit counters.
+**The cache is optional and in-process only.** `db.cache.type` is `memory` (default) or `none`. There is no external cache server. The cache never holds rate-limit counters: they are the process-local hot counters ("Hot counters": in memory, flushed to `server.db` every 30 s and on shutdown, so a restart resumes them).
 
 ```yaml
 db:
   cache:
-    # Type: none (disabled), memory (default), valkey, redis
+    # memory (default, in-process) or none (caching disabled)
     type: memory
-
-    # Connection: Use url when it is set; ignore host/port/password and log a warning naming the ignored keys (never their values)
-    # Format: redis://{user}:{password}@host:port/db, valkey://... or a Unix socket as unix:///run/valkey/valkey.sock?db=0 (every accepted scheme: "Connection Strings")
-    url: ""
-
-    # Individual connection settings (alternative to url)
-    host: localhost
-    port: 6379
-    # ACL username (Redis 6+)
-    user: ""
-    password: ""
-    db: 0
-    tls:
-
-      # TLS settings (for secure connections)
-      mode: ""
-      # Private CA and client certificate: file names inside {config_dir}/ssl/ (see "Connection Strings")
-      ca: ""
-      cert: ""
-      key: ""
-
-    # Connection pool
-    pool_size: 10
-    timeout: 5s
-
-    # Key prefix to avoid collisions (use unique prefix per app)
-    key_prefix: "{project_name}:"
-```
-
-### Connection Methods
-
-**Two ways to configure connection (pick one):**
-
-| Method | When to Use |
-|--------|-------------|
-| `url` | Simple, single connection string, environment-friendly |
-| `host`/`port`/etc | More explicit, when fields come from different sources |
-
-**URL Format** (every accepted scheme, TLS and secrets: "Connection Strings"):
-```
-redis://[[username:]password@]host[:port][/database]
-valkey://[[username:]password@]host[:port][/database]
-unix:///path/to/valkey.sock[?db=N]
-rediss://...  # Redis with TLS
-```
-
-### Valkey/Redis Configuration Examples
-
-**Using connection URL:**
-```yaml
-db:
-  cache:
-    type: valkey
-    # valkey://{user}:{password}@valkey.example.com:6379/0
-    url: ${CACHE_URL}
-    key_prefix: "{project_name}:"
-```
-
-**Using individual fields:**
-```yaml
-db:
-  cache:
-    type: valkey
-    host: valkey.example.com
-    port: 6379
-    password: ${VALKEY_PASSWORD}
-    db: 0
-    key_prefix: "{project_name}:"
 ```
 
 ### Cache Usage in Application
 
 | Feature | Uses Cache | Purpose |
 |---------|------------|---------|
-| Sessions | Yes | Session data storage |
-| Rate limiting | Only with `valkey` or `redis` | Request counters per IP/token live in the external cache; with `none` or `memory` (the default) they are the process-local hot counters ("Hot counters": in memory, flushed to `server.db` every 30 s and on shutdown, so a restart resumes them), and those same hot counters are the fallback while an external cache is unreachable (PART 12 "Rate Limiting") |
+| Sessions | Lookup copies only | Sessions are stored in the database and survive a restart; the cache only holds copies |
+| Rate limiting | No | The counters are the hot counters above |
 | API responses | Optional | Response caching |
 
 ## Settings Configuration (config file)
@@ -18702,7 +18164,7 @@ All settings above are configured via config file:
 | Session | Idle timeouts |
 | Rate Limiting | Requests per class |
 | i18n | Default language, supported languages |
-| Cache | Type, connection settings, prefix, TTL |
+| Cache | Type, TTL |
 
 ## Health Checks
 
@@ -18862,17 +18324,7 @@ pub struct FeaturesInfo {
     // PART 18: Always the literal "active"; availability is reported by checks.
     pub geoip: &'static str,
 
-    /// PART 12: rate-limit counter backend
-    pub cache: CacheInfo,
-
     // APP-SPECIFIC: Add your app's features with enabled/disabled status
-}
-
-/// CacheInfo - from the cache layer (PART 12). `fallback` is true while the external cache is unreachable and the in-process counters serve
-/// (see "Counter backend unavailable"); it is false otherwise, including when `db.cache.type` is `memory` or `none`
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CacheInfo {
-    pub fallback: bool
 }
 
 // ChecksInfo - component health (ok/degraded/error - no details)
@@ -18935,12 +18387,12 @@ pub struct StatsInfo {
 
 ### Core Check Probes
 
-**The core checks report `ok` or `error` only (never `degraded`), with ONE exception: `checks.database` is `degraded` while the remote primary is unreachable and the local mirror serves (PART 8 → "Local SQLite Mirror"); each runs with its own timeout. The scheduler refreshes them every 30 seconds (the database queries and the disk probe-file write happen there) and `/server/healthz` reads the cached results: a request never runs a probe.**
+**The core checks report `ok` or `error` only (never `degraded`); each runs with its own timeout. The scheduler refreshes them every 30 seconds (the database queries and the disk probe-file write happen there) and `/server/healthz` reads the cached results: a request never runs a probe.**
 
 | Check | Probe | `error` when |
 |-------|-------|--------------|
 | `check_database()` | A trivial query on the write handle and on the read handle, each under a 2 s deadline | Either query fails or times out |
-| `check_cache()` | `SET`, `GET` and `DEL` of `healthz:probe` on the configured cache; with no external cache configured, probe the in-process backend; 1 s timeout | Any step fails or the value read back differs. If the configured external cache fails, set `checks.cache` to `error` and `features.cache.fallback` to `true` while local rate-limit counters serve; overall status is `degraded`, not `unhealthy`. |
+| `check_cache()` | `SET`, `GET` and `DEL` of `healthz:probe` on the in-process cache; with `db.cache.type: none` there is nothing to probe and the check is `ok` | Any step fails or the value read back differs |
 | `check_disk()` | Create and remove a probe file in `{data_dir}`, then read the free space of that volume | The probe write fails, or less than 64 MiB is free |
 | `check_scheduler()` | The scheduler task's heartbeat is newer than twice the shortest task interval | The heartbeat is older, or the scheduler is not running |
 
@@ -18960,7 +18412,7 @@ pub struct StatsInfo {
 | **Registry, not hand-coding** | Each data set registers itself once at load time: `health::register(key, critical, check_fn)`. `buildHealthResponse()` iterates the registry — adding a data set MUST NOT require editing the health handler |
 | **Values** | `ok` = loaded, parsed, non-empty, and within its maximum age · `degraded` = loaded but stale (update failing, past its max age) or running on the last known good copy · `error` = missing, empty, or unparseable with no usable copy (the one exception: GeoIP and the other enrichment datasets whose features fail open, such as blocklists and `security.blocklists.sources`, report `degraded` with no usable copy, because they never make the service unhealthy) |
 | **Disabled features** | Optional disabled features are omitted from `checks`; GeoIP is always active and its dataset checks are registered even when data is missing (reported `degraded`) |
-| **Aggregation** | `error` on `database` or `disk` → `unhealthy`. `error` on `cache` from an unavailable optional external backend → `degraded` while `features.cache.fallback` is true and local rate-limit counters serve; cache failure alone never makes the service `unhealthy`. A dataset check at `degraded` → `degraded`, whether or not it is `critical`. A dataset check at `error` → `degraded`, unless it was registered `critical` (the app cannot do its core job without it; downloaded datasets such as GeoIP, blocklists and CVE data and third-party upstreams such as search engines are never critical, "Startup Never Fails"), which makes the service `unhealthy` |
+| **Aggregation** | `error` on `database` or `disk` → `unhealthy`. `error` on `cache` → `degraded`; cache failure alone never makes the service `unhealthy`. A dataset check at `degraded` → `degraded`, whether or not it is `critical`. A dataset check at `error` → `degraded`, unless it was registered `critical` (the app cannot do its core job without it; downloaded datasets such as GeoIP, blocklists and CVE data and third-party upstreams such as search engines are never critical, "Startup Never Fails"), which makes the service `unhealthy` |
 | **Stable keys** | `{kind}_{id}` is a stable snake_case identifier — NEVER a file path, URL, or filename (public-safe; see Security) |
 | **Order** | Core checks first (`database`, `cache`, `disk`, `scheduler`), then dataset checks in registration order; the struct, the JSON example and the HTML table all use this one order. JSON emits keys in exactly this order (custom marshaller — never an unordered map) |
 | **Cost** | `/server/healthz` reads CACHED results. The scheduler re-runs dataset checks at most every 60 seconds and after every data-set reload/update; a request NEVER triggers a probe, disk scan, parse, or network fetch |
@@ -19032,7 +18484,7 @@ pub struct StatsInfo {
 
 | ALLOWED (public) | FORBIDDEN (sensitive) |
 |------------------|----------------------|
-| Project name (from branding) | Database connection strings |
+| Project name (from branding) | Database file paths |
 | Project description (from branding) | API keys or tokens |
 | Status: "healthy"/"unhealthy" | Passwords or secrets |
 | Version: "1.0.0" | Internal IP addresses |
@@ -19042,7 +18494,7 @@ pub struct StatsInfo {
 
 **Database/cache checks MUST be vague:**
 - ✅ `"database": "ok"` or `"database": "error"`
-- ❌ `"database": "libsql://{user}:{token}@host/db"` (exposes credentials)
+- ❌ `"database": "/var/lib/{internal_org}/{internal_name}/db/server.db"` (exposes a host path)
 - ❌ `"database": {"path": "{data_dir}/db/server.db"}` (exposes filesystem layout)
 
 ### /server/healthz Response Formats
@@ -19258,8 +18710,7 @@ pub struct StatsInfo {
   "mode": "production",
   "timestamp": "2024-01-15T10:30:00Z",
   "features": {
-    "geoip": "active",
-    "cache": {"fallback": false}
+    "geoip": "active"
   },
   "checks": {
     "database": "ok",
@@ -19284,7 +18735,7 @@ These rules apply to the health payload in every format and on every health rout
 | Category | NEVER Include | Why |
 |----------|---------------|-----|
 | **Credentials** | Tokens, API keys, passwords | Direct security breach |
-| **Database** | Connection strings, host, port, user | Attack vector |
+| **Database** | File paths, table names | Attack vector |
 | **Internal IPs** | Private IPs, internal hostnames | Network reconnaissance |
 | **Paths** | Config paths, data paths, file locations | File system info |
 | **Email** | SMTP host, operator/contact emails | Phishing/spam target |
@@ -19379,8 +18830,6 @@ timestamp: 2024-01-15T10:30:00Z
 
 # 5. Features - NON-NEGOTIABLE only (show actual status), ONE line per feature
 features.geoip: active
-features.cache.fallback: false
-# features.database.fallback: false is printed here only with a remote primary database (this example is local SQLite)
 # 6. Checks
 checks.database: ok
 checks.cache: ok
@@ -19426,8 +18875,6 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 | `build.date` | Build timestamp |
 | `features.*` | Feature status; shape is feature-specific |
 | `features.geoip` | Always the literal string `active`; dataset availability appears only in `checks.geoip_*` |
-| `features.cache.fallback` | `true` while the external cache is unreachable and the in-process counters serve ("Counter backend unavailable"); `false` otherwise |
-| `features.database.fallback` | Present only with a remote primary database: `true` while it is unreachable and the local mirror serves reads and writes (PART 8 → "Local SQLite Mirror"); `false` otherwise |
 | `checks.*` | Service health (ok, degraded, error), including dataset checks (`geoip_*`, `blocklist_*`, `data_*`) |
 | `stats.requests_total` | Total requests served |
 | `stats.requests_24h` | Requests in last 24 hours |
@@ -19454,7 +18901,7 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 
 **`stats` is the public-safe aggregate view of the server's own activity: a fixed core, then the project's own counters.** The same set appears in every format (HTML, text, JSON), in the same order.
 
-**Request-counter persistence:** `health_request_totals` and `health_request_buckets` are core server tables in `server.db` (SQLite) or the mapped remote server database (`srv_` prefix). `health_request_totals` has one row (`id = 1`) with the lifetime count. `health_request_buckets` has one row per UTC hour (`hour_start` is the signed 64-bit Unix-second value at that hour's start) and its request count. The current hour and the preceding 23 hours form `requests_24h`. At schema initialization, ensure the `id = 1` totals row exists at zero with a driver-safe idempotent insert. Persist the lifetime count and affected hour bucket in one transaction at most every 60 seconds and at shutdown.
+**Request-counter persistence:** `health_request_totals` and `health_request_buckets` are core server tables in `server.db`. `health_request_totals` has one row (`id = 1`) with the lifetime count. `health_request_buckets` has one row per UTC hour (`hour_start` is the signed 64-bit Unix-second value at that hour's start) and its request count. The current hour and the preceding 23 hours form `requests_24h`. At schema initialization, ensure the `id = 1` totals row exists at zero with a driver-safe idempotent insert. Persist the lifetime count and affected hour bucket in one transaction at most every 60 seconds and at shutdown.
 
 ```sql
 CREATE TABLE IF NOT EXISTS health_request_totals (
@@ -19845,6 +19292,7 @@ GET /api/{api_version}/items?status=active            ✓ Filtering
 | **Resource identity → path** | IDs, slugs, categories in URL path |
 | **Modifiers → query** | Pagination, sorting, filtering as query params |
 | **No redundancy** | Don't duplicate path params as query params |
+| **Sorting is declared** | A list route sorts only when IDEA.md names its sort keys: `sort={key}&order=asc\|desc`, with the default key and direction named there and ties broken by the record id; an unknown value is invalid input like any other query value. A route without declared keys has no `sort` or `order` parameter and no sort select. The examples here are illustrative |
 | **Clean URLs** | Prefer `/jokes/random` over `/jokes?type=random` |
 
 ## Response Formatting
@@ -21149,7 +20597,7 @@ Before proceeding, confirm you understand:
 | Provider registry | The server holds a built-in registry: a `DnsProvider` trait (`present(fqdn, value)`, `cleanup(fqdn, value)`, `propagation_timeout()`) and `provider_by_name(name, &HashMap<String, String>) -> Result<Box<dyn DnsProvider>, AppError>`. A provider's credential variables use lego's names (the table below, `rfc2136` with the `DNSUPDATE_*` names), so one `ssl.letsencrypt.dns.credentials` map works on a Go node and a Rust node alike. A missing or invalid variable is reported by NAME only, never a value. An unknown `ssl.letsencrypt.dns.provider` is an error that lists the registered names. Adding a provider is one module plus one row in the table below |
 | Passing credentials | Only to the provider constructor: the values are read from the decrypted map into the provider object and are never written to a file or put in the process environment |
 | Validation | At startup and before every certificate request the provider is constructed (no DNS record is touched). A failure makes the request fail with the variable name and logs at ERROR; no other challenge type is tried silently. Real proof of the credentials is a successful issuance |
-| `validated_at` | Server-written, never in YAML: the row `app_secrets.dns_validated_at` in the primary database (UTC ISO 8601), set when a certificate was issued or renewed through the provider and cleared when `ssl.letsencrypt.dns.provider` or any `ssl.letsencrypt.dns.credentials` value changes |
+| `validated_at` | Server-written, never in YAML: the row `app_secrets.dns_validated_at` in `server.db` (UTC ISO 8601), set when a certificate was issued or renewed through the provider and cleared when `ssl.letsencrypt.dns.provider` or any `ssl.letsencrypt.dns.credentials` value changes |
 | Key rotation | `ssl.letsencrypt.dns.credentials` values depend on `security.encryption_key`; the rotation re-encrypts them (PART 11 → "Rotation contract") |
 
 **Common Providers (the registry minimum: all six are implemented; the variable names are lego's):**
@@ -23607,7 +23055,7 @@ New tokens (the `tokens` layer of `common.css`, "Additional tokens"): `--contain
 | **Every field is labeled** | Each select and field has its visible `.form-group-label` above it (`.filter-bar-field`); the labels are the same height so the controls share one baseline. No row of unlabeled selects |
 | **Apply and reset** | One `.btn .btn-primary` Apply (the form's submit) and a `.btn .btn-ghost` Reset link to the bare URL; changing a field does not submit (it must work without JavaScript) |
 | **Active filters** | Shown after submit as `.tag--removable` tags above the results, each a link that removes that one filter; the results count is announced (`role="status"`) |
-| **Per page and sort** | They belong to the results header (a sort select on the end side, the count on the start side), not to the filter fields |
+| **Per page and sort** | They belong to the results header (a sort select on the end side, the count on the start side), not to the filter fields; the sort select exists only for a list whose sort keys IDEA.md names ("URL Parameters") |
 | **Tile pickers** (a category row such as Web, Images, Videos) | A `role="radiogroup"` of `.tile` radios of one size, in a grid that wraps. The selected tile is FILLED (`--color-primary-bg`, a `--color-primary` border and a check); hover changes only the border; focus is the ring. Selected, hover and focus are three different looks |
 
 ### Layout tests
@@ -23998,7 +23446,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 
 | Rule | Detail |
 |------|--------|
-| **Works without JavaScript** | Search and its filters are one GET form; results render on the server; pagination is links that carry the query; removing a tag is a POST form. JavaScript may add live suggestions or in-place updates, never replace these |
+| **Works without JavaScript** | Search and its filters are one GET form; results render on the server; pagination is links that carry the query; removing a filter tag is a link (the URL without that filter), and removing a tag that deletes stored data (a project's own list) is a POST form. JavaScript may add live suggestions or in-place updates, never replace these |
 | **State in the URL** | The query, filters and page are URL parameters (`?q=`, `sort=`, `page=`), so a result page can be shared, bookmarked and reloaded |
 | **Empty and error** | No results: an `.empty-state` that repeats the query and offers a next step (clear a filter, try another term). A failed upstream: an `.alert-error` above the list; the form keeps the query |
 | **Pagination** | Shown only when there is more than one page; at most seven page links, with `…` as plain text for the gaps; Previous and Next are `aria-disabled` at the ends |
@@ -24068,7 +23516,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 | Topic | Rule |
 |-------|------|
 | **Themes** | `html.theme-dark` is the base token set, `html.theme-light` overrides the color tokens, `html.theme-auto` follows `prefers-color-scheme`. Every theme sets `color-scheme` so native controls and scrollbars match. A component never branches on the theme: it reads tokens |
-| **Direction** | Logical properties only: `margin-inline`, `padding-block`, `inset-inline-start`, `border-start-start-radius`, `text-align: start`, `float: inline-start`. `left`, `right`, `margin-left` and the like are banned, except inside `transform` or for a deliberately physical illustration. `[dir="rtl"]` rules exist only for icons that must mirror and for the two motions a logical property cannot express: the toggle thumb and the navigation drawer slide, each defined in its own section |
+| **Direction** | Logical properties only: `margin-inline`, `padding-block`, `inset-inline-start`, `border-start-start-radius`, `text-align: start`, `float: inline-start`. `left`, `right`, `margin-left` and the like are banned, except inside `transform` or for a deliberately physical illustration. Size properties (`width`, `min-width`, `max-width`, `height`) are not direction-dependent and stay allowed; no test rejects them. `[dir="rtl"]` rules exist only for icons that must mirror and for the two motions a logical property cannot express: the toggle thumb and the navigation drawer slide, each defined in its own section |
 | **Motion** | Durations come from `--transition-*`; every animation and transition is wrapped so that `@media (prefers-reduced-motion: reduce)` removes it (a state change stays visible without motion) |
 | **Contrast** | Text 4.5:1 and UI parts 3:1 in every theme; `@media (forced-colors: active)` keeps borders on controls, the toggle track and focus rings (they use `CanvasText` and `Highlight` there); `@media (prefers-contrast: more)` raises borders to `--color-text` |
 | **Print** | One `@media print` block in `utilities`: white background, black text, no nav, no toast, no banner, links show their URL |
@@ -27359,6 +26807,7 @@ pub async fn recover_middleware(request: Request, next: Next) -> Response {
 // here. It MUST NOT depend on the template engine, theme system, or any
 // state that could itself panic or fail — plain strings only.
 // It is the ONE page exempt from the shared page shell and chrome (PART 15 "Page Shell, Hubs and Uniformity"):
+// Its JSON form is exempt from "API Response Translation" for the same reason: error code and fixed English message.
 // a constant with no header, footer, consent banner or theme, and no translation lookup (its text is fixed English, `http.StatusText` and "Home", because it runs when the template and i18n machinery itself failed), used only when the themed page cannot be
 // rendered. It is still valid HTML: a doctype, a title, one main and one h1, and a link home.
 fn render_fallback_error(status: StatusCode, wants_json: bool) -> Response {
@@ -31229,7 +30678,6 @@ notify:
 | `shutdown` | Application stopped (`shutdown` in `notify.email.events`) | ✗ |
 | `disk_low` | Disk space low (PART 16 → "Disk Space Low") | ✗ |
 | `database_error` | Database connection problem (PART 16 → "Database Connection Problem") | ✗ |
-| `database_recovered` | The remote database is back and the local mirror's writes are synced (PART 8 → "Local SQLite Mirror") | ✗ |
 | `update_available` | New eligible release detected (`update_check` task) | ✗ |
 | `update_installed` | Self-update completed (`auto_install: true`) | ✗ |
 | `update_failed` | A staged update could not be installed (bad checksum or replace failure) | ✗ |
@@ -31257,7 +30705,6 @@ notify:
 | `shutdown` | `Server Stopped - {app_name}` | Includes version and reason |
 | `disk_low` | `Disk Space Low - {app_name}` | Includes path, used percentage, free space and threshold |
 | `database_error` | `Database Connection Problem - {app_name}` | Includes the error message, never credentials |
-| `database_recovered` | `Database Recovered - {app_name}` | Includes the outage duration, the replayed writes and the conflicts (the remote value was kept) |
 | `update_available` | `Update Available - {app_name}` | Includes current version, new version, and channel |
 | `update_installed` | `Update Installed - {app_name}` | Includes previous version and new version |
 | `update_failed` | `Update Failed - {app_name}` | Includes the version and the failure reason; the old binary keeps running |
@@ -31500,14 +30947,6 @@ Next run: {next_run}
 | `{error}` | Error message (never contains credentials) |
 | `{since}` | When the connection problem began |
 
-### database_recovered
-| Variable | Description |
-|----------|-------------|
-| `{since}` | When the outage began |
-| `{duration}` | How long the server ran degraded on the local mirror |
-| `{replayed}` | Local writes applied to the remote |
-| `{conflicts}` | Local writes not applied because the remote row had changed (the remote value was kept; each is in the audit log as `db.sync_conflict`) |
-
 ### scheduler_error
 | Variable | Description |
 |----------|-------------|
@@ -31697,7 +31136,6 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 | Cadence | Built-in scheduler task `database_check` every minute; no cadence key and no external cron |
 | Deduplication | One ERROR and email when the trigger is first met; repeated at most once per 24 hours while probes keep failing |
 | Recovery | The first successful probe logs INFO `Database connection recovered` (log only, no email) and resets the failure count and the deduplication state |
-| Remote database | A remote outage is a failed probe like any other; the first failed remote call or probe switches the server to the local mirror (`degraded`, PART 8 → "Local SQLite Mirror") at once, and this notification is sent at that switch without waiting for 3 failures, then repeated at most once per 24 hours. Recovery for a remote database is the END of the full sync, not the first good probe: it logs INFO `Database connection recovered, mirror synced` and sends `database_recovered` |
 
 ### Disk Space Low (notification trigger)
 
@@ -31901,7 +31339,7 @@ Every project MUST include these scheduled tasks:
 | `token_cleanup` | Every 15 minutes | Remove expired API tokens and sessions, and `webhook_deliveries` rows older than 24 hours | No |
 | `public_ip_refresh` | On startup and every 12 hours (`@every 12h`) | Refresh the server's public addresses used for URL display when no higher-priority host source resolves: one address per family by external lookup over that family (containers and NAT hide the real address): `ifcfg.us` is the default, then `ifconfig.co`, `ifconfig.me`, `api.ipify.org`, `icanhazip.com` and `checkip.amazonaws.com`, the first that answers with a 200 and a bare address wins (a service that refuses automated clients, as `ifconfig.co` does from some hosts with a 403, is skipped); the interfaces' global unicast IPv6 address is used only when no lookup answers over IPv6 | Yes |
 | `ip_block_cleanup` | Every minute | Lift IP blocks whose duration has expired ("IP Block Management") | No |
-| `database_check` | Every minute (`@every 1m`) | Database connection probe, the same as `checks.database` in `/server/healthz`; drives the `database_error` notification ("Database Connection Problem") and, with a remote database, the switch to the local mirror (PART 8 → "Local SQLite Mirror") | No |
+| `database_check` | Every minute (`@every 1m`) | Database connection probe, the same as `checks.database` in `/server/healthz`; drives the `database_error` notification ("Database Connection Problem") | No |
 | `log_rotation` | Daily at 00:00 | Rotate and compress old logs | No |
 | `backup_daily` | Daily at 02:00 | Full backup + daily incremental (2 files per run and 3 on disk; the first run has no previous full, so it creates only the full backup, "Incremental Backup Contract") | Yes |
 | `backup_hourly` | Hourly | Hourly incremental (disabled by default) | Yes |
@@ -32430,7 +31868,7 @@ it in a compliance-sensitive form.
 | **Header only** | `Authorization: Bearer {token}` — query-string tokens are FORBIDDEN (they leak into access logs and proxies) |
 | **Constant-time compare** | Token comparison uses constant-time equality |
 | **Tokens are generated** | A service token that is empty at start is generated and written to `secrets.yml` ("Secrets File"), so a missing token never disables a service; the operator reads the value from `secrets.yml` |
-| **Never logged, always redacted** | Tokens never appear in logs, error messages, `/server/healthz`, or any config dump — display as `xxxxx` |
+| **Never logged, always redacted** | Tokens never appear in logs, error messages, `/server/healthz`, or any config dump — display as `xxxxx`. The one exception is the console line of "First-start disclosure", which is not a log record even when a service manager or container runtime keeps the console output |
 | **Firewalled escape hatch** | `metric.allow_unauthenticated: true` (default `false`) skips token checks for ALL metrics services — for firewalled internal networks only; setting it while the server is reachable publicly is a deployment bug |
 | **Still INTERNAL** | Metrics remain internal/operational endpoints — never advertised, never in FeaturesInfo, firewall/proxy rules still apply as defense in depth |
 
@@ -32560,7 +31998,7 @@ metric:
 
 | Category | When to Include |
 |----------|-----------------|
-| **Cache metrics** | If using cache (Redis, in-memory) |
+| **Cache metrics** | If using the cache |
 | **Scheduler metrics** | If using background scheduler (PART 17) |
 | **System metrics** | Always |
 | **Runtime metrics** | Always |
@@ -33746,24 +33184,20 @@ groups:
 | `{config_dir}/server.d/` | ✓ If exists | Drop-in config files |
 | `{config_dir}/secrets.yml` | ✓ If exists | Secrets (encryption key, credentials); `server.operator_token` and `backup.encryption.password` are blanked in the backup copy (the backup password is never inside an archive) |
 | `{data_dir}/assets/` | ✓ If exists | Branding image files, included even without `--include-data`, because the branding keys refer to them by name and a restore without them would lose the configured branding |
-| `server.db` | ✓ When the local file exists | The local SQLite database: the main database with the SQLite driver (resource state, rate-limit counters, the `audit_log` mirror; configuration is never stored there); with a remote driver there is no local `server.db`: the mirror file `db.cache.db` is a derived replica, never part of a backup (the next sync rebuilds it from the remote; while degraded its journaled writes are replayed to the remote first, PART 8). A remote database is never part of a backup (see below) |
-| `users.db` | ✓ When the local file exists in SQLite mode | The SQLite database for `system_users` metadata and token hashes. Remote libsql/Turso mode has no node-local `users.db`; its `usr_system_users` table is in the remote database, which is not included in a node backup. |
-| `app_secrets.json` | ✓ Always | EVERY `app_secrets` row (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`, and all `{name}_previous` and `{name}_previous_until` rows, including `encryption_key_previous` and `encryption_key_previous_until` during the 30-day grace period, so a restore inside it can still decrypt data that depends on the previous key), exported by the server whether the database is local or remote, so a restore can decrypt the PGP private key (PART 11) even when the database is remote with no local cache. A restore into SQLite writes them back and replaces rows that exist; a restore into a remote database applies them only when its `app_secrets` rows are absent, because other nodes use the live rows |
+| `server.db` | ✓ Always | The local SQLite database (resource state, rate-limit counters, the `audit_log` mirror; configuration is never stored there) |
+| `users.db` | ✓ Always | The SQLite database for `system_users` metadata, token hashes and per-system-user records |
+| `app_secrets.json` | ✓ Always | EVERY `app_secrets` row (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`, and all `{name}_previous` and `{name}_previous_until` rows, including `encryption_key_previous` and `encryption_key_previous_until` during the 30-day grace period, so a restore inside it can still decrypt data that depends on the previous key), so a restore can decrypt the PGP private key (PART 11). A restore writes them back and replaces rows that exist |
 | `{config_dir}/template/` | ✓ If exists | Custom email templates |
 | `{config_dir}/ssl/` | Optional | SSL certificates (flag: `--include-ssl`) |
 | `{config_dir}/security/pgp.pub.asc`, `pgp.priv.asc.enc` | ✓ If exist | The security keypair; the private key stays encrypted (PART 11 → "GPG Keypair Management") |
 | `{config_dir}/security/keyservers.state` | ✓ If exists | Per-keyserver publish state |
-| Connection TLS files | ✓ Always, when referenced | The files named by `db.cache.tls.{ca,cert,key}` and `logging.syslog.tls.{ca,cert,key}`, even without `--include-ssl`; only referenced files, not the whole `ssl/` directory. Restore the syslog files to their configured paths and restore the client key with mode `0600` |
+| Connection TLS files | ✓ Always, when referenced | The files named by `logging.syslog.tls.{ca,cert,key}`, even without `--include-ssl`; only referenced files, not the whole `ssl/` directory. Restore them to their configured paths and restore the client key with mode `0600` |
 | External TLS files | ✓ Always, when referenced | The files named by `ssl.cert` and `ssl.key` that lie OUTSIDE `{config_dir}/ssl/` (a manually supplied certificate), even without `--include-ssl`: only those two files, stored under `ssl-external/` in the archive. On restore they are written into `{config_dir}/ssl/` (the key with mode `0600`) and `ssl.cert` and `ssl.key` are rewritten to those paths, so the restored config never points at a file the archive lacks |
 | `{data_dir}/` | Optional | Data files (flag: `--include-data`) |
 
 **Only the selected items.** A backup reads the items of this table and nothing else. `{config_dir}` is never walked: only its listed items are opened, by name, so a file the table does not name there (a provisioning or entrypoint marker such as a `.service-account-created` file, an editor swap file, anything a script left behind) can neither fail a backup nor enter an archive. `{data_dir}` is walked only for `--include-data`, which adds every regular file below it except `server.db` and `users.db` (they are each taken once, by the snapshot of their own rows) and without following symlinks; without the flag only the listed items under `{data_dir}` are opened. Every file the server or its entrypoint creates in `{config_dir}` or `{data_dir}` is owned by the service user (a step that runs as root creates it with `chown` to that user, or does not create it there). A SELECTED file that cannot be read fails the run, which sends `backup_failed`, and the error names the path, its owner and mode and the uid the server runs as (`open {path}: permission denied (owner {uid}, mode {mode}, running as {uid})`), never only the bare system error.
 
 **Where a backup stages its files.** The snapshot and the archive are staged in `{cache_dir}/tmp/` (the application's temporary directory, "Auto-cleaned"), with the archive finished beside its final path in the target directory (`{backup_dir}` or its fallback) so the rename stays on one filesystem. A backup never uses the project temp root of the build and test rules (`${TMPDIR:-$HOME/.local/tmp}/...`): that tree is for development and tests, and a service user's `$HOME` may not exist or be writable (`mkdir /root/.local: permission denied`). `{cache_dir}/tmp/` is created at startup with the other app directories (step 8b, or step 9 in user mode), and a run that finds it missing creates it ("Path Checks"), and `{backup_dir}` is the directory step 8b creates and step 8j probes.
-
-**Remote restore and mismatched key material.** A restore into a remote database compares the archive's `installation_secret` and PGP fingerprint with the live remote rows. A remote database with no `app_secrets` rows has nothing to differ from and is seeded from the archive (next paragraph). When they differ, the archive's secrets and `pgp.*` files are NOT installed (the live remote key material stays authoritative, because other nodes use it), the restore logs one `restore.key_material_kept` WARN naming the mismatch, and the archived PGP key comes into use only when the operator imports it explicitly (`--server --maintenance pgp import`).
-
-**Remote database (libSQL/Turso driver):** the remote database itself is never part of a backup (its `app_secrets` rows are the one exception, exported as `app_secrets.json`), and that is neither an error nor a warning (a remote database is backed up by its own provider; the backup writes one `info` line naming the driver and records it as the manifest field `source_driver`). A remote-mode archive contains no `server.db` or `users.db`. On restore with a remote driver configured, the archive's `app_secrets.json` is applied to the remote database ONLY when its `app_secrets` rows are absent (a new setup generates them exactly as at first start). A remote database that already holds application data (any row in a table other than `app_secrets`) is left untouched and is never seeded from an archive. The two conditions are independent: `app_secrets.json` is applied exactly when the remote has no `app_secrets` rows, whether or not it holds application data; the seeding rule looks only at application tables. An archive taken with the SQLite driver (manifest `source_driver` is `sqlite`; a manifest without the field is refused as an unsupported archive, "No Migrations") seeds an empty remote database from both local databases: `server.db` tables map to `srv_` names and `users.db` tables map to `usr_` names, including `system_users`. This is the same initialization as a new remote setup; if any application table already has rows, neither database is imported.
 
 ### What Is in server.db
 
@@ -33806,7 +33240,6 @@ groups:
     "template/",
     "ssl/"
   ],
-  "source_driver": "sqlite",
   "encrypted": true,
   "encryption_method": "AES-256-GCM",
   "type": "full",
@@ -34218,7 +33651,7 @@ on a Sunday counts as daily + weekly + monthly + yearly - uses highest priority)
 | **Order in the 02:00 run** | Daily incremental FIRST (previous full -> `T0`), then the new full at `T0`. An incremental taken after the new full would cover an empty interval, which is the bug this order prevents |
 | **Base** | The most recent full on disk before this run. Hourly incremental: the newest full (including today's). The daily and the hourly incremental coexist on disk (one of each, each replaced by its own task) and may name different fulls: the exemption from pruning applies to both bases |
 | **Cumulative** | An incremental holds EVERY change since its base's `snapshot_at`, not since the previous incremental; each new run replaces the old one |
-| **Manifest fields** | `manifest.json` of every archive: `type` (`full`/`incremental`), `snapshot_at` (UTC ISO 8601), `source_driver` (the database driver the server ran with when the archive was made: `sqlite`, `libsql` or `mssql`; in an encrypted archive it is inside the ciphertext and covered by the AES-GCM tag, in a plain one it is only as trustworthy as the file, so restore uses it ONLY to decide seeding, never to skip a check), `sha256`; incrementals add `base_backup` (file name), `base_sha256`, `deleted` (list of paths removed since the base) |
+| **Manifest fields** | `manifest.json` of every archive: `type` (`full`/`incremental`), `snapshot_at` (UTC ISO 8601), `sha256`; incrementals add `base_backup` (file name), `base_sha256`, `deleted` (list of paths removed since the base) |
 | **Changed-file detection** | Compare each file's size + mtime + SHA-256 against the base manifest's file list (the full's manifest lists `path`, `size`, `mtime` (Unix seconds) and `sha256` for every file). Changed or new files go in the archive, removed ones in `deleted` |
 | **Database** | A SQLite database that changed is stored whole in the incremental (no page-level delta) |
 | **Archive format** | Same `tar.gz[.enc]` and encryption as a full; contains only changed/new files plus `manifest.json` |
@@ -35519,7 +34952,7 @@ When a test or debug step requires `reboot`, `systemctl`, `iptables`, `mount`, p
 |------|---------|----------------|
 | `docker/docker-compose.test.yml` | Automated testing | Preferred: run via the project's `tests/` scripts. Fallback (no `tests/` script exists yet): copy to temp dir, run from there |
 
-**`tests/` scripts are AI's preferred interface for testing** — prefer `tests/docker.sh` / `tests/run_tests.sh` (PART 28); they validate the binary in their own Alpine container and do not use `docker-compose.test.yml`. That file is run only through the temp-dir copy/run/cleanup sequence below, when a test needs the full compose stack; that stack is optional (a project whose verification needs a cache or database sidecar uses it), and the required verification is `tests/docker.sh` and `tests/incus.sh`.
+**`tests/` scripts are AI's preferred interface for testing** — prefer `tests/docker.sh` / `tests/run_tests.sh` (PART 28); they validate the binary in their own Alpine container and do not use `docker-compose.test.yml`. That file is run only through the temp-dir copy/run/cleanup sequence below, when a test needs the full compose stack; that stack is optional (a project whose verification needs a sidecar service uses it), and the required verification is `tests/docker.sh` and `tests/incus.sh`.
 
 **AI testing workflow (fallback, when no `tests/` script exists):**
 ```bash
@@ -36075,7 +35508,7 @@ curl -q -LSsf /links/abc123
 
 **What NOT to test in unit tests:**
 - ✗ Full HTTP requests (use integration tests)
-- ✗ A remote or shared database (libSQL/Turso, any server you do not start inside the test): use integration tests
+- ✗ A shared database or any server you do not start inside the test: use integration tests
 - ✓ A local SQLite database that the test creates itself (in-memory or a file in `t.TempDir()`): this IS a unit test, runs in `make test` and counts toward the coverage gate
 - ✗ External services (use integration tests)
 - ✗ Authentication flows (use integration tests)
@@ -36421,8 +35854,13 @@ fi
 set -eo pipefail
 
 # Detect project info
-PROJECT_NAME=$(basename "$PWD")
-PROJECT_ORG=$(basename "$(dirname "$PWD")")
+# IDEA.md project variables first, then the git remote, then the directory path
+PROJECT_NAME=$(sed -n 's/^project_name:[[:space:]]*//p' IDEA.md 2>/dev/null | head -n1 | tr -d '[:space:]')
+[ -n "$PROJECT_NAME" ] || PROJECT_NAME=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)$|\1|; s|\.git$||')
+[ -n "$PROJECT_NAME" ] || PROJECT_NAME=$(basename "$PWD")
+PROJECT_ORG=$(sed -n 's/^project_org:[[:space:]]*//p' IDEA.md 2>/dev/null | head -n1 | tr -d '[:space:]')
+[ -n "$PROJECT_ORG" ] || PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*[/:]([^/:]+)/[^/]+$|\1|')
+[ -n "$PROJECT_ORG" ] || PROJECT_ORG=$(basename "$(dirname "$PWD")")
 INTERNAL_NAME="${INTERNAL_NAME:-$PROJECT_NAME}"
 # make build writes to the Makefile BINDIR (default $PROJECT_TMP_DIR/rust/bin); the musl build is then staged in BUILD_DIR below
 MAKE_BINDIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/bin}"
@@ -36596,8 +36034,13 @@ case "$MODE" in
 esac
 
 # Detect project info
-PROJECT_NAME=$(basename "$PWD")
-PROJECT_ORG=$(basename "$(dirname "$PWD")")
+# IDEA.md project variables first, then the git remote, then the directory path
+PROJECT_NAME=$(sed -n 's/^project_name:[[:space:]]*//p' IDEA.md 2>/dev/null | head -n1 | tr -d '[:space:]')
+[ -n "$PROJECT_NAME" ] || PROJECT_NAME=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)$|\1|; s|\.git$||')
+[ -n "$PROJECT_NAME" ] || PROJECT_NAME=$(basename "$PWD")
+PROJECT_ORG=$(sed -n 's/^project_org:[[:space:]]*//p' IDEA.md 2>/dev/null | head -n1 | tr -d '[:space:]')
+[ -n "$PROJECT_ORG" ] || PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*[/:]([^/:]+)/[^/]+$|\1|')
+[ -n "$PROJECT_ORG" ] || PROJECT_ORG=$(basename "$(dirname "$PWD")")
 # make build writes to the Makefile BINDIR (default $PROJECT_TMP_DIR/rust/bin); the musl build is then staged in BUILD_DIR below
 MAKE_BINDIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/bin}"
 INTERNAL_NAME="${INTERNAL_NAME:-$PROJECT_NAME}"
@@ -37003,8 +36446,13 @@ detect_backend() {
 detect_backend
 
 # Detect project info
-PROJECT_NAME=$(basename "$PWD")
-PROJECT_ORG=$(basename "$(dirname "$PWD")")
+# IDEA.md project variables first, then the git remote, then the directory path
+PROJECT_NAME=$(sed -n 's/^project_name:[[:space:]]*//p' IDEA.md 2>/dev/null | head -n1 | tr -d '[:space:]')
+[ -n "$PROJECT_NAME" ] || PROJECT_NAME=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)$|\1|; s|\.git$||')
+[ -n "$PROJECT_NAME" ] || PROJECT_NAME=$(basename "$PWD")
+PROJECT_ORG=$(sed -n 's/^project_org:[[:space:]]*//p' IDEA.md 2>/dev/null | head -n1 | tr -d '[:space:]')
+[ -n "$PROJECT_ORG" ] || PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*[/:]([^/:]+)/[^/]+$|\1|')
+[ -n "$PROJECT_ORG" ] || PROJECT_ORG=$(basename "$(dirname "$PWD")")
 INTERNAL_NAME="${INTERNAL_NAME:-$PROJECT_NAME}"
 # The build output directory is the Makefile BINDIR (default $PROJECT_TMP_DIR/rust/bin)
 BIN_DIR="${BINDIR:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/rust/bin}"
@@ -37732,7 +37180,7 @@ The release job MUST NOT publish the Docker image (server-mode artifact) unless 
 |------|-------------|
 | Run history cleanup | After a successful run, the AI has standing permission to delete every older completed failed run and its logs for the same workflow and ref, without asking. If no successful run exists for that workflow/ref, retain failures for diagnosis. Preserve running and successful runs, tags, releases and published artifacts. The provider is the one `git remote get-url origin` names (GitHub, Gitea, Forgejo, GitLab and so on); use existing authenticated access to it only; never add credentials, secrets or permissions. Artifact retention remains separate. |
 | **Container-written files** | A CI step or script that mounts a host directory into a container leaves it removable by the user that cleans it: the container runs as that user (`--user "$(id -u):$(id -g)"`), or, when it must run as root or the service account, it removes or `chown`s the files back from inside a container before it exits (in the cleanup trap). A cleanup that cannot delete is a defect, never hidden with `\|\| true`. |
-| **Scripts CI calls** | A script that both a developer and CI run starts a toolchain container only when it is not already in one: inside a container (`/.dockerenv`, `/run/.containerenv` or `$container`) that has the tool on `PATH` it runs the tool directly, because a job container has no Docker client or daemon. A tool found on a bare host or runner never counts. A job that must start containers (image build, image scan, database compatibility) runs on the host runner with no `container:`. |
+| **Scripts CI calls** | A script that both a developer and CI run starts a toolchain container only when it is not already in one: inside a container (`/.dockerenv`, `/run/.containerenv` or `$container`) that has the tool on `PATH` it runs the tool directly, because a job container has no Docker client or daemon. A tool found on a bare host or runner never counts. A job that must start containers (image build, image scan) runs on the host runner with no `container:`. |
 | **Shell context values** | In GitHub Actions, Gitea Actions and Forgejo Actions, pass every `github.*` value used by a `run:` script through that step's `env:` map and use the shell variable. Never interpolate a context expression directly into shell text. This rule covers `run:` scripts; provider expressions in YAML fields such as `if:`, `with:` and `env:` remain valid. |
 | Explicit commands | CI must run explicit Cargo commands, not hide core release logic behind undocumented wrappers |
 | Least privilege | CI tokens/permissions default to read-only |
@@ -38573,11 +38021,11 @@ jobs:
         env:
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
         run: |
-          echo "VERSION=${GITHUB_REF_NAME#[vV]}" >> $GITHUB_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+          echo "VERSION=${GITHUB_REF_NAME#[vV]}" >> "$GITHUB_ENV"
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_ENV"
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           # Never guess or assume - must be explicitly defined by user
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
@@ -38693,9 +38141,9 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           # VERSION for version.txt (strip v if present)
-          echo "VERSION=${TAG#[vV]}" >> $GITHUB_ENV
+          echo "VERSION=${TAG#[vV]}" >> "$GITHUB_ENV"
           # RELEASE_TAG: the tag is kept as written, with or without the leading v
-          echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
 
       - name: Create version.txt
         run: echo "${{ env.VERSION }}" > binaries/version.txt
@@ -38711,9 +38159,9 @@ jobs:
       - name: Generate checksums
         run: |
           cd binaries
-          FILES="$(ls)"
-          sha256sum $FILES > sha256.txt
-          sha512sum $FILES > sha512.txt
+          set -- *
+          sha256sum -- "$@" > sha256.txt
+          sha512sum -- "$@" > sha512.txt
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
@@ -38839,11 +38287,11 @@ jobs:
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
           BETA_VERSION: ${{ needs.version.outputs.version }}
         run: |
-          echo "VERSION=$BETA_VERSION" >> $GITHUB_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+          echo "VERSION=$BETA_VERSION" >> "$GITHUB_ENV"
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_ENV"
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           # Never guess or assume - must be explicitly defined by user
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
@@ -38931,7 +38379,7 @@ jobs:
         env:
           BETA_VERSION: ${{ needs.version.outputs.version }}
         run: |
-          echo "VERSION=$BETA_VERSION" >> $GITHUB_ENV
+          echo "VERSION=$BETA_VERSION" >> "$GITHUB_ENV"
 
       - name: Create version.txt
         run: echo "${{ env.VERSION }}" > binaries/version.txt
@@ -38947,9 +38395,9 @@ jobs:
       - name: Generate checksums
         run: |
           cd binaries
-          FILES="$(ls)"
-          sha256sum $FILES > sha256.txt
-          sha512sum $FILES > sha512.txt
+          set -- *
+          sha256sum -- "$@" > sha256.txt
+          sha512sum -- "$@" > sha512.txt
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
@@ -39078,11 +38526,11 @@ jobs:
         env:
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
         run: |
-          echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+          echo "VERSION=${{ needs.version.outputs.version }}" >> "$GITHUB_ENV"
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_ENV"
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           # Never guess or assume - must be explicitly defined by user
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
@@ -39168,7 +38616,7 @@ jobs:
 
       - name: Set version
         run: |
-          echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
+          echo "VERSION=${{ needs.version.outputs.version }}" >> "$GITHUB_ENV"
 
       - name: Create version.txt
         run: echo "${{ env.VERSION }}" > binaries/version.txt
@@ -39184,9 +38632,9 @@ jobs:
       - name: Generate checksums
         run: |
           cd binaries
-          FILES="$(ls)"
-          sha256sum $FILES > sha256.txt
-          sha512sum $FILES > sha512.txt
+          set -- *
+          sha256sum -- "$@" > sha256.txt
+          sha512sum -- "$@" > sha512.txt
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
@@ -39316,30 +38764,30 @@ jobs:
           CONTEXT_REF: ${{ github.ref }}
         run: |
           # ghcr.io requires a lowercase image path
-          echo "IMAGE_NAME=$(echo "$CONTEXT_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+          echo "IMAGE_NAME=$(echo "$CONTEXT_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
           # One line, empty or an http(s) URL without quotes, spaces or shell characters: it is data for -ldflags and the environment file, never shell source
           case "$SITE" in ''|http://*|https://*) ;; *) echo "::error::OFFICIAL_SITE must be an http(s) URL"; exit 1 ;; esac
           if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then echo "::error::OFFICIAL_SITE has characters outside a URL"; exit 1; fi
           printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITHUB_ENV"
-          echo "YYMM=$(date +"%y%m")" >> $GITHUB_ENV
+          echo "YYMM=$(date +"%y%m")" >> "$GITHUB_ENV"
           if [[ "$CONTEXT_REF" == refs/tags/* && "$CONTEXT_REF" != refs/tags/*-beta ]]; then
             VERSION="${GITHUB_REF#refs/tags/}"
-            echo "VERSION=${VERSION#[vV]}" >> $GITHUB_ENV
-            echo "IS_TAG=true" >> $GITHUB_ENV
+            echo "VERSION=${VERSION#[vV]}" >> "$GITHUB_ENV"
+            echo "IS_TAG=true" >> "$GITHUB_ENV"
           elif [[ "$CONTEXT_REF" == refs/tags/*-beta ]]; then
             BETA_TAG="${GITHUB_REF#refs/tags/}"
-            echo "VERSION=${BETA_TAG#[vV]}" >> $GITHUB_ENV
-            echo "IS_TAG=false" >> $GITHUB_ENV
+            echo "VERSION=${BETA_TAG#[vV]}" >> "$GITHUB_ENV"
+            echo "IS_TAG=false" >> "$GITHUB_ENV"
           else
-            echo "VERSION=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
-            echo "IS_TAG=false" >> $GITHUB_ENV
+            echo "VERSION=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+            echo "IS_TAG=false" >> "$GITHUB_ENV"
           fi
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_ENV"
 
       - name: Determine tags (standard)
         id: tags
@@ -39358,7 +38806,7 @@ jobs:
             fi
           fi
 
-          echo "tags=$TAGS" >> $GITHUB_OUTPUT
+          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
 
       - name: Build the image for the check
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
@@ -39384,6 +38832,7 @@ jobs:
           docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
           ok=1
           for i in $(seq 1 36); do
+            # {api_version} is written in when this file is generated (the image runs with the project's default)
             if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | tr -d ' \n' | grep -oE '"status":"[a-z]+"' | head -1 | grep -E '"healthy"' >/dev/null; then ok=0; break; fi
             sleep 5
           done
@@ -39499,9 +38948,9 @@ jobs:
           CONTEXT_REF: ${{ github.ref }}
         run: |
           # ghcr.io requires a lowercase image path
-          echo "IMAGE_NAME=$(echo "$CONTEXT_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
-          echo "VERSION=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+          echo "IMAGE_NAME=$(echo "$CONTEXT_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+          echo "VERSION=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
           # One line, empty or an http(s) URL without quotes, spaces or shell characters: it is data for -ldflags and the environment file, never shell source
@@ -39509,8 +38958,8 @@ jobs:
           if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then echo "::error::OFFICIAL_SITE has characters outside a URL"; exit 1; fi
           printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITHUB_ENV"
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_ENV"
 
       - name: Build the image for the check
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
@@ -39536,6 +38985,7 @@ jobs:
           docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
           ok=1
           for i in $(seq 1 36); do
+            # {api_version} is written in when this file is generated (the image runs with the project's default)
             if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | tr -d ' \n' | grep -oE '"status":"[a-z]+"' | head -1 | grep -E '"healthy"' >/dev/null; then ok=0; break; fi
             sleep 5
           done
@@ -39942,11 +39392,11 @@ jobs:
         env:
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
         run: |
-          echo "VERSION=${GITHUB_REF_NAME#[vV]}" >> $GITHUB_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+          echo "VERSION=${GITHUB_REF_NAME#[vV]}" >> "$GITHUB_ENV"
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_ENV"
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           # Never guess or assume - must be explicitly defined by user
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
@@ -40060,9 +39510,9 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           # VERSION for version.txt (strip v if present)
-          echo "VERSION=${TAG#[vV]}" >> $GITHUB_ENV
+          echo "VERSION=${TAG#[vV]}" >> "$GITHUB_ENV"
           # RELEASE_TAG: the tag is kept as written, with or without the leading v
-          echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
 
       - name: Create version.txt
         run: echo "${{ env.VERSION }}" > binaries/version.txt
@@ -40078,9 +39528,9 @@ jobs:
       - name: Generate checksums
         run: |
           cd binaries
-          FILES="$(ls)"
-          sha256sum $FILES > sha256.txt
-          sha512sum $FILES > sha512.txt
+          set -- *
+          sha256sum -- "$@" > sha256.txt
+          sha512sum -- "$@" > sha512.txt
 
       - name: Generate release notes
         run: |
@@ -40203,11 +39653,11 @@ jobs:
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
           BETA_VERSION: ${{ needs.version.outputs.version }}
         run: |
-          echo "VERSION=$BETA_VERSION" >> $GITHUB_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+          echo "VERSION=$BETA_VERSION" >> "$GITHUB_ENV"
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_ENV"
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           # Never guess or assume - must be explicitly defined by user
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
@@ -40293,7 +39743,7 @@ jobs:
         env:
           BETA_VERSION: ${{ needs.version.outputs.version }}
         run: |
-          echo "VERSION=$BETA_VERSION" >> $GITHUB_ENV
+          echo "VERSION=$BETA_VERSION" >> "$GITHUB_ENV"
 
       - name: Create version.txt
         run: echo "${{ env.VERSION }}" > binaries/version.txt
@@ -40309,9 +39759,9 @@ jobs:
       - name: Generate checksums
         run: |
           cd binaries
-          FILES="$(ls)"
-          sha256sum $FILES > sha256.txt
-          sha512sum $FILES > sha512.txt
+          set -- *
+          sha256sum -- "$@" > sha256.txt
+          sha512sum -- "$@" > sha512.txt
 
       - name: Generate release notes
         env:
@@ -40438,11 +39888,11 @@ jobs:
         env:
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
         run: |
-          echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+          echo "VERSION=${{ needs.version.outputs.version }}" >> "$GITHUB_ENV"
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_ENV"
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           # Never guess or assume - must be explicitly defined by user
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
@@ -40526,7 +39976,7 @@ jobs:
 
       - name: Set version
         run: |
-          echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
+          echo "VERSION=${{ needs.version.outputs.version }}" >> "$GITHUB_ENV"
 
       - name: Create version.txt
         run: echo "${{ env.VERSION }}" > binaries/version.txt
@@ -40542,9 +39992,9 @@ jobs:
       - name: Generate checksums
         run: |
           cd binaries
-          FILES="$(ls)"
-          sha256sum $FILES > sha256.txt
-          sha512sum $FILES > sha512.txt
+          set -- *
+          sha256sum -- "$@" > sha256.txt
+          sha512sum -- "$@" > sha512.txt
 
       - name: Delete previous devel release
         env:
@@ -40642,7 +40092,7 @@ jobs:
           SERVER_URL="$CONTEXT_SERVER_URL"
           REGISTRY="${SERVER_URL#https://}"
           REGISTRY="${REGISTRY#http://}"
-          echo "REGISTRY=${REGISTRY}" >> $GITHUB_ENV
+          echo "REGISTRY=${REGISTRY}" >> "$GITHUB_ENV"
 
       - name: Log in to Container Registry
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
@@ -40658,31 +40108,31 @@ jobs:
           CONTEXT_REF: ${{ github.ref }}
         run: |
           # ghcr.io requires a lowercase image path
-          echo "IMAGE_NAME=$(echo "$CONTEXT_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+          echo "IMAGE_NAME=$(echo "$CONTEXT_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
           # One line, empty or an http(s) URL without quotes, spaces or shell characters: it is data for -ldflags and the environment file, never shell source
           case "$SITE" in ''|http://*|https://*) ;; *) echo "::error::OFFICIAL_SITE must be an http(s) URL"; exit 1 ;; esac
           if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then echo "::error::OFFICIAL_SITE has characters outside a URL"; exit 1; fi
           printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITHUB_ENV"
-          echo "YYMM=$(date +"%y%m")" >> $GITHUB_ENV
+          echo "YYMM=$(date +"%y%m")" >> "$GITHUB_ENV"
           if [[ "$CONTEXT_REF" == refs/tags/* && "$CONTEXT_REF" != refs/tags/*-beta ]]; then
             VERSION="${GITHUB_REF_NAME}"
             # Strip 'v' prefix
-            echo "VERSION=${VERSION#[vV]}" >> $GITHUB_ENV
-            echo "IS_TAG=true" >> $GITHUB_ENV
+            echo "VERSION=${VERSION#[vV]}" >> "$GITHUB_ENV"
+            echo "IS_TAG=true" >> "$GITHUB_ENV"
           elif [[ "$CONTEXT_REF" == refs/tags/*-beta ]]; then
             BETA_TAG="${GITHUB_REF_NAME}"
-            echo "VERSION=${BETA_TAG#[vV]}" >> $GITHUB_ENV
-            echo "IS_TAG=false" >> $GITHUB_ENV
+            echo "VERSION=${BETA_TAG#[vV]}" >> "$GITHUB_ENV"
+            echo "IS_TAG=false" >> "$GITHUB_ENV"
           else
-            echo "VERSION=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
-            echo "IS_TAG=false" >> $GITHUB_ENV
+            echo "VERSION=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+            echo "IS_TAG=false" >> "$GITHUB_ENV"
           fi
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_ENV"
 
       - name: Determine tags (standard)
         id: tags
@@ -40704,7 +40154,7 @@ jobs:
             fi
           fi
 
-          echo "tags=$TAGS" >> $GITHUB_OUTPUT
+          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
 
       - name: Build the image for the check
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
@@ -40730,6 +40180,7 @@ jobs:
           docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
           ok=1
           for i in $(seq 1 36); do
+            # {api_version} is written in when this file is generated (the image runs with the project's default)
             if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | tr -d ' \n' | grep -oE '"status":"[a-z]+"' | head -1 | grep -E '"healthy"' >/dev/null; then ok=0; break; fi
             sleep 5
           done
@@ -40835,7 +40286,7 @@ jobs:
           SERVER_URL="$CONTEXT_SERVER_URL"
           REGISTRY="${SERVER_URL#https://}"
           REGISTRY="${REGISTRY#http://}"
-          echo "REGISTRY=${REGISTRY}" >> $GITHUB_ENV
+          echo "REGISTRY=${REGISTRY}" >> "$GITHUB_ENV"
 
       - name: Log in to Container Registry
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
@@ -40851,9 +40302,9 @@ jobs:
           CONTEXT_REF: ${{ github.ref }}
         run: |
           # ghcr.io requires a lowercase image path
-          echo "IMAGE_NAME=$(echo "$CONTEXT_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
-          echo "VERSION=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+          echo "IMAGE_NAME=$(echo "$CONTEXT_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+          echo "VERSION=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
           # One line, empty or an http(s) URL without quotes, spaces or shell characters: it is data for -ldflags and the environment file, never shell source
@@ -40861,8 +40312,8 @@ jobs:
           if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then echo "::error::OFFICIAL_SITE has characters outside a URL"; exit 1; fi
           printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITHUB_ENV"
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_ENV"
 
       - name: Build the image for the check
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
@@ -40888,6 +40339,7 @@ jobs:
           docker run -d --memory=4g --cpus=2 --name "$N" "$IMAGE" >/dev/null
           ok=1
           for i in $(seq 1 36); do
+            # {api_version} is written in when this file is generated (the image runs with the project's default)
             if docker exec "$N" sh -c 'for c in bash curl tini; do command -v "$c" || exit 1; done; curl -q -LSsf -H "Accept: application/json" http://localhost:80/api/{api_version}/server/healthz' 2>/dev/null | tr -d ' \n' | grep -oE '"status":"[a-z]+"' | head -1 | grep -E '"healthy"' >/dev/null; then ok=0; break; fi
             sleep 5
           done
@@ -41065,7 +40517,7 @@ stages:
     - export VERSION="${CI_COMMIT_TAG#[vV]}"
     - export COMMIT_ID="${CI_COMMIT_SHA:0:7}"
     - export BUILD_EPOCH="$(date -u +%s)"
-    - export BUILD_DATE="$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")"
+    - export BUILD_DATE="$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")"
     # OFFICIAL_SITE (optional): site.txt wins; otherwise use CI/CD Variables or leave empty
     # Never guess or assume - must be explicitly defined by user
     - |
@@ -41192,8 +40644,8 @@ build:linux-amd64:
   script:
     - mkdir -p binaries
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl
-    - cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-linux-amd64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-agent && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-linux-amd64; fi
+    - cp "target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-linux-amd64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin "${PROJECT_NAME}-agent" && cp "target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-linux-amd64"; fi
     # VERSION is exported via dotenv so the stable `release` job consumes the
     # exact same value instead of recomputing ${CI_COMMIT_TAG#[vV]} itself - this
     # job is already tag-rules-scoped, so no extra guard is needed
@@ -41213,8 +40665,8 @@ build:linux-arm64:
   script:
     - mkdir -p binaries
     - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl
-    - cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-linux-arm64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-agent && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-linux-arm64; fi
+    - cp "target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-linux-arm64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin "${PROJECT_NAME}-agent" && cp "target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-linux-arm64"; fi
   artifacts:
     paths:
       - binaries/${PROJECT_NAME}-linux-arm64*
@@ -41228,8 +40680,8 @@ build:darwin-amd64:
   script:
     - mkdir -p binaries
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin
-    - cp target/x86_64-apple-darwin/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-darwin-amd64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-agent && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-darwin-amd64; fi
+    - cp "target/x86_64-apple-darwin/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-darwin-amd64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin "${PROJECT_NAME}-agent" && cp "target/x86_64-apple-darwin/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-darwin-amd64"; fi
   artifacts:
     paths:
       - binaries/${PROJECT_NAME}-darwin-amd64*
@@ -41243,8 +40695,8 @@ build:darwin-arm64:
   script:
     - mkdir -p binaries
     - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin
-    - cp target/aarch64-apple-darwin/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-darwin-arm64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-agent && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-darwin-arm64; fi
+    - cp "target/aarch64-apple-darwin/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-darwin-arm64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin "${PROJECT_NAME}-agent" && cp "target/aarch64-apple-darwin/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-darwin-arm64"; fi
   artifacts:
     paths:
       - binaries/${PROJECT_NAME}-darwin-arm64*
@@ -41258,8 +40710,8 @@ build:windows-amd64:
   script:
     - mkdir -p binaries
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu
-    - cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe binaries/${PROJECT_NAME}-windows-amd64.exe
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-agent && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-agent.exe binaries/${PROJECT_NAME}-agent-windows-amd64.exe; fi
+    - cp "target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe" "binaries/${PROJECT_NAME}-windows-amd64.exe"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin "${PROJECT_NAME}-agent" && cp "target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-agent.exe" "binaries/${PROJECT_NAME}-agent-windows-amd64.exe"; fi
   artifacts:
     paths:
       - binaries/${PROJECT_NAME}-windows-amd64*.exe
@@ -41273,8 +40725,8 @@ build:windows-arm64:
   script:
     - mkdir -p binaries
     - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm
-    - cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe binaries/${PROJECT_NAME}-windows-arm64.exe
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-agent && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-agent.exe binaries/${PROJECT_NAME}-agent-windows-arm64.exe; fi
+    - cp "target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe" "binaries/${PROJECT_NAME}-windows-arm64.exe"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin "${PROJECT_NAME}-agent" && cp "target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-agent.exe" "binaries/${PROJECT_NAME}-agent-windows-arm64.exe"; fi
   artifacts:
     paths:
       - binaries/${PROJECT_NAME}-windows-arm64*.exe
@@ -41288,8 +40740,8 @@ build:freebsd-amd64:
   script:
     - mkdir -p binaries
     - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd
-    - cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-freebsd-amd64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-agent && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-freebsd-amd64; fi
+    - cp "target/x86_64-unknown-freebsd/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-freebsd-amd64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin "${PROJECT_NAME}-agent" && cp "target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-freebsd-amd64"; fi
   artifacts:
     paths:
       - binaries/${PROJECT_NAME}-freebsd-amd64*
@@ -41360,9 +40812,9 @@ release:
         echo "## Breaking changes"
         echo "${BREAKING:-None.}"
       } > binaries/release-notes.md
-    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='target' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' -czf binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz .
+    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='target' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' -czf "binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz" .
     - cargo cyclonedx --format json --override-filename bom.cdx
-    - cp bom.cdx.json binaries/${PROJECT_NAME}-bom.json
+    - cp bom.cdx.json "binaries/${PROJECT_NAME}-bom.json"
     # Consolidated sha256.txt/sha512.txt over every release asset (version.txt +
     # binaries) - the job runs in the full repo checkout, not an isolated directory,
     # so the file list is explicitly scoped rather than a bare `ls`; pre-capturing it
@@ -41370,9 +40822,9 @@ release:
     # ensures both checksum files cover the identical asset set and never hash
     # each other or themselves
     - cd binaries
-    - FILES="version.txt ${PROJECT_NAME}-*"
-    - sha256sum $FILES > sha256.txt
-    - sha512sum $FILES > sha512.txt
+    - set -- version.txt "${PROJECT_NAME}"-*
+    - sha256sum -- "$@" > sha256.txt
+    - sha512sum -- "$@" > sha512.txt
   artifacts:
     paths:
       - binaries/version.txt
@@ -41424,24 +40876,24 @@ build:beta:
     - export VERSION="${CI_COMMIT_TAG#[vV]}"
     - export COMMIT_ID="${CI_COMMIT_SHA:0:7}"
     - export BUILD_EPOCH="$(date -u +%s)"
-    - export BUILD_DATE="$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")"
+    - export BUILD_DATE="$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")"
   script:
     - mkdir -p binaries
     # Build all 7 platforms via cargo zigbuild
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-linux-amd64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-agent && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-linux-amd64; fi
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-linux-arm64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-agent && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-linux-arm64; fi
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin && cp target/x86_64-apple-darwin/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-darwin-amd64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-agent && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-darwin-amd64; fi
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin && cp target/aarch64-apple-darwin/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-darwin-arm64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-agent && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-darwin-arm64; fi
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe binaries/${PROJECT_NAME}-windows-amd64.exe
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-agent && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-agent.exe binaries/${PROJECT_NAME}-agent-windows-amd64.exe; fi
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe binaries/${PROJECT_NAME}-windows-arm64.exe
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-agent && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-agent.exe binaries/${PROJECT_NAME}-agent-windows-arm64.exe; fi
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-freebsd-amd64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-agent && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-freebsd-amd64; fi
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl && cp "target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-linux-amd64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin "${PROJECT_NAME}-agent" && cp "target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-linux-amd64"; fi
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl && cp "target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-linux-arm64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin "${PROJECT_NAME}-agent" && cp "target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-linux-arm64"; fi
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin && cp "target/x86_64-apple-darwin/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-darwin-amd64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin "${PROJECT_NAME}-agent" && cp "target/x86_64-apple-darwin/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-darwin-amd64"; fi
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin && cp "target/aarch64-apple-darwin/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-darwin-arm64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin "${PROJECT_NAME}-agent" && cp "target/aarch64-apple-darwin/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-darwin-arm64"; fi
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu && cp "target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe" "binaries/${PROJECT_NAME}-windows-amd64.exe"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin "${PROJECT_NAME}-agent" && cp "target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-agent.exe" "binaries/${PROJECT_NAME}-agent-windows-amd64.exe"; fi
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm && cp "target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe" "binaries/${PROJECT_NAME}-windows-arm64.exe"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin "${PROJECT_NAME}-agent" && cp "target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-agent.exe" "binaries/${PROJECT_NAME}-agent-windows-arm64.exe"; fi
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd && cp "target/x86_64-unknown-freebsd/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-freebsd-amd64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin "${PROJECT_NAME}-agent" && cp "target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-freebsd-amd64"; fi
     # Build CLI if exists
     # VERSION is exported via dotenv so release:beta consumes the exact same
     # timestamp instead of recomputing it and risking drift
@@ -41469,15 +40921,15 @@ release:beta:
     - mkdir -p binaries
     - echo "Creating beta release ${RELEASE_VERSION}"
     - echo "${RELEASE_VERSION}" > binaries/version.txt
-    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='target' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' -czf binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz .
+    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='target' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' -czf "binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz" .
     - cargo cyclonedx --format json --override-filename bom.cdx
-    - cp bom.cdx.json binaries/${PROJECT_NAME}-bom.json
+    - cp bom.cdx.json "binaries/${PROJECT_NAME}-bom.json"
     # FILES pre-captured so sha256.txt/sha512.txt cover the identical asset set
     # (version.txt + binaries + source archive + SBOM) and never hash each other
     - cd binaries
-    - FILES="version.txt ${PROJECT_NAME}-*"
-    - sha256sum $FILES > sha256.txt
-    - sha512sum $FILES > sha512.txt
+    - set -- version.txt "${PROJECT_NAME}"-*
+    - sha256sum -- "$@" > sha256.txt
+    - sha512sum -- "$@" > sha512.txt
   artifacts:
     paths:
       - binaries/version.txt
@@ -41530,24 +40982,24 @@ build:devel:
     - export COMMIT_ID="${CI_COMMIT_SHA:0:7}"
     - echo "RELEASE_VERSION=${COMMIT_ID}" > release.env
     - export BUILD_EPOCH="$(date -u +%s)"
-    - export BUILD_DATE="$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")"
+    - export BUILD_DATE="$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")"
   script:
     - mkdir -p binaries
     # Build all 7 platforms via cargo zigbuild
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-linux-amd64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin ${PROJECT_NAME}-agent && cp target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-linux-amd64; fi
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-linux-arm64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin ${PROJECT_NAME}-agent && cp target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-linux-arm64; fi
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin && cp target/x86_64-apple-darwin/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-darwin-amd64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin ${PROJECT_NAME}-agent && cp target/x86_64-apple-darwin/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-darwin-amd64; fi
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin && cp target/aarch64-apple-darwin/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-darwin-arm64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin ${PROJECT_NAME}-agent && cp target/aarch64-apple-darwin/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-darwin-arm64; fi
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe binaries/${PROJECT_NAME}-windows-amd64.exe
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin ${PROJECT_NAME}-agent && cp target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-agent.exe binaries/${PROJECT_NAME}-agent-windows-amd64.exe; fi
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe binaries/${PROJECT_NAME}-windows-arm64.exe
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin ${PROJECT_NAME}-agent && cp target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-agent.exe binaries/${PROJECT_NAME}-agent-windows-arm64.exe; fi
-    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME} binaries/${PROJECT_NAME}-freebsd-amd64
-    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin ${PROJECT_NAME}-agent && cp target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-agent binaries/${PROJECT_NAME}-agent-freebsd-amd64; fi
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl && cp "target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-linux-amd64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-linux-musl --bin "${PROJECT_NAME}-agent" && cp "target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-linux-amd64"; fi
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl && cp "target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-linux-arm64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-unknown-linux-musl --bin "${PROJECT_NAME}-agent" && cp "target/aarch64-unknown-linux-musl/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-linux-arm64"; fi
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin && cp "target/x86_64-apple-darwin/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-darwin-amd64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-apple-darwin --bin "${PROJECT_NAME}-agent" && cp "target/x86_64-apple-darwin/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-darwin-amd64"; fi
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin && cp "target/aarch64-apple-darwin/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-darwin-arm64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-apple-darwin --bin "${PROJECT_NAME}-agent" && cp "target/aarch64-apple-darwin/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-darwin-arm64"; fi
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu && cp "target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}.exe" "binaries/${PROJECT_NAME}-windows-amd64.exe"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-pc-windows-gnu --bin "${PROJECT_NAME}-agent" && cp "target/x86_64-pc-windows-gnu/release/${PROJECT_NAME}-agent.exe" "binaries/${PROJECT_NAME}-agent-windows-amd64.exe"; fi
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm && cp "target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}.exe" "binaries/${PROJECT_NAME}-windows-arm64.exe"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target aarch64-pc-windows-gnullvm --bin "${PROJECT_NAME}-agent" && cp "target/aarch64-pc-windows-gnullvm/release/${PROJECT_NAME}-agent.exe" "binaries/${PROJECT_NAME}-agent-windows-arm64.exe"; fi
+    - cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd && cp "target/x86_64-unknown-freebsd/release/${PROJECT_NAME}" "binaries/${PROJECT_NAME}-freebsd-amd64"
+    - if [ -d src/agent ]; then cargo --config .cargo/release-paths.toml zigbuild --release --target x86_64-unknown-freebsd --bin "${PROJECT_NAME}-agent" && cp "target/x86_64-unknown-freebsd/release/${PROJECT_NAME}-agent" "binaries/${PROJECT_NAME}-agent-freebsd-amd64"; fi
     # Build CLI if exists
   artifacts:
     paths:
@@ -41579,15 +41031,15 @@ release:devel:
     # Devel builds are identified by the commit they're built from - not a
     # release.txt version, not a timestamp
     - echo "${CI_COMMIT_SHA:0:7}" > binaries/version.txt
-    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='target' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' -czf binaries/${PROJECT_NAME}-${CI_COMMIT_SHA:0:7}-source.tar.gz .
+    - tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='.forgejo' --exclude='target' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' -czf "binaries/${PROJECT_NAME}-${CI_COMMIT_SHA:0:7}-source.tar.gz" .
     - cargo cyclonedx --format json --override-filename bom.cdx
-    - cp bom.cdx.json binaries/${PROJECT_NAME}-bom.json
+    - cp bom.cdx.json "binaries/${PROJECT_NAME}-bom.json"
     # FILES pre-captured so sha256.txt/sha512.txt cover the identical asset set
     # (version.txt + binaries + source archive + SBOM) and never hash each other
     - cd binaries
-    - FILES="version.txt ${PROJECT_NAME}-*"
-    - sha256sum $FILES > sha256.txt
-    - sha512sum $FILES > sha512.txt
+    - set -- version.txt "${PROJECT_NAME}"-*
+    - sha256sum -- "$@" > sha256.txt
+    - sha512sum -- "$@" > sha512.txt
   artifacts:
     paths:
       - binaries/version.txt
@@ -41640,7 +41092,7 @@ docker:build:
     DOCKER_TLS_CERTDIR: "/certs"
     DOCKER_BUILDKIT: "1"
   before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
     - |
       IMG=local/{internal_name}-check:ci
       docker build --load --pull -f docker/Dockerfile -t "$IMG" .
@@ -41672,7 +41124,7 @@ docker:build:
       case "$SITE" in ''|http://*|https://*) ;; *) echo "OFFICIAL_SITE must be an http(s) URL"; exit 1 ;; esac
       if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then echo "OFFICIAL_SITE has characters outside a URL"; exit 1; fi
       OFFICIAL_SITE="$SITE"
-      BUILD_DATE="$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")"
+      BUILD_DATE="$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")"
     - |
       # Build multi-arch with OCI labels and manifest annotations
       docker buildx build \
@@ -41744,7 +41196,7 @@ docker:build:devel:
     DOCKER_TLS_CERTDIR: "/certs"
     DOCKER_BUILDKIT: "1"
   before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
     - |
       IMG=local/{internal_name}-check:ci
       docker build --load --pull -f docker/Dockerfile.dev -t "$IMG" .
@@ -41764,7 +41216,7 @@ docker:build:devel:
       case "$SITE" in ''|http://*|https://*) ;; *) echo "OFFICIAL_SITE must be an http(s) URL"; exit 1 ;; esac
       if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then echo "OFFICIAL_SITE has characters outside a URL"; exit 1; fi
       OFFICIAL_SITE="$SITE"
-      BUILD_DATE="$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")"
+      BUILD_DATE="$(date -u -d @"${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")"
       docker buildx build \
         -f docker/Dockerfile.dev \
         --platform linux/amd64,linux/arm64 \
@@ -41805,13 +41257,13 @@ docker:build:devel:
         --annotation "manifest:org.opencontainers.image.schema-version=${VERSION}" \
         --annotation "manifest:org.opencontainers.image.vcs-type=Git" \
         --annotation "manifest:com.github.containers.toolbox=false" \
-        -t $CI_REGISTRY_IMAGE:devel \
+        -t "$CI_REGISTRY_IMAGE:devel" \
         --push \
         .
       if [ -n "${DOCKER_USERNAME:-}" ]; then
         printf '%s' "$DOCKER_TOKEN" | docker login "${DOCKER_REGISTRY:-docker.io}" -u "$DOCKER_USERNAME" --password-stdin
         DEST="$(printf '%s' "${DOCKER_REGISTRY:-docker.io}/${DOCKER_ORG:-$DOCKER_USERNAME}/$CI_PROJECT_NAME" | tr '[:upper:]' '[:lower:]')"
-        for ref in $CI_REGISTRY_IMAGE:devel; do [ "$ref" = -t ] || docker buildx imagetools create -t "$DEST:${ref##*:}" "$ref"; done
+        for ref in "$CI_REGISTRY_IMAGE:devel"; do [ "$ref" = -t ] || docker buildx imagetools create -t "$DEST:${ref##*:}" "$ref"; done
       fi
   rules:
     - if: $CI_COMMIT_TAG
@@ -42409,9 +41861,9 @@ pipeline {
                 '''
                 sh '''
                     cd ${RELDIR}
-                    FILES="$(ls)"
-                    sha256sum $FILES > sha256.txt
-                    sha512sum $FILES > sha512.txt
+                    set -- *
+                    sha256sum -- "$@" > sha256.txt
+                    sha512sum -- "$@" > sha512.txt
                 '''
                 sh 'mkdir -p "${ARCHIVE_DIR}" && cp -a "${RELDIR}/." "${ARCHIVE_DIR}/"'
                 archiveArtifacts artifacts: "${ARCHIVE_DIR}/*", fingerprint: true
@@ -42452,9 +41904,9 @@ pipeline {
                 '''
                 sh '''
                     cd ${RELDIR}
-                    FILES="$(ls)"
-                    sha256sum $FILES > sha256.txt
-                    sha512sum $FILES > sha512.txt
+                    set -- *
+                    sha256sum -- "$@" > sha256.txt
+                    sha512sum -- "$@" > sha512.txt
                 '''
                 sh 'mkdir -p "${ARCHIVE_DIR}" && cp -a "${RELDIR}/." "${ARCHIVE_DIR}/"'
                 archiveArtifacts artifacts: "${ARCHIVE_DIR}/*", fingerprint: true
@@ -42495,9 +41947,9 @@ pipeline {
                 '''
                 sh '''
                     cd ${RELDIR}
-                    FILES="$(ls)"
-                    sha256sum $FILES > sha256.txt
-                    sha512sum $FILES > sha512.txt
+                    set -- *
+                    sha256sum -- "$@" > sha256.txt
+                    sha512sum -- "$@" > sha512.txt
                 '''
                 sh 'mkdir -p "${ARCHIVE_DIR}" && cp -a "${RELDIR}/." "${ARCHIVE_DIR}/"'
                 archiveArtifacts artifacts: "${ARCHIVE_DIR}/*", fingerprint: true
@@ -42995,7 +42447,7 @@ The `license` field uses an SPDX expression. Do not set `license-file`; `LICENSE
 <!-- GENERATED: third-party crate attributions -->
 <!-- Generated by cargo-about; Cargo.lock sha256: @@CARGO_LOCK_SHA256@@ — do not edit by hand -->
 
-# Third-Party Crate Attributions
+## Third-Party Crate Attributions
 
 (cargo-about output here)
 ```
@@ -46220,7 +45672,7 @@ GET routes under the admin session that answer with a file, not an HTML page. Th
 | `POST /server/{admin_path}/security/settings` | the security settings | `PATCH /api/{api_version}/server/{admin_path}/security/settings` |
 | `POST /server/{admin_path}/security/auth` | the keys of the Authentication table | `PATCH /api/{api_version}/server/{admin_path}/security/auth` |
 | `POST /server/{admin_path}/seo` | the `seo.*` fields of the SEO page | `PATCH /api/{api_version}/server/{admin_path}/branding` |
-| `POST /server/{admin_path}/url` | the keys of the URL Detection table ("URL settings API contract") | `PATCH /api/{api_version}/server/{admin_path}/url/settings` |
+| `POST /server/{admin_path}/url` | `server.public_origin`, the one editable key ("URL settings API contract") | `PATCH /api/{api_version}/server/{admin_path}/url/settings` |
 | `POST /server/{admin_path}/branding` | the branding fields, plus the optional file parts `logo_file`, `favicon_file` and `og_image_file` that make it `multipart/form-data` (each at most 256 KiB, "Image size limit"; an uploaded file is stored in `{data_dir}/assets/` and its name written to the key) | `PATCH /api/{api_version}/server/{admin_path}/branding` (JSON; images as URL, `data:` URI or asset file name, stored as given) |
 | `POST /server/{admin_path}/network` | `address`, `port`, `proxy.trusted` (a textarea, one address or CIDR per line, blank lines ignored) and `proxy.ip_header` | `PATCH /api/{api_version}/server/{admin_path}/network` with `{ "trusted_proxies": { "additional": [...], "client_ip_header": "..." } }` |
 | `POST /server/{admin_path}/privacy` | the `privacy.*` fields | `PATCH /api/{api_version}/server/{admin_path}/privacy` |
@@ -46242,7 +45694,7 @@ GET routes under the admin session that answer with a file, not an HTML page. Th
 | `POST /server/{admin_path}/announcements` | the whole message list (each message: `id`, `type`, `title`, `message`, `start`, `end`, `dismissible`), keyed as `announcements.messages` | `PATCH /api/{api_version}/server/{admin_path}/announcements` |
 | `POST /server/{admin_path}/footer` | `html` (the custom footer HTML, stored as `branding.content.footer` with format `html`) | `PATCH /api/{api_version}/server/{admin_path}/footer` |
 | `POST /server/{admin_path}/web/robots` | the robots fields | `PATCH /api/{api_version}/server/{admin_path}/web/robots` |
-| `POST /server/{admin_path}/web/security` | `expires`, the keyserver list (one host per line), `report_url` and `security_email` (the web twins of the `contact` entries) | `PATCH /api/{api_version}/server/{admin_path}/web/security` |
+| `POST /server/{admin_path}/web/security` | the keyserver list (one host per line), `report_url` and `security_email` (the web twins of the `contact` entries) | `PATCH /api/{api_version}/server/{admin_path}/web/security` |
 | `POST /server/{admin_path}/pages/{page}` | the page content fields; `{page}` is `about`, `privacy`, `help` or `terms` | `PATCH /api/{api_version}/server/{admin_path}/pages/{page}` |
 | `POST /server/{admin_path}/pages/{page}/delete` | `confirm` (the page name, typed); `{page}` is `about`, `privacy`, `help` or `terms` | `DELETE /api/{api_version}/server/{admin_path}/pages/{page}` |
 | `POST /server/{admin_path}/email/templates/{name}` | `subject`, `body` (saves the custom template) | `PUT /api/{api_version}/server/{admin_path}/email/templates/{name}` |
@@ -46788,7 +46240,7 @@ pub async fn blocklist_middleware(
 | `/api/{api_version}/server/{admin_path}/network/blocklists/sources/{id}` | DELETE | Remove blocklist source |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/update` | POST | Trigger immediate update of all enabled sources |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/update/{id}` | POST | Trigger update of specific source |
-| `/api/{api_version}/server/{admin_path}/network/blocklists/stats` | GET | Get aggregate blocklist statistics: `total_sources`, `active_sources`, `total_rules`, `blocked_today` and `last_updated` (`BlocklistStats`) |
+| `/api/{api_version}/server/{admin_path}/network/blocklists/stats` | GET | Get aggregate blocklist statistics: `enabled`, `total_sources`, `active_sources`, `total_rules`, `blocked_today` and `last_updated` (`BlocklistStats`) |
 | `/api/{api_version}/server/{admin_path}/network/blocklists/check/{ip}` | GET | Check if an IP is in any blocklist |
 
 **Blocklist size limit:** A download is rejected above 64 MiB as transferred (the compressed size when the server sends gzip) or above 256 MiB after decompression (checked while streaming, so a decompression bomb stops early). `force` bypasses only the hourly throttle, never this limit. An oversized download is handled like a corrupt file: the previous copy stays and `last_error` is `too_large`
@@ -47194,7 +46646,7 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 | `/api/{api_version}/server/{admin_path}/web/robots` | PATCH | Update robots.txt |
 | `/api/{api_version}/server/{admin_path}/web/robots/preview` | GET | Preview robots.txt |
 | `/api/{api_version}/server/{admin_path}/web/security` | GET | Get security.txt config |
-| `/api/{api_version}/server/{admin_path}/web/security` | PATCH | The ONE writer of the security.txt inputs (`web.security_txt.*` and `contact.security.email`; there are no well-known settings, so `/web/well-known` has no writer): body `{"contact": [...], "expires": "RFC 3339", "keyservers": [...]}`, every key optional and an omitted key unchanged; `contact` maps `web.security_txt.report_url` and the optional `mailto:` to `contact.security.email`. Answers `200` with the full settings object; an invalid value is `422` |
+| `/api/{api_version}/server/{admin_path}/web/security` | PATCH | The ONE writer of the security.txt inputs (`web.security_txt.*` and `contact.security.email`; there are no well-known settings, so `/web/well-known` has no writer): body `{"contact": [...], "keyservers": [...]}` (`Expires` is calculated at generation and is not writable), every key optional and an omitted key unchanged; `contact` maps `web.security_txt.report_url` and the optional `mailto:` to `contact.security.email`. Answers `200` with the full settings object; an invalid value is `422` |
 | `/api/{api_version}/server/{admin_path}/web/security/preview` | GET | Preview security.txt |
 | `/api/{api_version}/server/{admin_path}/web/well-known` | GET | Get the read-only well-known metadata: the supported entries, their source and status (there are no well-known settings) |
 | `/api/{api_version}/server/{admin_path}/web/well-known/preview/{name}` | GET | Preview the exact rendered body for one well-known entry |
@@ -47360,7 +46812,7 @@ SSL `GET` and `PATCH` use the schema above (writable `enabled`, `letsencrypt.*` 
 - [ ] The version is recorded at first run as `spec_version`
 - [ ] The reset exists only when `SPEC.md` sets `app_reset` truthy or a `reset_floor`; `AppReset`, `AppResetCutoff` and `AppResetFloor` are build-time constants and a test fails when they disagree with `SPEC.md`; an install older than the floor is reset with `app_reset` off
 - [ ] Step 0 runs in the written order: paths, read configuration, connect, compare records, reset the database, wipe directories, continue; nothing is wiped when the database reset fails
-- [ ] After a wipe the connection settings, `ssl/` and the audit log remain; README and docs warn that the reset is destructive
+- [ ] After a wipe `server.yml` (holding only the record), `ssl/` and the audit log remain; README and docs warn that the reset is destructive
 - [ ] After a newer reset cutoff the generated Markdown was regenerated, `IDEA.md` updated and `SPEC.md` checked
 
 ## Quality Checklist
